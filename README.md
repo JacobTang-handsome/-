@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # 家教平台小程序
 
 这是一个使用 UniApp Vue 3 + Tailwind CSS 开发的家教平台微信小程序，旨在连接大学生家教和家长，双方可以发布和浏览图文信息。
@@ -127,6 +126,3 @@ npm run build:h5
 ## 许可证
 
 MIT
-=======
-# -
->>>>>>> 9721dbcaecc3aa28930beadbe00247b1bfd6b8da
