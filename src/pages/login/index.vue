@@ -46,6 +46,14 @@
           登录
         </button>
 
+        <!-- 临时：联动测试前后端（调用 JWT 接口并拉取 /users/me/） -->
+        <button
+          class="mt-3 w-full rounded-xl bg-slate-50 py-3 text-center text-base font-semibold text-slate-700 ring-1 ring-slate-200"
+          @click="backendLinkTest"
+        >
+          联动测试：获取后端用户信息
+        </button>
+
         <view class="flex justify-between pt-1 text-sm">
           <button class="text-brand-600" @click="navigateToRegister">注册新账号</button>
           <button class="text-slate-500" @click="forgotPassword">忘记密码</button>
@@ -69,6 +77,10 @@
 </template>
 
 <script>
+import { wechatLogin } from '../../api/auth';
+import { getMe } from '../../api/user';
+import { setTokens } from '../../utils/token';
+
 export default {
   data() {
     return {
@@ -79,6 +91,25 @@ export default {
     };
   },
   methods: {
+    async backendLinkTest() {
+      try {
+        // 当前后端支持未配置微信 AppID/Secret 时的 mock openid，
+        // 所以测试时可以直接传任意 code。
+        const authRes = await wechatLogin(`dev_code_${Date.now()}`);
+        setTokens({ access: authRes.access, refresh: authRes.refresh });
+
+        const me = await getMe();
+        uni.showToast({
+          title: `联动成功：${me.nickname || me.phone || me.wechat_openid || 'user'}`,
+          icon: 'success',
+        });
+      } catch (e) {
+        uni.showToast({
+          title: `联动失败：${e.message || e}`,
+          icon: 'none',
+        });
+      }
+    },
     sendCode() {
       if (!this.phone) {
         uni.showToast({ title: '请输入手机号', icon: 'none' });
