@@ -34,13 +34,13 @@
 	"globalStyle": {
 		"navigationBarTextStyle": "black",
 		"navigationBarTitleText": "家教平台",
-		"navigationBarBackgroundColor": "#F8F8F8",
-		"backgroundColor": "#F8F8F8"
+		"navigationBarBackgroundColor": "#ffffff",
+		"backgroundColor": "#f1f5f9"
 	},
 	"tabBar": {
-		"color": "#999",
-		"selectedColor": "#007AFF",
-		"backgroundColor": "#fff",
+		"color": "#64748b",
+		"selectedColor": "#4f46e5",
+		"backgroundColor": "#ffffff",
 		"borderStyle": "black",
 		"list": [
 			{

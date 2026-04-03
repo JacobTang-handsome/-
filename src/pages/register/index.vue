@@ -1,70 +1,76 @@
 <template>
-  <view class="container flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4">
-    <view class="register-card bg-white rounded-lg shadow-md p-6 w-full max-w-md">
-      <text class="text-2xl font-bold text-center text-gray-800 mb-6">注册</text>
-      
-      <form class="space-y-4">
-        <view class="form-group">
-          <text class="block text-sm font-medium text-gray-700 mb-1">手机号</text>
-          <input 
-            type="tel" 
-            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+  <view class="page flex flex-col items-center justify-center min-h-screen bg-slate-100 px-4 py-8">
+    <view class="mb-8 text-center">
+      <text class="block text-2xl font-bold text-slate-900">创建账号</text>
+      <text class="mt-2 block text-sm text-slate-500">加入家教平台，找到合适的老师</text>
+    </view>
+
+    <view class="w-full max-w-md rounded-2xl bg-white p-6 shadow-card">
+      <text class="mb-6 block text-center text-lg font-semibold text-slate-800">注册</text>
+
+      <view class="flex flex-col gap-4">
+        <view>
+          <text class="mb-2 block text-sm font-medium text-slate-600">手机号</text>
+          <input
+            type="tel"
+            class="input-field"
             placeholder="请输入手机号"
             v-model="phone"
           />
         </view>
-        
-        <view class="form-group">
-          <text class="block text-sm font-medium text-gray-700 mb-1">验证码</text>
-          <view class="flex space-x-2">
-            <input 
-              type="text" 
-              class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+
+        <view>
+          <text class="mb-2 block text-sm font-medium text-slate-600">验证码</text>
+          <view class="flex items-stretch gap-2">
+            <input
+              type="text"
+              class="input-field flex-1 min-w-0"
               placeholder="请输入验证码"
               v-model="code"
             />
-            <button 
-              class="px-4 py-2 bg-blue-500 text-white rounded-lg font-medium"
-              @click.prevent="sendCode"
+            <button
+              class="shrink-0 rounded-xl px-3 py-2 text-sm font-medium text-white"
+              :class="countdown > 0 ? 'bg-slate-300' : 'bg-brand-600'"
+              @click="sendCode"
               :disabled="countdown > 0"
             >
-              {{ countdown > 0 ? `${countdown}秒后重发` : '获取验证码' }}
+              {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
             </button>
           </view>
         </view>
-        
-        <view class="form-group">
-          <text class="block text-sm font-medium text-gray-700 mb-1">设置密码</text>
-          <input 
-            type="password" 
-            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+
+        <view>
+          <text class="mb-2 block text-sm font-medium text-slate-600">设置密码</text>
+          <input
+            type="password"
+            class="input-field"
             placeholder="请设置密码"
             v-model="password"
           />
         </view>
-        
-        <view class="form-group">
-          <text class="block text-sm font-medium text-gray-700 mb-1">确认密码</text>
-          <input 
-            type="password" 
-            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            placeholder="请确认密码"
+
+        <view>
+          <text class="mb-2 block text-sm font-medium text-slate-600">确认密码</text>
+          <input
+            type="password"
+            class="input-field"
+            placeholder="请再次输入密码"
             v-model="confirmPassword"
           />
         </view>
-        
-        <button 
-          class="w-full py-3 bg-blue-500 text-white rounded-lg font-medium text-center"
-          @click.prevent="register"
+
+        <button
+          class="mt-2 w-full rounded-xl bg-brand-600 py-3 text-center text-base font-semibold text-white"
+          @click="register"
         >
           注册
         </button>
-        
-        <view class="flex justify-center text-sm text-gray-600">
+
+        <view class="flex justify-center pt-1 text-sm text-slate-600">
           <text>已有账号？</text>
-          <button @click.prevent="navigateToLogin" class="text-blue-500 ml-1">立即登录</button>
+          <button class="ml-1 font-medium text-brand-600" @click="navigateToLogin">立即登录</button>
         </view>
-      </form>
+      </view>
     </view>
   </view>
 </template>
@@ -77,7 +83,7 @@ export default {
       code: '',
       password: '',
       confirmPassword: '',
-      countdown: 0
+      countdown: 0,
     };
   },
   methods: {
@@ -86,11 +92,7 @@ export default {
         uni.showToast({ title: '请输入手机号', icon: 'none' });
         return;
       }
-      
-      // 模拟发送验证码
       uni.showToast({ title: '验证码已发送', icon: 'success' });
-      
-      // 开始倒计时
       this.countdown = 60;
       const timer = setInterval(() => {
         this.countdown--;
@@ -104,25 +106,34 @@ export default {
         uni.showToast({ title: '请填写所有信息', icon: 'none' });
         return;
       }
-      
       if (this.password !== this.confirmPassword) {
         uni.showToast({ title: '两次密码输入不一致', icon: 'none' });
         return;
       }
-      
-      // 模拟注册
       uni.showToast({ title: '注册成功', icon: 'success' });
       uni.navigateTo({ url: '/pages/login/index' });
     },
     navigateToLogin() {
       uni.navigateTo({ url: '/pages/login/index' });
-    }
-  }
+    },
+  },
 };
 </script>
 
 <style scoped>
-.container {
+.page {
   min-height: 100vh;
+  box-sizing: border-box;
+}
+
+.input-field {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 24rpx 28rpx;
+  border-radius: 24rpx;
+  border: 2rpx solid #e2e8f0;
+  background-color: #f8fafc;
+  font-size: 28rpx;
+  color: #0f172a;
 }
 </style>
