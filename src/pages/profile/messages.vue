@@ -1,57 +1,110 @@
 <template>
-  <view class="page p-4">
-    <view class="card">
-      <text class="title mb-3 block">我的消息</text>
-      <view v-if="rows.length === 0" class="empty">暂无消息</view>
-      <view v-for="item in rows" :key="item.id" class="row" @click="read(item)">
-        <text class="subject">{{ item.title || '系统通知' }}</text>
-        <text class="content">{{ item.content }}</text>
-        <text class="meta">{{ item.is_read ? '已读' : '未读' }} · {{ item.created_at }}</text>
+  <view class="messages-page">
+    <view class="tab-row">
+      <button
+        v-for="tab in tabs"
+        :key="tab.value"
+        class="tab-btn"
+        :class="{ active: activeTab === tab.value }"
+        @click="switchTab(tab.value)"
+      >
+        {{ tab.label }}
+      </button>
+    </view>
+
+    <view v-if="loading" class="state-box">
+      <text class="state-title">正在加载消息...</text>
+    </view>
+
+    <view v-else-if="messages.length === 0" class="state-box">
+      <text class="state-title">暂无消息</text>
+      <text class="state-subtitle">{{ loadError || '系统通知和用户消息会显示在这里。' }}</text>
+    </view>
+
+    <view v-else class="messages-list">
+      <view v-for="message in messages" :key="message.id" class="message-item" @click="markAsRead(message)">
+        <view class="message-head">
+          <view>
+            <text class="message-title">{{ message.title || '消息通知' }}</text>
+            <text class="message-from">{{ message.sender_name || message.message_type_display }}</text>
+          </view>
+          <text class="message-time">{{ formatDate(message.created_at) }}</text>
+        </view>
+        <text class="message-content">{{ message.content || '暂无内容' }}</text>
       </view>
     </view>
   </view>
 </template>
 
-<script>
-import { listMessages, markMessageRead } from '../../api/tutors';
+<script setup>
+import { onMounted, ref } from 'vue';
+import { listMessages, markMessageRead } from '@/api/interactions';
 
-export default {
-  data() {
-    return { rows: [] };
-  },
-  onShow() {
-    this.load();
-  },
-  methods: {
-    async load() {
-      try {
-        const res = await listMessages();
-        this.rows = Array.isArray(res) ? res : res.results || [];
-      } catch (e) {
-        uni.showToast({ title: '加载失败', icon: 'none' });
-      }
-    },
-    async read(item) {
-      if (item.is_read) return;
-      try {
-        await markMessageRead(item.id);
-        item.is_read = true;
-      } catch (e) {
-        uni.showToast({ title: '标记失败', icon: 'none' });
-      }
-    },
-  },
+const tabs = [
+  { label: '全部', value: '' },
+  { label: '系统消息', value: 'system' },
+  { label: '用户消息', value: 'user' },
+];
+
+const activeTab = ref('');
+const messages = ref([]);
+const loading = ref(true);
+const loadError = ref('');
+
+onMounted(async () => {
+  await loadMessagesData();
+});
+
+const switchTab = async (value) => {
+  activeTab.value = value;
+  await loadMessagesData();
+};
+
+const loadMessagesData = async () => {
+  loading.value = true;
+  loadError.value = '';
+  try {
+    const result = await listMessages({ message_type: activeTab.value });
+    messages.value = Array.isArray(result) ? result : result.results || [];
+  } catch (error) {
+    messages.value = [];
+    loadError.value = '无法连接后端，请先启动 Django 服务。';
+  } finally {
+    loading.value = false;
+  }
+};
+
+const formatDate = (dateStr) => {
+  if (!dateStr) return '未知';
+  const date = new Date(dateStr);
+  if (Number.isNaN(date.getTime())) return '未知';
+  return date.toLocaleString('zh-CN');
+};
+
+const markAsRead = async (message) => {
+  if (!message || message.is_read) return;
+  try {
+    await markMessageRead(message.id);
+    message.is_read = true;
+  } catch (error) {
+    uni.showToast({ title: '标记失败', icon: 'none' });
+  }
 };
 </script>
 
 <style scoped>
-.page { min-height: 100vh; background: #f1f5f9; }
-.card { background: #fff; border-radius: 20rpx; padding: 24rpx; }
-.title { font-size: 32rpx; font-weight: 600; color: #0f172a; }
-.row { border-top: 2rpx solid #f1f5f9; padding: 20rpx 0; }
-.subject { display:block; font-weight: 600; color:#0f172a; }
-.content { display:block; color:#334155; margin-top: 8rpx; }
-.meta { display:block; color:#64748b; font-size: 24rpx; margin-top: 8rpx; }
-.empty { color:#94a3b8; padding: 24rpx 0; }
+.messages-page { min-height: 100vh; padding: 24rpx; box-sizing: border-box; background: #ffffff; }
+.tab-row { display: flex; gap: 16rpx; margin-bottom: 20rpx; }
+.tab-btn { flex: 1; padding: 18rpx; border-radius: 18rpx; background: #f5f3ff; color: #6d28d9; font-size: 26rpx; }
+.tab-btn.active { background: #7c3aed; color: #fff; }
+.state-box { display: flex; flex-direction: column; align-items: center; gap: 18rpx; padding: 60rpx 32rpx; border-radius: 24rpx; background: #ffffff; box-shadow: 0 8rpx 24rpx rgba(91,33,182,.08); text-align: center; }
+.state-title { font-size: 30rpx; font-weight: 600; color: #2e1065; }
+.state-subtitle { font-size: 24rpx; line-height: 1.6; color: #6b7280; }
+.messages-list { display: flex; flex-direction: column; gap: 20rpx; }
+.message-item { padding: 24rpx; border-radius: 24rpx; background: #ffffff; box-shadow: 0 8rpx 24rpx rgba(91,33,182,.06); }
+.message-head { display: flex; justify-content: space-between; gap: 16rpx; }
+.message-title { display: block; font-size: 30rpx; font-weight: 600; color: #2e1065; }
+.message-from { display: block; margin-top: 8rpx; font-size: 22rpx; color: #6b7280; }
+.message-time { font-size: 22rpx; color: #a78bfa; }
+.message-content { display: block; margin-top: 16rpx; font-size: 26rpx; line-height: 1.6; color: #374151; }
 </style>
-

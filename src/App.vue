@@ -1,6 +1,10 @@
 <script>
+import { useSessionStore } from './store/session';
+
 export default {
-  onLaunch: function () {
+  async onLaunch() {
+    const session = useSessionStore();
+    await session.initSession();
     console.log('App Launch')
   },
   onShow: function () {

@@ -33,6 +33,10 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework_simplejwt',
     'users',
+    'profiles',
+    'posts',
+    'interactions',
+    'transactions',
     'tutors',
     'wallet',
 ]

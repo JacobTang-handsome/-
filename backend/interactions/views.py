@@ -1,0 +1,124 @@
+from decimal import Decimal
+
+from django.db import transaction
+from rest_framework import permissions, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from wallet.models import Wallet
+
+from .models import Favorite, UnlockRecord, UserMessage
+from .serializers import FavoriteSerializer, UnlockRecordSerializer, UserMessageSerializer
+from .services import create_system_message
+
+
+class UnlockRecordViewSet(viewsets.ModelViewSet):
+    serializer_class = UnlockRecordSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    queryset = UnlockRecord.objects.all().select_related('buyer', 'post')
+
+    def get_queryset(self):
+        return self.queryset.filter(buyer=self.request.user).order_by('-created_at')
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        post = serializer.validated_data['post']
+        wallet = Wallet.objects.select_for_update().get(user=request.user)
+        amount = Decimal(post.unlock_fee)
+
+        if wallet.balance < amount:
+            return Response({'detail': '余额不足'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if UnlockRecord.objects.filter(buyer=request.user, post=post).exists():
+            return Response({'detail': '该帖子已解锁'}, status=status.HTTP_400_BAD_REQUEST)
+
+        wallet.balance -= amount
+        wallet.save(update_fields=['balance', 'updated_at'])
+
+        unlock = UnlockRecord.objects.create(
+            buyer=request.user,
+            post=post,
+            paid_amount=amount,
+        )
+
+        out = UnlockRecordSerializer(unlock)
+        return Response(out.data, status=status.HTTP_201_CREATED)
+
+
+class FavoriteViewSet(viewsets.ModelViewSet):
+    serializer_class = FavoriteSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return Favorite.objects.filter(user=self.request.user).select_related('post', 'post__author').order_by('-created_at')
+
+    def perform_create(self, serializer):
+        favorite = serializer.save(user=self.request.user)
+        if favorite.post.author_id != self.request.user.id:
+            create_system_message(
+                recipient=favorite.post.author,
+                title='帖子被收藏了',
+                content=f'你的帖子《{favorite.post.subject}》刚刚收到一个新的收藏。',
+            )
+
+    def perform_destroy(self, instance):
+        if instance.user_id != self.request.user.id:
+            raise permissions.PermissionDenied("无权限删除他人的收藏")
+        instance.delete()
+
+    @action(detail=False, methods=['get'])
+    def count(self, request):
+        count = self.get_queryset().count()
+        return Response({'count': count})
+
+    @action(detail=False, methods=['post'])
+    def check(self, request):
+        post_id = request.data.get('post_id')
+        if not post_id:
+            return Response({'detail': '必须提供 post_id'}, status=status.HTTP_400_BAD_REQUEST)
+
+        exists = Favorite.objects.filter(user=request.user, post_id=post_id).exists()
+        return Response({'is_favorited': exists})
+
+
+class UserMessageViewSet(viewsets.ModelViewSet):
+    serializer_class = UserMessageSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        qs = UserMessage.objects.filter(recipient=self.request.user).select_related('sender')
+        message_type = self.request.query_params.get('message_type')
+        if message_type:
+            qs = qs.filter(message_type=message_type)
+        return qs.order_by('-created_at')
+
+    def perform_create(self, serializer):
+        recipient = serializer.validated_data.get('recipient') or self.request.user
+        serializer.save(
+            sender=self.request.user if recipient != self.request.user else None,
+            recipient=recipient,
+            message_type=UserMessage.MessageType.USER if recipient != self.request.user else UserMessage.MessageType.SYSTEM,
+        )
+
+    def partial_update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if 'is_read' in request.data:
+            instance.is_read = bool(request.data.get('is_read'))
+            instance.save(update_fields=['is_read'])
+        serializer = self.get_serializer(instance)
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['get'])
+    def stats(self, request):
+        qs = self.get_queryset()
+        return Response(
+            {
+                'total': qs.count(),
+                'unread': qs.filter(is_read=False).count(),
+                'system': qs.filter(message_type=UserMessage.MessageType.SYSTEM).count(),
+                'user': qs.filter(message_type=UserMessage.MessageType.USER).count(),
+            }
+        )

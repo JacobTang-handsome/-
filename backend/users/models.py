@@ -4,11 +4,6 @@ from django.utils.translation import gettext_lazy as _
 
 
 class CustomUser(AbstractUser):
-    """
-    继承 AbstractUser；登录主键为 wechat_openid（微信静默登录），
-    手机号 phone 用于业务展示/绑定，可与 openid 并存。
-    """
-    # 不强依赖 Django 默认 username 作为登录名；可留空，由后台或 openid 生成展示名
     username = models.CharField(_('username'), max_length=150, blank=True, null=True)
 
     phone = models.CharField(
@@ -18,18 +13,29 @@ class CustomUser(AbstractUser):
         null=True,
         blank=True,
         db_index=True,
-        help_text=_('手机号，业务侧唯一标识，可与微信绑定'),
+        help_text=_('Business-facing unique identifier that can be bound to WeChat.'),
     )
     wechat_openid = models.CharField(
         _('WeChat openid'),
         max_length=128,
         unique=True,
         db_index=True,
-        help_text=_('微信小程序用户唯一标识，作为登录主键'),
+        help_text=_('Unique WeChat Mini Program identifier used as the login key.'),
     )
     wechat_unionid = models.CharField(max_length=128, null=True, blank=True, db_index=True)
     nickname = models.CharField(max_length=150, blank=True)
     avatar_url = models.URLField(blank=True)
+
+    is_blacklisted = models.BooleanField(default=False, db_index=True)
+    blacklist_reason = models.CharField(max_length=255, blank=True, default='')
+    completed_order_count = models.PositiveIntegerField(default=0)
+    verified_review_count = models.PositiveIntegerField(default=0)
+    verified_review_avg_score = models.DecimalField(max_digits=4, decimal_places=2, default=0)
+    positive_review_rate = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    recent_active_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    report_confirmed_count = models.PositiveIntegerField(default=0)
+    cancel_or_fail_count = models.PositiveIntegerField(default=0)
+    exposure_score = models.DecimalField(max_digits=8, decimal_places=2, default=0, db_index=True)
 
     USERNAME_FIELD = 'wechat_openid'
     REQUIRED_FIELDS = []

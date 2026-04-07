@@ -1,72 +1,198 @@
 <template>
-  <view class="page p-4">
-    <view class="card">
-      <text class="title mb-3 block">我的简历</text>
-      <input class="input mb-2" v-model="form.education" placeholder="学历，如：本科" />
-      <input class="input mb-2" v-model="form.school" placeholder="学校" />
-      <input class="input mb-2" v-model="form.major" placeholder="专业" />
-      <input class="input mb-2" v-model="form.graduation_year" placeholder="毕业年份，如：2027" />
-      <input class="input mb-2" v-model="form.expected_subject" placeholder="期望科目，如：初中数学" />
-      <textarea class="input mb-2" v-model="form.intro" placeholder="自我介绍" />
-      <textarea class="input mb-3" v-model="form.experience" placeholder="教学/实习经验" />
-      <button class="primary-btn" @click="save">保存简历</button>
+  <view class="resume-page">
+    <view class="header">
+      <text class="title">我的简历</text>
+      <text class="subtitle">管理擅长学科、教学经验、性格爱好和学历认证。</text>
+    </view>
+
+    <view v-if="loading" class="state-box">
+      <text class="state-title">正在加载简历...</text>
+    </view>
+
+    <view v-else class="form-card">
+      <view v-if="loadError" class="warn-box">
+        <text class="warn-text">{{ loadError }}</text>
+      </view>
+
+      <view class="field">
+        <text class="label">学历</text>
+        <input v-model="form.education" class="input-field" placeholder="例如：本科 / 研究生" />
+      </view>
+
+      <view class="field">
+        <text class="label">学校</text>
+        <input v-model="form.school" class="input-field" placeholder="请输入学校名称" />
+      </view>
+
+      <view class="field">
+        <text class="label">专业</text>
+        <input v-model="form.major" class="input-field" placeholder="请输入专业名称" />
+      </view>
+
+      <view class="field">
+        <text class="label">毕业年份</text>
+        <input v-model="form.graduation_year" type="number" class="input-field" placeholder="例如：2026" />
+      </view>
+
+      <view class="field">
+        <text class="label">擅长学科</text>
+        <input v-model="subjectTagsText" class="input-field" placeholder="多个学科请用逗号分隔" />
+      </view>
+
+      <view class="field">
+        <text class="label">主打方向</text>
+        <input v-model="form.expected_subject" class="input-field" placeholder="例如：初中数学" />
+      </view>
+
+      <view class="field">
+        <text class="label">教学经验</text>
+        <textarea v-model="form.experience" class="textarea-field" placeholder="介绍授课经历和成果" maxlength="500" />
+      </view>
+
+      <view class="field">
+        <text class="label">教学案例</text>
+        <textarea v-model="form.teaching_cases" class="textarea-field" placeholder="补充典型案例" maxlength="500" />
+      </view>
+
+      <view class="field">
+        <text class="label">自我介绍</text>
+        <textarea v-model="form.intro" class="textarea-field" placeholder="介绍教学风格和优势" maxlength="500" />
+      </view>
+
+      <view class="field">
+        <text class="label">性格特点</text>
+        <input v-model="form.personality_traits" class="input-field" placeholder="例如：耐心、细致、善沟通" />
+      </view>
+
+      <view class="field">
+        <text class="label">兴趣爱好</text>
+        <input v-model="form.hobbies" class="input-field" placeholder="例如：阅读、音乐、羽毛球" />
+      </view>
+
+      <view class="field">
+        <text class="label">学历证明链接</text>
+        <input v-model="form.education_proof_url" class="input-field" placeholder="可选：填写证明文件链接" />
+      </view>
+
+      <view class="verify-card">
+        <text class="verify-title">学历认证：{{ verificationStatusText }}</text>
+        <input v-model="verificationCode" class="input-field" placeholder="请输入认证码" />
+        <button class="verify-btn" :disabled="verifying" @click="triggerVerify">
+          {{ verifying ? '提交中...' : '发起认证' }}
+        </button>
+        <text class="verify-note">{{ form.chsi_verification_note || '尚未发起认证' }}</text>
+      </view>
+
+      <button class="primary-btn" @click="saveResume">保存简历</button>
     </view>
   </view>
 </template>
 
-<script>
-import { getMyResume, upsertMyResume } from '../../api/tutors';
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import { getMyResume, upsertMyResume, verifyChsi } from '@/api/profiles';
 
-export default {
-  data() {
-    return {
-      form: {
-        education: '',
-        school: '',
-        major: '',
-        graduation_year: '',
-        expected_subject: '',
-        intro: '',
-        experience: '',
-      },
-    };
-  },
-  onShow() {
-    this.load();
-  },
-  methods: {
-    async load() {
-      try {
-        const res = await getMyResume();
-        const rows = Array.isArray(res) ? res : res.results || [];
-        if (rows.length > 0) {
-          Object.assign(this.form, rows[0]);
-        }
-      } catch (e) {
-        uni.showToast({ title: '加载失败', icon: 'none' });
-      }
-    },
-    async save() {
-      try {
-        const payload = {
-          ...this.form,
-          graduation_year: this.form.graduation_year ? Number(this.form.graduation_year) : null,
-        };
-        await upsertMyResume(payload);
-        uni.showToast({ title: '已保存', icon: 'success' });
-      } catch (e) {
-        uni.showToast({ title: '保存失败', icon: 'none' });
-      }
-    },
-  },
+const loading = ref(true);
+const verifying = ref(false);
+const verificationCode = ref('');
+const subjectTagsText = ref('');
+const loadError = ref('');
+
+const form = ref({
+  education: '',
+  school: '',
+  major: '',
+  graduation_year: '',
+  expected_subject: '',
+  subject_tags: [],
+  intro: '',
+  experience: '',
+  teaching_cases: '',
+  personality_traits: '',
+  hobbies: '',
+  education_proof_url: '',
+  chsi_verification_status: 'not_submitted',
+  chsi_verification_note: '',
+});
+
+const verificationStatusText = computed(() => {
+  const map = {
+    not_submitted: '未提交',
+    pending: '审核中',
+    verified: '已认证',
+    rejected: '未通过',
+  };
+  return map[form.value.chsi_verification_status] || '未提交';
+});
+
+onMounted(async () => {
+  await loadResume();
+});
+
+const loadResume = async () => {
+  loading.value = true;
+  loadError.value = '';
+  try {
+    const result = await getMyResume();
+    const rows = Array.isArray(result) ? result : result.results || [];
+    if (rows.length > 0) {
+      form.value = { ...form.value, ...rows[0] };
+      subjectTagsText.value = Array.isArray(rows[0].subject_tags) ? rows[0].subject_tags.join(', ') : '';
+    }
+  } catch (error) {
+    loadError.value = '无法连接后端，请先启动 Django 服务。';
+  } finally {
+    loading.value = false;
+  }
+};
+
+const saveResume = async () => {
+  try {
+    await upsertMyResume({
+      ...form.value,
+      graduation_year: form.value.graduation_year ? Number(form.value.graduation_year) : null,
+      subject_tags: subjectTagsText.value.split(',').map((item) => item.trim()).filter(Boolean),
+    });
+    uni.showToast({ title: '保存成功', icon: 'success' });
+  } catch (error) {
+    uni.showToast({ title: '保存失败', icon: 'none' });
+  }
+};
+
+const triggerVerify = async () => {
+  if (!verificationCode.value.trim()) {
+    uni.showToast({ title: '请输入认证码', icon: 'none' });
+    return;
+  }
+
+  verifying.value = true;
+  try {
+    const result = await verifyChsi({ verification_code: verificationCode.value.trim() });
+    form.value = { ...form.value, ...result.resume };
+    uni.showToast({ title: result.verified ? '认证通过' : '已提交认证', icon: 'success' });
+  } catch (error) {
+    uni.showToast({ title: '认证失败', icon: 'none' });
+  } finally {
+    verifying.value = false;
+  }
 };
 </script>
 
 <style scoped>
-.page { min-height: 100vh; background: #f1f5f9; }
-.card { background: #fff; border-radius: 20rpx; padding: 24rpx; }
-.title { font-size: 32rpx; font-weight: 600; color: #0f172a; }
-.input { width: 100%; box-sizing: border-box; border: 2rpx solid #e2e8f0; border-radius: 16rpx; padding: 16rpx; background: #fff; }
-.primary-btn { background: #4f46e5; color: #fff; border-radius: 16rpx; padding: 16rpx 0; font-size: 28rpx; }
+.resume-page { min-height: 100vh; padding: 24rpx; box-sizing: border-box; background: #ffffff; }
+.header { margin-bottom: 24rpx; }
+.title { display: block; font-size: 36rpx; font-weight: 700; color: #2e1065; }
+.subtitle { display: block; margin-top: 10rpx; font-size: 24rpx; color: #6b7280; }
+.state-box, .form-card, .warn-box { padding: 28rpx; border-radius: 24rpx; background: #ffffff; box-shadow: 0 8rpx 24rpx rgba(91,33,182,.08); }
+.state-title { font-size: 30rpx; font-weight: 600; color: #2e1065; }
+.warn-box { margin-bottom: 24rpx; }
+.warn-text { font-size: 24rpx; line-height: 1.6; color: #9a3412; }
+.field { margin-bottom: 24rpx; }
+.label { display: block; margin-bottom: 10rpx; font-size: 24rpx; color: #6b21a8; }
+.input-field, .textarea-field { width: 100%; box-sizing: border-box; padding: 22rpx 24rpx; border: 2rpx solid #e9d5ff; border-radius: 18rpx; background: #faf5ff; font-size: 28rpx; color: #3b0764; }
+.textarea-field { min-height: 200rpx; }
+.verify-card { padding: 24rpx; border-radius: 18rpx; background: #faf5ff; }
+.verify-title { display: block; margin-bottom: 16rpx; font-size: 28rpx; font-weight: 600; color: #5b21b6; }
+.verify-note { display: block; margin-top: 12rpx; font-size: 22rpx; line-height: 1.6; color: #6b7280; }
+.verify-btn, .primary-btn { display: flex; align-items: center; justify-content: center; width: 100%; margin-top: 18rpx; padding: 22rpx 24rpx; border-radius: 18rpx; font-size: 28rpx; background: #7c3aed; color: #fff; }
 </style>
-

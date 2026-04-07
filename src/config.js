@@ -1,4 +1,3 @@
-// 统一管理后端基地址，方便后续切换测试/生产环境
-// 小程序端最终请求需要配置“合法域名”；这里按你提供的本地域名走 HTTP。
-export const API_BASE_URL = 'http://10.32.21.70:8000';
-
+// Default to local backend for WeChat DevTools preview.
+// If you need another environment, replace this value or inject it at build time.
+export const API_BASE_URL = 'http://127.0.0.1:8000';

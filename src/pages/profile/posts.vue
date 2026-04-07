@@ -1,100 +1,157 @@
 <template>
-  <view class="page p-4">
-    <view class="card mb-4">
-      <text class="title mb-3 block">发布新帖子</text>
-      <input class="input mb-2" v-model="form.subject" placeholder="科目，如：高中数学" />
-      <textarea class="input mb-2" v-model="form.content" placeholder="帖子内容" />
-      <view class="mb-2 flex gap-2">
-        <button class="chip" :class="form.post_type === 'parent' ? 'chip-active' : ''" @click="form.post_type = 'parent'">家长找家教</button>
-        <button class="chip" :class="form.post_type === 'student' ? 'chip-active' : ''" @click="form.post_type = 'student'">大学生找兼职</button>
-      </view>
-      <input class="input mb-3" v-model="form.unlock_fee" placeholder="解锁费，例如 5.00" />
-      <button class="primary-btn" @click="create">发布</button>
+  <view class="posts-page">
+    <view class="top-actions">
+      <button class="primary-btn" @click="navigateToCreate">发布新帖子</button>
+      <button class="ghost-btn" @click="goToMatches">查看撮合订单</button>
     </view>
 
-    <view class="card">
-      <text class="title mb-3 block">我的帖子</text>
-      <view v-if="rows.length === 0" class="empty">暂无帖子</view>
-      <view v-for="item in rows" :key="item.id" class="row">
-        <text class="subject">{{ item.subject }}</text>
-        <text class="meta">{{ item.post_type === 'parent' ? '家长找家教' : '大学生找兼职' }} · ¥{{ item.unlock_fee }}</text>
-        <text class="content">{{ item.content }}</text>
-        <view class="mt-2">
-          <button class="danger-btn" @click="deactivate(item.id)">下架</button>
+    <view v-if="loading" class="state-box">
+      <text class="state-title">正在加载帖子...</text>
+    </view>
+
+    <view v-else-if="posts.length === 0" class="state-box">
+      <text class="state-title">还没有发布的帖子</text>
+      <text class="state-subtitle">{{ loadError || '你可以从这里创建第一条帖子。' }}</text>
+      <button class="primary-btn" @click="navigateToCreate">去发布</button>
+    </view>
+
+    <view v-else class="posts-list">
+      <view v-for="post in posts" :key="post.id" class="post-item">
+        <view class="item-head">
+          <view>
+            <text class="post-title">{{ post.subject || '未命名帖子' }}</text>
+            <text class="post-type">{{ post.post_type_display || post.post_type || '帖子' }}</text>
+          </view>
+          <text class="post-status" :class="{ inactive: !post.is_active }">
+            {{ post.is_active ? '进行中' : '已停用' }}
+          </text>
+        </view>
+
+        <text class="post-content">{{ post.content || '暂无内容' }}</text>
+
+        <view class="meta-list">
+          <text class="meta-item">曝光分：{{ formatScore(post.author_exposure_score) }}</text>
+          <text class="meta-item">信息费：¥{{ formatFee(post.unlock_fee) }}</text>
+          <text class="meta-item">发布时间：{{ formatDate(post.created_at) }}</text>
+        </view>
+
+        <view class="action-row">
+          <button class="ghost-btn small" @click="editPost(post.id)">编辑</button>
+          <button class="warn-btn small" @click="togglePostStatus(post.id, post.is_active)">
+            {{ post.is_active ? '停用' : '启用' }}
+          </button>
+          <button class="danger-btn small" @click="deletePost(post.id)">删除</button>
         </view>
       </view>
     </view>
   </view>
 </template>
 
-<script>
-import { createJobPost, deactivatePost, listMyPosts } from '../../api/tutors';
+<script setup>
+import { onMounted, ref } from 'vue';
 
-export default {
-  data() {
-    return {
-      rows: [],
-      form: {
-        post_type: 'parent',
-        subject: '',
-        content: '',
-        unlock_fee: '5.00',
-      },
-    };
-  },
-  onShow() {
-    this.load();
-  },
-  methods: {
-    async load() {
+import { deactivatePost, listMyPosts, togglePostActive } from '@/api/posts';
+
+const posts = ref([]);
+const loading = ref(true);
+const loadError = ref('');
+
+onMounted(async () => {
+  await loadPosts();
+});
+
+const loadPosts = async () => {
+  loading.value = true;
+  loadError.value = '';
+  try {
+    const result = await listMyPosts();
+    posts.value = Array.isArray(result) ? result : result.results || [];
+  } catch (error) {
+    posts.value = [];
+    loadError.value = '无法连接后端，请先启动 Django 服务。';
+  } finally {
+    loading.value = false;
+  }
+};
+
+const formatDate = (dateStr) => {
+  if (!dateStr) return '未知';
+  const date = new Date(dateStr);
+  if (Number.isNaN(date.getTime())) return '未知';
+  return date.toLocaleDateString('zh-CN');
+};
+
+const formatFee = (value) => {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount.toFixed(2) : '0.00';
+};
+
+const formatScore = (value) => {
+  const score = Number(value);
+  return Number.isFinite(score) ? score.toFixed(2) : '0.00';
+};
+
+const navigateToCreate = () => {
+  uni.navigateTo({ url: '/pages/profile/posts-edit' });
+};
+
+const goToMatches = () => {
+  uni.navigateTo({ url: '/pages/profile/matches' });
+};
+
+const editPost = (postId) => {
+  uni.navigateTo({ url: `/pages/profile/posts-edit?id=${postId}` });
+};
+
+const togglePostStatus = async (postId, isActive) => {
+  try {
+    await togglePostActive(postId);
+    uni.showToast({ title: isActive ? '已停用' : '已启用', icon: 'success' });
+    await loadPosts();
+  } catch (error) {
+    uni.showToast({ title: '操作失败', icon: 'none' });
+  }
+};
+
+const deletePost = (postId) => {
+  uni.showModal({
+    title: '删除帖子',
+    content: '确认删除这条帖子吗？',
+    success: async (res) => {
+      if (!res.confirm) return;
       try {
-        const res = await listMyPosts();
-        this.rows = Array.isArray(res) ? res : res.results || [];
-      } catch (e) {
-        uni.showToast({ title: '加载失败', icon: 'none' });
+        await deactivatePost(postId);
+        uni.showToast({ title: '删除成功', icon: 'success' });
+        await loadPosts();
+      } catch (error) {
+        uni.showToast({ title: '删除失败', icon: 'none' });
       }
     },
-    async create() {
-      if (!this.form.subject || !this.form.content) {
-        uni.showToast({ title: '请填写完整', icon: 'none' });
-        return;
-      }
-      try {
-        await createJobPost(this.form);
-        uni.showToast({ title: '发布成功', icon: 'success' });
-        this.form.subject = '';
-        this.form.content = '';
-        this.load();
-      } catch (e) {
-        uni.showToast({ title: '发布失败', icon: 'none' });
-      }
-    },
-    async deactivate(id) {
-      try {
-        await deactivatePost(id);
-        uni.showToast({ title: '已下架', icon: 'success' });
-        this.load();
-      } catch (e) {
-        uni.showToast({ title: '下架失败', icon: 'none' });
-      }
-    },
-  },
+  });
 };
 </script>
 
 <style scoped>
-.page { min-height: 100vh; background: #f1f5f9; }
-.card { background: #fff; border-radius: 20rpx; padding: 24rpx; }
-.title { font-size: 32rpx; font-weight: 600; color: #0f172a; }
-.input { width: 100%; box-sizing: border-box; border: 2rpx solid #e2e8f0; border-radius: 16rpx; padding: 16rpx; background: #fff; }
-.chip { padding: 10rpx 20rpx; border-radius: 9999rpx; background: #f1f5f9; color: #475569; font-size: 24rpx; }
-.chip-active { background: #4f46e5; color: #fff; }
-.primary-btn { background: #4f46e5; color: #fff; border-radius: 16rpx; padding: 16rpx 0; font-size: 28rpx; }
-.row { border-top: 2rpx solid #f1f5f9; padding: 20rpx 0; }
-.subject { display:block; font-weight: 600; color:#0f172a; }
-.meta { display:block; color:#64748b; font-size: 24rpx; margin-top: 6rpx; }
-.content { display:block; color:#334155; margin-top: 8rpx; }
-.danger-btn { background:#fee2e2; color:#b91c1c; border-radius: 12rpx; padding: 8rpx 16rpx; font-size:24rpx; }
-.empty { color:#94a3b8; padding: 24rpx 0; }
+.posts-page { min-height: 100vh; padding: 24rpx; box-sizing: border-box; background: #ffffff; }
+.top-actions { display: flex; gap: 12rpx; margin-bottom: 20rpx; }
+.state-box { display: flex; flex-direction: column; align-items: center; gap: 18rpx; padding: 60rpx 32rpx; border-radius: 24rpx; background: #ffffff; box-shadow: 0 8rpx 24rpx rgba(91,33,182,.08); text-align: center; }
+.state-title { font-size: 30rpx; font-weight: 600; color: #2e1065; }
+.state-subtitle { font-size: 24rpx; line-height: 1.6; color: #6b7280; }
+.posts-list { display: flex; flex-direction: column; gap: 20rpx; }
+.post-item { padding: 28rpx; border-radius: 24rpx; background: #ffffff; box-shadow: 0 8rpx 24rpx rgba(91,33,182,.06); }
+.item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
+.post-title { display: block; font-size: 30rpx; font-weight: 600; color: #2e1065; }
+.post-type { display: block; margin-top: 8rpx; font-size: 22rpx; color: #7c3aed; }
+.post-status { padding: 8rpx 16rpx; border-radius: 9999rpx; background: #ede9fe; color: #6d28d9; font-size: 22rpx; }
+.post-status.inactive { background: #f3e8ff; color: #7e22ce; }
+.post-content { display: block; margin-top: 18rpx; font-size: 26rpx; line-height: 1.6; color: #374151; }
+.meta-list { display: flex; flex-direction: column; gap: 8rpx; margin-top: 18rpx; }
+.meta-item { font-size: 24rpx; color: #6b7280; }
+.action-row { display: flex; gap: 12rpx; margin-top: 20rpx; }
+.primary-btn, .ghost-btn, .warn-btn, .danger-btn { display: flex; align-items: center; justify-content: center; padding: 18rpx 20rpx; border-radius: 18rpx; font-size: 24rpx; }
+.small { flex: 1; }
+.primary-btn { background: #7c3aed; color: #fff; }
+.ghost-btn { flex: 1; background: #f5f3ff; color: #7c3aed; }
+.warn-btn { background: #ede9fe; color: #6d28d9; }
+.danger-btn { background: #fff1f2; color: #be123c; }
 </style>
-

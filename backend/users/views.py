@@ -17,24 +17,20 @@ logger = logging.getLogger(__name__)
 
 
 class WeChatLoginView(APIView):
-    """
-    小程序 wx.login() 拿到 code 后 POST 到此接口，服务端换 openid 并签发 JWT。
-    Header 无需 Cookie；后续请求带 Authorization: Bearer <access>。
-    """
     permission_classes = [AllowAny]
 
     def post(self, request):
         code = request.data.get('code')
         if not code:
-            return Response({'detail': '缺少 code'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'detail': 'missing code'}, status=status.HTTP_400_BAD_REQUEST)
 
         if settings.WECHAT_MOCK_LOGIN or not (settings.WECHAT_MINI_APPID and settings.WECHAT_MINI_SECRET):
             openid = f'mock_{code[:48]}'
-            logger.warning('WECHAT_MOCK_LOGIN 或未配置 AppID/Secret，使用 mock openid（仅开发）')
+            logger.warning('Using mock WeChat openid because the real Mini Program config is missing.')
         else:
             openid = self._code_to_session(code)
             if not openid:
-                return Response({'detail': '微信登录失败，请检查 code 或服务端配置'}, status=status.HTTP_400_BAD_REQUEST)
+                return Response({'detail': 'wechat login failed'}, status=status.HTTP_400_BAD_REQUEST)
 
         user, _ = CustomUser.objects.get_or_create(
             wechat_openid=openid,
@@ -58,20 +54,18 @@ class WeChatLoginView(APIView):
             'grant_type': 'authorization_code',
         }
         try:
-            r = requests.get(url, params=params, timeout=10)
-            data = r.json()
-        except requests.RequestException as e:
-            logger.exception('jscode2session 请求失败: %s', e)
+            response = requests.get(url, params=params, timeout=10)
+            data = response.json()
+        except requests.RequestException as exc:
+            logger.exception('jscode2session request failed: %s', exc)
             return None
         if data.get('errcode'):
-            logger.warning('微信返回错误: %s', data)
+            logger.warning('WeChat returned an error: %s', data)
             return None
         return data.get('openid')
 
 
 class MeView(APIView):
-    """示例：需登录；使用 select_related 避免访问 wallet 时 N+1"""
-
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
