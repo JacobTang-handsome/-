@@ -65,6 +65,9 @@
 </template>
 
 <script>
+import { getMe } from '../../api/user';
+import { getMyTutorProfile, upsertMyProfile } from '../../api/tutors';
+
 export default {
   data() {
     return {
@@ -77,6 +80,12 @@ export default {
         location: '北京市海淀区',
         avatar:
           'https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=professional%20teacher%20avatar&image_size=square',
+      },
+      profileId: null,
+      editing: false,
+      editForm: {
+        real_name: '',
+        location_text: '',
       },
       menuItems: ['我的帖子', '我的收藏', '我的消息', '我的简历'],
     };
@@ -92,15 +101,71 @@ export default {
       ];
     },
   },
+  onShow() {
+    this.loadData();
+  },
   methods: {
+    async loadData() {
+      try {
+        const me = await getMe();
+        this.user.username = me.nickname || this.user.username;
+        this.user.name = me.real_name || this.user.name;
+        this.user.phone = me.phone || this.user.phone;
+        this.user.email = me.email || this.user.email;
+
+        const profileRes = await getMyTutorProfile();
+        const rows = Array.isArray(profileRes) ? profileRes : profileRes.results || [];
+        if (rows.length > 0) {
+          const p = rows[0];
+          this.profileId = p.id;
+          this.user.name = p.real_name || this.user.name;
+          this.user.location = p.location_text || this.user.location;
+        }
+      } catch (e) {
+        // 未登录或接口异常时，不阻塞页面
+        console.warn('load profile failed', e);
+      }
+    },
     onEdit() {
-      uni.showToast({ title: '编辑资料开发中', icon: 'none' });
+      this.editForm.real_name = this.user.name || '';
+      this.editForm.location_text = this.user.location || '';
+      this.editing = true;
     },
     onSettings() {
       uni.showToast({ title: '设置开发中', icon: 'none' });
     },
     onMenu(name) {
-      uni.showToast({ title: `${name}开发中`, icon: 'none' });
+      const map = {
+        我的帖子: '/pages/profile/posts',
+        我的收藏: '/pages/profile/favorites',
+        我的消息: '/pages/profile/messages',
+        我的简历: '/pages/profile/resume',
+      };
+      const url = map[name];
+      if (url) {
+        uni.navigateTo({ url });
+      } else {
+        uni.showToast({ title: `${name}开发中`, icon: 'none' });
+      }
+    },
+    async saveProfile() {
+      try {
+        const payload = {
+          real_name: this.editForm.real_name,
+          // 暂时只按文本保存地点，后续可映射为 Point
+        };
+        const res = await upsertMyProfile(payload);
+        this.profileId = res.id;
+        this.user.name = res.real_name || this.editForm.real_name;
+        this.user.location = this.editForm.location_text || this.user.location;
+        this.editing = false;
+        uni.showToast({ title: '已保存', icon: 'success' });
+      } catch (e) {
+        uni.showToast({ title: '保存失败', icon: 'none' });
+      }
+    },
+    cancelEdit() {
+      this.editing = false;
     },
     logout() {
       uni.showModal({

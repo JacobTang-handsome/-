@@ -23,6 +23,7 @@ ALLOWED_HOSTS = [
 
 INSTALLED_APPS = [
     'django.contrib.admin',
+    'django.contrib.gis',
     'django.contrib.auth',
     'django.contrib.contenttypes',
     'django.contrib.sessions',
@@ -67,10 +68,32 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
+#
+# GeoDjango 在 Windows 上会尝试按固定名字寻找 GDAL/GEOS/PROJ DLL
+# 你当前环境中 DLL 名字通常是不带版本后缀（如 gdal.dll / geos.dll / proj_9_3.dll）
+# 因此显式指定库路径可避免“找不到 GDAL 库”的错误。
+GDAL_LIBRARY_PATH = os.environ.get(
+    'GDAL_LIBRARY_PATH',
+    r'C:\Users\28574\anaconda3\Library\bin\gdal.dll',
+)
+GEOS_LIBRARY_PATH = os.environ.get(
+    'GEOS_LIBRARY_PATH',
+    r'C:\Users\28574\anaconda3\Library\bin\geos_c.dll',
+)
+PROJ_LIBRARY_PATH = os.environ.get(
+    'PROJ_LIBRARY_PATH',
+    r'C:\Users\28574\anaconda3\Library\bin\proj_9_3.dll',
+)
+
 DATABASES = {
     'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        # 固定使用 PostGIS 引擎（GeoDjango + PointField）
+        'ENGINE': 'django.contrib.gis.db.backends.postgis',
+        'NAME': os.environ.get('POSTGRES_DB', 'mytutor_db'),
+        'USER': os.environ.get('POSTGRES_USER', 'postgres'),
+        'PASSWORD': os.environ.get('POSTGRES_PASSWORD', 'postgres'),
+        'HOST': os.environ.get('POSTGRES_HOST', '127.0.0.1'),
+        'PORT': os.environ.get('POSTGRES_PORT', '5432'),
     }
 }
 
