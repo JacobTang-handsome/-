@@ -4,6 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from interactions.services import create_system_message
+from users.models import CustomUser
 
 from .models import Resume, UserProfile
 from .serializers import ResumeSerializer, UserProfileSerializer
@@ -25,27 +26,35 @@ class ResumeViewSet(viewsets.ModelViewSet):
     serializer_class = ResumeSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    def _ensure_teacher(self):
+        if self.request.user.role != CustomUser.Role.TEACHER:
+            raise permissions.PermissionDenied('Only teachers can manage resumes.')
+
     def get_queryset(self):
+        self._ensure_teacher()
         return Resume.objects.filter(user=self.request.user)
 
     def perform_create(self, serializer):
+        self._ensure_teacher()
         resume = serializer.save(user=self.request.user)
         create_system_message(
             recipient=self.request.user,
             title='简历已创建',
-            content=f'你的简历已保存，当前擅长科目：{resume.expected_subject or "未填写"}。',
+            content=f'你的老师简历已保存，当前擅长学科：{resume.expected_subject or "未填写"}。',
         )
 
     def perform_update(self, serializer):
-        resume = serializer.save()
+        self._ensure_teacher()
+        serializer.save()
         create_system_message(
             recipient=self.request.user,
             title='简历已更新',
-            content='你的个人简历信息刚刚更新成功。',
+            content='你的老师简历信息刚刚更新成功。',
         )
 
     @action(detail=False, methods=['post'])
     def verify_chsi(self, request):
+        self._ensure_teacher()
         resume = Resume.objects.filter(user=request.user).first()
         if not resume:
             return Response({'detail': '请先完善个人简历后再进行学历认证。'}, status=status.HTTP_400_BAD_REQUEST)
@@ -89,7 +98,7 @@ class ResumeViewSet(viewsets.ModelViewSet):
 
         create_system_message(
             recipient=request.user,
-            title='学历认证结果更新',
+            title='学历认证结果已更新',
             content=result['note'],
         )
 

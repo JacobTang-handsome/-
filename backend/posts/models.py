@@ -5,8 +5,8 @@ from django.db import models
 
 class Post(models.Model):
     class PostType(models.TextChoices):
-        PARENT = 'parent', '家长找老师'
-        STUDENT = 'student', '老师找学生'
+        PARENT = 'parent', '雇主方找老师'
+        STUDENT = 'student', '老师找雇主方'
 
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,

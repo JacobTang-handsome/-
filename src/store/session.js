@@ -7,7 +7,12 @@ import { clearTokens, getAccessToken, setTokens } from '../utils/token';
 const state = reactive({
   initialized: false,
   isAuthenticated: false,
+  isGuest: true,
   me: null,
+  role: '',
+  isProfileComplete: false,
+  missingProfileFields: [],
+  profileCompletionContext: null,
   meLoading: false,
   favoritePostIds: [],
   favoritesLoading: false,
@@ -23,7 +28,15 @@ function normalizeFavoriteIds(payload) {
 
 function syncAuthFlag() {
   state.isAuthenticated = !!getAccessToken();
+  state.isGuest = !state.isAuthenticated;
   return state.isAuthenticated;
+}
+
+function syncDerivedStateFromMe() {
+  state.role = state.me?.role || '';
+  state.isProfileComplete = !!state.me?.is_profile_complete;
+  state.missingProfileFields = state.me?.missing_profile_fields || [];
+  state.profileCompletionContext = state.me?.profile_completion_context || null;
 }
 
 function patchMe(partial) {
@@ -31,12 +44,14 @@ function patchMe(partial) {
     ...(state.me || {}),
     ...(partial || {}),
   };
+  syncDerivedStateFromMe();
   return state.me;
 }
 
 async function refreshMe(force = false) {
   if (!syncAuthFlag()) {
     state.me = null;
+    syncDerivedStateFromMe();
     return null;
   }
 
@@ -46,11 +61,13 @@ async function refreshMe(force = false) {
   mePromise = getMe()
     .then((me) => {
       state.me = me;
+      syncDerivedStateFromMe();
       return me;
     })
     .catch((error) => {
       state.me = null;
       syncAuthFlag();
+      syncDerivedStateFromMe();
       throw error;
     })
     .finally(() => {
@@ -102,13 +119,19 @@ async function loginWithTokens(tokens, user = null) {
   setTokens(tokens);
   syncAuthFlag();
   state.me = user;
+  syncDerivedStateFromMe();
   await Promise.allSettled([refreshMe(true), loadFavoritePostIds(true)]);
 }
 
 function logout() {
   clearTokens();
   state.isAuthenticated = false;
+  state.isGuest = true;
   state.me = null;
+  state.role = '';
+  state.isProfileComplete = false;
+  state.missingProfileFields = [];
+  state.profileCompletionContext = null;
   state.favoritePostIds = [];
 }
 

@@ -4,73 +4,106 @@
       <view class="avatar">{{ userName.slice(0, 1) }}</view>
       <view class="hero-copy">
         <text class="username">{{ userName }}</text>
-        <text class="subtitle">{{ isAuthenticated ? '已登录' : '游客模式' }}</text>
+        <text class="subtitle">{{ isAuthenticated ? roleLabel : "游客模式" }}</text>
       </view>
     </view>
 
-    <view class="card">
-      <text class="card-title">资料概览</text>
-
-      <view class="field">
-        <text class="label">真实姓名</text>
-        <input v-model="editForm.real_name" class="input" placeholder="请输入真实姓名" />
-      </view>
-
-      <view class="field">
-        <text class="label">所在地</text>
-        <input v-model="editForm.location_text" class="input" placeholder="请输入城市或地区" />
-      </view>
-
-      <button class="primary-btn" :disabled="saving" @click="saveProfile">
-        {{ saving ? '保存中...' : '保存资料' }}
-      </button>
+    <view v-if="!isAuthenticated" class="card">
+      <text class="card-title">游客视角</text>
+      <text class="hint-text">未登录时可以查看平台说明，但不能查看帖子、搜索内容、收藏、下单或消息。</text>
+      <button class="primary-btn" @click="goLogin">选择身份并登录</button>
     </view>
 
-    <view class="summary-grid">
-      <view class="summary-card">
-        <text class="summary-value">{{ summary.posts }}</text>
-        <text class="summary-label">我的帖子</text>
-      </view>
-      <view class="summary-card">
-        <text class="summary-value">{{ summary.favorites }}</text>
-        <text class="summary-label">我的收藏</text>
-      </view>
-      <view class="summary-card">
-        <text class="summary-value">{{ summary.orders }}</text>
-        <text class="summary-label">撮合订单</text>
-      </view>
-      <view class="summary-card">
-        <text class="summary-value">{{ resumeStatusLabel }}</text>
-        <text class="summary-label">学历认证</text>
-      </view>
-    </view>
+    <template v-else>
+      <view class="card">
+        <text class="card-title">{{ role === "teacher" ? "老师基础资料" : "雇主方基础资料" }}</text>
 
-    <view v-if="loadError" class="hint-card">
-      <text class="hint-title">后端暂时不可用</text>
-      <text class="hint-text">{{ loadError }}</text>
-    </view>
-
-    <view class="card menu-card">
-      <button v-for="item in menuItems" :key="item.label" class="menu-item" @click="onMenu(item.url)">
-        <view>
-          <text class="menu-label">{{ item.label }}</text>
-          <text class="menu-desc">{{ item.desc }}</text>
+        <view class="field">
+          <text class="label">真实姓名</text>
+          <input v-model="editForm.real_name" class="input" placeholder="请输入真实姓名" />
         </view>
-        <text class="menu-arrow">></text>
-      </button>
-    </view>
 
-    <button v-if="isAuthenticated" class="danger-btn" @click="logout">退出登录</button>
-    <button v-else class="primary-btn" @click="goLogin">去登录</button>
+        <view class="field">
+          <text class="label">所在地区</text>
+          <input v-model="editForm.location_text" class="input" placeholder="请输入城市或地区" />
+        </view>
+
+        <template v-if="role === 'employer'">
+          <view class="field">
+            <text class="label">学生年级</text>
+            <input v-model="editForm.employer_student_grade" class="input" placeholder="例如：初二 / 大一" />
+          </view>
+
+          <view class="field">
+            <text class="label">目标学科</text>
+            <input v-model="editForm.employer_target_subject" class="input" placeholder="例如：数学、英语" />
+          </view>
+
+          <view class="field">
+            <text class="label">预算说明</text>
+            <input v-model="editForm.employer_budget_note" class="input" placeholder="例如：每小时 150 元" />
+          </view>
+
+          <view class="field">
+            <text class="label">需求说明</text>
+            <textarea
+              v-model="editForm.employer_requirements"
+              class="input textarea"
+              placeholder="请补充学习目标、时间安排等"
+            />
+          </view>
+        </template>
+
+        <button class="primary-btn" :disabled="saving" @click="saveProfile">
+          {{ saving ? "保存中..." : "保存资料" }}
+        </button>
+      </view>
+
+      <view class="summary-grid">
+        <view class="summary-card">
+          <text class="summary-value">{{ summary.posts }}</text>
+          <text class="summary-label">我的帖子</text>
+        </view>
+        <view class="summary-card">
+          <text class="summary-value">{{ summary.favorites }}</text>
+          <text class="summary-label">我的收藏</text>
+        </view>
+        <view class="summary-card">
+          <text class="summary-value">{{ summary.orders }}</text>
+          <text class="summary-label">订单</text>
+        </view>
+        <view class="summary-card">
+          <text class="summary-value small-value">{{ completionStatusText }}</text>
+          <text class="summary-label">资料完成度</text>
+        </view>
+      </view>
+
+      <view v-if="missingFieldsText" class="hint-card">
+        <text class="hint-title">发布前还需要完善资料</text>
+        <text class="hint-text">{{ missingFieldsText }}</text>
+      </view>
+
+      <view class="card menu-card">
+        <button v-for="item in menuItems" :key="item.label" class="menu-item" @click="onMenu(item.url)">
+          <view>
+            <text class="menu-label">{{ item.label }}</text>
+            <text class="menu-desc">{{ item.desc }}</text>
+          </view>
+          <text class="menu-arrow">›</text>
+        </button>
+      </view>
+
+      <button class="danger-btn" @click="logout">退出登录</button>
+    </template>
   </view>
 </template>
 
 <script>
-import { listFavorites, getMessageStats } from '../../api/interactions';
-import { listMyPosts } from '../../api/posts';
-import { getMyProfile, getMyResume, upsertMyProfile } from '../../api/profiles';
-import { listMatchOrders } from '../../api/transactions';
-import { useSessionStore } from '../../store/session';
+import { listFavorites, getMessageStats } from "../../api/interactions";
+import { listMyPosts } from "../../api/posts";
+import { getMyProfile, getMyResume, upsertMyProfile } from "../../api/profiles";
+import { listMatchOrders } from "../../api/transactions";
+import { useSessionStore } from "../../store/session";
 
 const session = useSessionStore();
 
@@ -78,10 +111,13 @@ export default {
   data() {
     return {
       saving: false,
-      loadError: '',
       editForm: {
-        real_name: '',
-        location_text: '',
+        real_name: "",
+        location_text: "",
+        employer_student_grade: "",
+        employer_target_subject: "",
+        employer_budget_note: "",
+        employer_requirements: "",
       },
       summary: {
         posts: 0,
@@ -89,32 +125,39 @@ export default {
         orders: 0,
         unreadMessages: 0,
       },
-      resumeStatus: 'pending',
-      menuItems: [
-        { label: '我的帖子', desc: '管理自己发布的帖子', url: '/pages/profile/posts' },
-        { label: '我的收藏', desc: '查看收藏的帖子', url: '/pages/profile/favorites' },
-        { label: '我的消息', desc: '查看系统消息和用户消息', url: '/pages/profile/messages' },
-        { label: '撮合订单', desc: '处理招聘申请、订单、评价和举报', url: '/pages/profile/matches' },
-        { label: '我的简历', desc: '维护学科、经验与学历认证', url: '/pages/profile/resume' },
-      ],
     };
   },
   computed: {
     isAuthenticated() {
       return session.state.isAuthenticated;
     },
+    role() {
+      return session.state.role;
+    },
+    roleLabel() {
+      return this.role === "teacher" ? "老师身份" : "家长/学生身份";
+    },
     userName() {
       const me = session.state.me || {};
-      return me.nickname || me.username || me.phone || '未登录用户';
+      return me.nickname || me.username || me.phone || "游客";
     },
-    resumeStatusLabel() {
-      const map = {
-        not_submitted: '未提交',
-        pending: '审核中',
-        verified: '已认证',
-        rejected: '未通过',
-      };
-      return map[this.resumeStatus] || '审核中';
+    completionStatusText() {
+      return session.state.isProfileComplete ? "已完成" : "待完善";
+    },
+    missingFieldsText() {
+      return (session.state.missingProfileFields || []).join("、");
+    },
+    menuItems() {
+      const common = [
+        { label: "我的帖子", desc: "管理自己发布的帖子", url: "/pages/profile/posts" },
+        { label: "我的收藏", desc: "查看收藏的帖子", url: "/pages/profile/favorites" },
+        { label: "我的消息", desc: "查看系统消息和用户消息", url: "/pages/profile/messages" },
+        { label: "订单", desc: "处理邀请、应聘、招聘、订单、评价和举报", url: "/pages/profile/matches" },
+      ];
+      if (this.role === "teacher") {
+        common.splice(1, 0, { label: "我的简历", desc: "维护老师简历与学历认证", url: "/pages/profile/resume" });
+      }
+      return common;
     },
   },
   onShow() {
@@ -123,22 +166,24 @@ export default {
   methods: {
     syncFormFromSession() {
       const me = session.state.me || {};
-      this.editForm.real_name = me.real_name || '';
-      this.editForm.location_text = me.location_text || '';
+      this.editForm.real_name = me.real_name || "";
+      this.editForm.location_text = me.location_text || "";
+      this.editForm.employer_student_grade = me.employer_student_grade || "";
+      this.editForm.employer_target_subject = me.employer_target_subject || "";
+      this.editForm.employer_budget_note = me.employer_budget_note || "";
+      this.editForm.employer_requirements = me.employer_requirements || "";
     },
     async loadSummary() {
       try {
-        const [postRes, favoriteRes, messageStats, resumeRes, orderRes] = await Promise.all([
-          listMyPosts(),
-          listFavorites(),
-          getMessageStats(),
-          getMyResume(),
-          listMatchOrders(),
-        ]);
+        const tasks = [listMyPosts(), listFavorites(), getMessageStats(), listMatchOrders()];
+        if (this.role === "teacher") {
+          tasks.push(getMyResume());
+        }
+
+        const [postRes, favoriteRes, messageStats, orderRes] = await Promise.all(tasks);
 
         const posts = Array.isArray(postRes) ? postRes : postRes.results || [];
         const favorites = Array.isArray(favoriteRes) ? favoriteRes : favoriteRes.results || [];
-        const resumes = Array.isArray(resumeRes) ? resumeRes : resumeRes.results || [];
         const orders = Array.isArray(orderRes) ? orderRes : orderRes.results || [];
 
         this.summary = {
@@ -147,16 +192,12 @@ export default {
           orders: orders.length,
           unreadMessages: messageStats?.unread || 0,
         };
-
-        this.resumeStatus = resumes[0]?.chsi_verification_status || 'not_submitted';
       } catch (error) {
-        this.loadError = '无法连接后端，请先启动 Django 服务，并检查微信开发者工具是否允许访问本地接口。';
+        // keep page usable even if summary fails
       }
     },
     async loadData() {
-      this.loadError = '';
       this.syncFormFromSession();
-
       if (!this.isAuthenticated) return;
 
       try {
@@ -164,14 +205,10 @@ export default {
         const profileRes = await getMyProfile();
         const rows = Array.isArray(profileRes) ? profileRes : profileRes.results || [];
         if (rows.length > 0) {
-          const profile = rows[0];
-          session.patchMe({
-            real_name: profile.real_name || session.state.me?.real_name,
-            location_text: profile.location_text || session.state.me?.location_text,
-          });
+          session.patchMe(rows[0]);
         }
       } catch (error) {
-        this.loadError = '个人资料加载失败，请检查接口地址与登录状态。';
+        // ignore and keep current state
       } finally {
         this.syncFormFromSession();
       }
@@ -180,7 +217,7 @@ export default {
     },
     async saveProfile() {
       if (!this.isAuthenticated) {
-        uni.showToast({ title: '请先登录', icon: 'none' });
+        uni.showToast({ title: "请先登录", icon: "none" });
         return;
       }
 
@@ -189,14 +226,16 @@ export default {
         const result = await upsertMyProfile({
           real_name: this.editForm.real_name,
           location_text: this.editForm.location_text,
+          employer_student_grade: this.editForm.employer_student_grade,
+          employer_target_subject: this.editForm.employer_target_subject,
+          employer_budget_note: this.editForm.employer_budget_note,
+          employer_requirements: this.editForm.employer_requirements,
         });
-        session.patchMe({
-          real_name: result.real_name || this.editForm.real_name,
-          location_text: result.location_text || this.editForm.location_text,
-        });
-        uni.showToast({ title: '保存成功', icon: 'success' });
+        session.patchMe(result);
+        await session.refreshMe(true);
+        uni.showToast({ title: "保存成功", icon: "success" });
       } catch (error) {
-        uni.showToast({ title: '保存失败', icon: 'none' });
+        uni.showToast({ title: "保存失败", icon: "none" });
       } finally {
         this.saving = false;
       }
@@ -205,12 +244,12 @@ export default {
       uni.navigateTo({ url });
     },
     goLogin() {
-      uni.navigateTo({ url: '/pages/login/index' });
+      uni.navigateTo({ url: "/pages/login/index" });
     },
     logout() {
       session.logout();
       this.syncFormFromSession();
-      uni.navigateTo({ url: '/pages/login/index' });
+      uni.switchTab({ url: "/pages/index/index" });
     },
   },
 };
@@ -228,9 +267,11 @@ export default {
 .field { margin-bottom: 20rpx; }
 .label { display: block; margin-bottom: 10rpx; font-size: 24rpx; color: #6b21a8; }
 .input { width: 100%; box-sizing: border-box; padding: 22rpx 24rpx; border: 2rpx solid #e9d5ff; border-radius: 18rpx; background: #faf5ff; font-size: 28rpx; color: #3b0764; }
+.textarea { min-height: 180rpx; }
 .summary-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16rpx; margin-top: 24rpx; }
 .summary-card { padding: 28rpx 24rpx; border-radius: 24rpx; background: #ffffff; box-shadow: 0 8rpx 24rpx rgba(91,33,182,.06); }
 .summary-value { display: block; font-size: 32rpx; font-weight: 700; color: #7c3aed; }
+.small-value { font-size: 28rpx; }
 .summary-label { display: block; margin-top: 8rpx; font-size: 24rpx; color: #6b7280; }
 .hint-title { display: block; font-size: 28rpx; font-weight: 600; color: #7c2d12; }
 .hint-text { display: block; margin-top: 10rpx; font-size: 24rpx; line-height: 1.6; color: #9a3412; }
@@ -239,7 +280,7 @@ export default {
 .menu-item:last-child { border-bottom: none; }
 .menu-label { display: block; font-size: 28rpx; color: #2e1065; }
 .menu-desc { display: block; margin-top: 8rpx; font-size: 22rpx; color: #6b7280; }
-.menu-arrow { font-size: 26rpx; color: #a78bfa; }
+.menu-arrow { font-size: 34rpx; line-height: 1; color: #a78bfa; }
 .primary-btn, .danger-btn { display: flex; align-items: center; justify-content: center; width: 100%; margin-top: 24rpx; padding: 24rpx; border-radius: 18rpx; font-size: 28rpx; }
 .primary-btn { background: #7c3aed; color: #fff; }
 .danger-btn { background: #fff1f2; color: #be123c; border: 2rpx solid #fecdd3; }

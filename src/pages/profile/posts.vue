@@ -2,7 +2,7 @@
   <view class="posts-page">
     <view class="top-actions">
       <button class="primary-btn" @click="navigateToCreate">发布新帖子</button>
-      <button class="ghost-btn" @click="goToMatches">查看撮合订单</button>
+      <button class="ghost-btn" @click="goToMatches">查看订单</button>
     </view>
 
     <view v-if="loading" class="state-box">

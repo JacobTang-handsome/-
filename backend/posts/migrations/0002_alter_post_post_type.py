@@ -11,7 +11,7 @@ class Migration(migrations.Migration):
             model_name='post',
             name='post_type',
             field=models.CharField(
-                choices=[('parent', '家长找老师'), ('student', '老师找学生')],
+                choices=[('parent', '雇主方找老师'), ('student', '老师找雇主方')],
                 db_index=True,
                 max_length=20,
             ),

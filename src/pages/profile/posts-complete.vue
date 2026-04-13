@@ -1,13 +1,13 @@
 <template>
   <view class="posts-page">
     <view v-if="loading" class="loading-spinner">
-      <text>鍔犺浇涓?..</text>
+      <text>加载中...</text>
     </view>
 
     <view v-else-if="posts.length === 0" class="empty-state">
-      <text class="empty-title">杩樻病鏈夊彂甯冭繃甯栧瓙</text>
-      <text class="empty-tip">鍙戝竷涓€鏉″笘瀛愶紝寮€濮嬭禋鍙栨敹鍏ュ惂锛?/text>
-      <button class="create-btn" @click="navigateToCreate">鍙戝竷鏂板笘瀛?/button>
+      <text class="empty-title">你还没有发布过帖子</text>
+      <text class="empty-tip">去首页发布一条新的家教动态吧</text>
+      <button class="create-btn" @click="navigateToCreate">去发布</button>
     </view>
 
     <view v-else class="posts-list">
@@ -20,29 +20,23 @@
             </view>
           </view>
           <text class="post-status" :class="`status-${post.is_active ? 'active' : 'inactive'}`">
-            {{ post.is_active ? '宸蹭笂鏋? : '宸蹭笅鏋? }}
+            {{ post.is_active ? '已上架' : '已下架' }}
           </text>
         </view>
 
         <text class="post-content">{{ post.content }}</text>
 
         <view class="post-info">
-          <text class="info-item">
-            <text class="icon">馃挵</text>
-            <text>瑙ｉ攣璐癸細楼{{ parseFloat(post.unlock_fee).toFixed(2) }}</text>
-          </text>
-          <text class="info-item">
-            <text class="icon">馃搮</text>
-            <text>{{ formatDate(post.created_at) }}</text>
-          </text>
+          <text class="info-item">信息费：{{ Number(post.unlock_fee || 0).toFixed(2) }} 元</text>
+          <text class="info-item">发布时间：{{ formatDate(post.created_at) }}</text>
         </view>
 
         <view class="post-actions">
-          <button class="action-btn edit-btn" @click="editPost(post.id)">缂栬緫</button>
+          <button class="action-btn edit-btn" @click="editPost(post.id)">编辑</button>
           <button class="action-btn toggle-btn" @click="togglePostStatus(post.id, post.is_active)">
-            {{ post.is_active ? '涓嬫灦' : '涓婃灦' }}
+            {{ post.is_active ? '下架' : '上架' }}
           </button>
-          <button class="action-btn delete-btn" @click="deletePost(post.id)">鍒犻櫎</button>
+          <button class="action-btn delete-btn" @click="deletePost(post.id)">删除</button>
         </view>
       </view>
     </view>
@@ -52,7 +46,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { deactivatePost, listMyPosts, togglePostActive } from '@/api/posts'
 
 const posts = ref([])
@@ -68,8 +62,8 @@ const loadPosts = async () => {
     const res = await listMyPosts()
     posts.value = Array.isArray(res) ? res : res.results || []
   } catch (err) {
-    console.error('鍔犺浇甯栧瓙澶辫触:', err)
-    uni.showToast({ title: '鍔犺浇澶辫触', icon: 'error' })
+    console.error('加载帖子失败:', err)
+    uni.showToast({ title: '加载失败', icon: 'none' })
   } finally {
     loading.value = false
   }
@@ -83,11 +77,13 @@ const formatDate = (dateStr) => {
 
   if (date.toDateString() === today.toDateString()) {
     return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-  } else if (date.toDateString() === yesterday.toDateString()) {
-    return '鏄ㄥぉ'
-  } else {
-    return date.toLocaleDateString('zh-CN')
   }
+
+  if (date.toDateString() === yesterday.toDateString()) {
+    return '昨天'
+  }
+
+  return date.toLocaleDateString('zh-CN')
 }
 
 const navigateToCreate = () => {
@@ -102,226 +98,201 @@ const togglePostStatus = async (postId, isActive) => {
   try {
     await togglePostActive(postId)
     uni.showToast({
-      title: isActive ? '宸蹭笅鏋? : '宸蹭笂鏋?,
-      icon: 'success'
+      title: isActive ? '已下架' : '已上架',
+      icon: 'success',
     })
     await loadPosts()
   } catch (err) {
-    console.error('鍒囨崲鐘舵€佸け璐?', err)
-    uni.showToast({ title: '鎿嶄綔澶辫触', icon: 'error' })
+    console.error('更新帖子状态失败:', err)
+    uni.showToast({ title: '操作失败', icon: 'none' })
   }
 }
 
 const deletePost = (postId) => {
   uni.showModal({
-    title: '鍒犻櫎纭',
-    content: '纭畾瑕佸垹闄よ繖鏉″笘瀛愬悧锛熷垹闄ゅ悗鏃犳硶鎭㈠銆?,
+    title: '确认删除',
+    content: '删除后无法恢复，确定要删除这条帖子吗？',
     success: async (res) => {
-      if (res.confirm) {
-        try {
-          await deactivatePost(postId)
-          uni.showToast({ title: '鍒犻櫎鎴愬姛', icon: 'success' })
-          await loadPosts()
-        } catch (err) {
-          console.error('鍒犻櫎澶辫触:', err)
-          uni.showToast({ title: '鍒犻櫎澶辫触', icon: 'error' })
-        }
+      if (!res.confirm) {
+        return
       }
-    }
+
+      try {
+        await deactivatePost(postId)
+        uni.showToast({ title: '删除成功', icon: 'success' })
+        await loadPosts()
+      } catch (err) {
+        console.error('删除帖子失败:', err)
+        uni.showToast({ title: '删除失败', icon: 'none' })
+      }
+    },
   })
 }
 </script>
 
 <style scoped>
 .posts-page {
-  display: flex;
-  flex-direction: column;
   min-height: 100vh;
-  background-color: #f5f5f5;
-  padding-bottom: 60px;
+  padding: 24rpx;
+  padding-bottom: 120rpx;
+  background: #faf7ff;
 }
 
-.loading-spinner {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  height: 200px;
-  font-size: 14px;
-  color: #999;
-}
-
+.loading-spinner,
 .empty-state {
   display: flex;
   flex-direction: column;
-  justify-content: center;
   align-items: center;
-  flex: 1;
-  text-align: center;
-  padding: 50px 20px;
+  justify-content: center;
+  min-height: 420rpx;
+  color: #6d5bb3;
 }
 
 .empty-title {
-  font-size: 18px;
-  font-weight: bold;
-  color: #333;
-  margin-bottom: 8px;
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #3f2a78;
 }
 
 .empty-tip {
-  font-size: 14px;
-  color: #999;
-  margin-bottom: 20px;
+  margin-top: 12rpx;
+  margin-bottom: 28rpx;
+  font-size: 26rpx;
+  color: #7f73ad;
+}
+
+.create-btn,
+.fab-btn {
+  background: linear-gradient(135deg, #8f6bff, #6a48f3);
+  color: #fff;
+  border: none;
 }
 
 .create-btn {
-  background-color: #007aff;
-  color: white;
-  padding: 10px 30px;
-  border-radius: 6px;
-  font-size: 14px;
-  border: none;
+  padding: 0 36rpx;
+  border-radius: 999rpx;
+  font-size: 28rpx;
 }
 
 .posts-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
+  gap: 20rpx;
 }
 
 .post-item {
-  background-color: white;
-  border-radius: 8px;
-  padding: 12px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+  background: #fff;
+  border: 1rpx solid #eee6ff;
+  border-radius: 24rpx;
+  padding: 24rpx;
+  box-shadow: 0 12rpx 30rpx rgba(111, 76, 255, 0.08);
 }
 
 .post-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 8px;
+  gap: 16rpx;
+  margin-bottom: 16rpx;
 }
 
 .post-meta {
   display: flex;
-  align-items: center;
-  gap: 8px;
   flex: 1;
+  align-items: center;
+  gap: 12rpx;
 }
 
 .post-title {
-  font-size: 16px;
-  font-weight: bold;
-  color: #333;
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #2f1e67;
 }
 
-.type-badge {
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 12px;
-  white-space: nowrap;
+.type-badge,
+.post-status {
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
 }
 
 .type-parent {
-  background-color: #e3f2fd;
-  color: #1976d2;
+  background: #f1eaff;
+  color: #6d48db;
 }
 
 .type-student {
-  background-color: #f3e5f5;
-  color: #7b1fa2;
-}
-
-.post-status {
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 4px;
+  background: #efe6ff;
+  color: #7c4dff;
 }
 
 .status-active {
-  background-color: #e8f5e9;
-  color: #2e7d32;
+  background: #efe6ff;
+  color: #6a48f3;
 }
 
 .status-inactive {
-  background-color: #ffebee;
-  color: #c62828;
+  background: #f4f1ff;
+  color: #9c8ad6;
 }
 
 .post-content {
-  font-size: 14px;
-  color: #666;
-  line-height: 1.5;
-  margin-bottom: 8px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  display: block;
+  margin-bottom: 16rpx;
+  font-size: 28rpx;
+  line-height: 1.6;
+  color: #5c4f86;
 }
 
 .post-info {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 12px;
-  font-size: 13px;
-  color: #999;
+  gap: 8rpx;
+  margin-bottom: 20rpx;
 }
 
 .info-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.icon {
-  font-size: 14px;
+  font-size: 24rpx;
+  color: #8579ae;
 }
 
 .post-actions {
   display: flex;
-  gap: 8px;
+  gap: 12rpx;
 }
 
 .action-btn {
   flex: 1;
-  padding: 8px 12px;
-  font-size: 12px;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  background-color: white;
+  border-radius: 999rpx;
+  font-size: 24rpx;
+  background: #fff;
 }
 
 .edit-btn {
-  color: #007aff;
-  border-color: #007aff;
+  border: 1rpx solid #7c4dff;
+  color: #7c4dff;
 }
 
 .toggle-btn {
-  color: #ff9500;
-  border-color: #ff9500;
+  border: 1rpx solid #9b7fff;
+  color: #9b7fff;
 }
 
 .delete-btn {
-  color: #f4333c;
-  border-color: #f4333c;
+  border: 1rpx solid #d4588f;
+  color: #d4588f;
 }
 
 .fab-btn {
   position: fixed;
-  bottom: 20px;
-  right: 20px;
-  width: 56px;
-  height: 56px;
+  right: 32rpx;
+  bottom: 32rpx;
+  width: 96rpx;
+  height: 96rpx;
   border-radius: 50%;
-  background-color: #007aff;
-  color: white;
-  font-size: 28px;
-  border: none;
-  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.3);
+  font-size: 56rpx;
   display: flex;
-  justify-content: center;
   align-items: center;
+  justify-content: center;
+  box-shadow: 0 20rpx 40rpx rgba(111, 76, 255, 0.25);
 }
 </style>

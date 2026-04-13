@@ -1,76 +1,25 @@
 <template>
-  <view class="page flex flex-col items-center justify-center min-h-screen bg-slate-100 px-4 py-8">
-    <view class="mb-8 text-center">
-      <text class="block text-2xl font-bold text-slate-900">创建账号</text>
-      <text class="mt-2 block text-sm text-slate-500">加入家教平台，找到合适的老师</text>
-    </view>
+  <view class="page">
+    <view class="card">
+      <text class="title">注册说明</text>
+      <text class="subtitle">当前版本使用微信登录模拟链路，首次登录时会根据你选择的身份创建账号。</text>
 
-    <view class="w-full max-w-md rounded-2xl bg-white p-6 shadow-card">
-      <text class="mb-6 block text-center text-lg font-semibold text-slate-800">注册</text>
-
-      <view class="flex flex-col gap-4">
-        <view>
-          <text class="mb-2 block text-sm font-medium text-slate-600">手机号</text>
-          <input
-            type="tel"
-            class="input-field"
-            placeholder="请输入手机号"
-            v-model="phone"
-          />
-        </view>
-
-        <view>
-          <text class="mb-2 block text-sm font-medium text-slate-600">验证码</text>
-          <view class="flex items-stretch gap-2">
-            <input
-              type="text"
-              class="input-field flex-1 min-w-0"
-              placeholder="请输入验证码"
-              v-model="code"
-            />
-            <button
-              class="shrink-0 rounded-xl px-3 py-2 text-sm font-medium text-white"
-              :class="countdown > 0 ? 'bg-slate-300' : 'bg-brand-600'"
-              @click="sendCode"
-              :disabled="countdown > 0"
-            >
-              {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
-            </button>
-          </view>
-        </view>
-
-        <view>
-          <text class="mb-2 block text-sm font-medium text-slate-600">设置密码</text>
-          <input
-            type="password"
-            class="input-field"
-            placeholder="请设置密码"
-            v-model="password"
-          />
-        </view>
-
-        <view>
-          <text class="mb-2 block text-sm font-medium text-slate-600">确认密码</text>
-          <input
-            type="password"
-            class="input-field"
-            placeholder="请再次输入密码"
-            v-model="confirmPassword"
-          />
-        </view>
-
-        <button
-          class="mt-2 w-full rounded-xl bg-brand-600 py-3 text-center text-base font-semibold text-white"
-          @click="register"
-        >
-          注册
-        </button>
-
-        <view class="flex justify-center pt-1 text-sm text-slate-600">
-          <text>已有账号？</text>
-          <button class="ml-1 font-medium text-brand-600" @click="navigateToLogin">立即登录</button>
+      <view class="role-box">
+        <text class="role-title">当前准备以以下身份登录</text>
+        <view class="role-preview">
+          <text class="role-name">{{ roleLabel }}</text>
+          <text class="role-tip">{{ roleTip }}</text>
         </view>
       </view>
+
+      <view class="step-box">
+        <text class="step-title">首次进入后的要求</text>
+        <text class="step-item">1. 登录时选择身份，身份默认不可自行切换。</text>
+        <text class="step-item">2. 老师和家长/学生都必须先完善资料，才能发布帖子。</text>
+        <text class="step-item">3. 未登录只能看游客页，不能查看帖子、搜索、收藏或下单。</text>
+      </view>
+
+      <button class="primary-btn" @click="goLogin">返回登录并继续</button>
     </view>
   </view>
 </template>
@@ -79,42 +28,25 @@
 export default {
   data() {
     return {
-      phone: '',
-      code: '',
-      password: '',
-      confirmPassword: '',
-      countdown: 0,
+      role: 'teacher',
     };
   },
+  computed: {
+    roleLabel() {
+      return this.role === 'teacher' ? '老师' : '家长/学生';
+    },
+    roleTip() {
+      return this.role === 'teacher'
+        ? '需要完善基础资料、老师简历和学历认证后才能发布'
+        : '需要完善基础资料和需求资料后才能发布';
+    },
+  },
+  onLoad(query) {
+    this.role = query?.role || 'teacher';
+  },
   methods: {
-    sendCode() {
-      if (!this.phone) {
-        uni.showToast({ title: '请输入手机号', icon: 'none' });
-        return;
-      }
-      uni.showToast({ title: '验证码已发送', icon: 'success' });
-      this.countdown = 60;
-      const timer = setInterval(() => {
-        this.countdown--;
-        if (this.countdown <= 0) {
-          clearInterval(timer);
-        }
-      }, 1000);
-    },
-    register() {
-      if (!this.phone || !this.code || !this.password || !this.confirmPassword) {
-        uni.showToast({ title: '请填写所有信息', icon: 'none' });
-        return;
-      }
-      if (this.password !== this.confirmPassword) {
-        uni.showToast({ title: '两次密码输入不一致', icon: 'none' });
-        return;
-      }
-      uni.showToast({ title: '注册成功', icon: 'success' });
-      uni.navigateTo({ url: '/pages/login/index' });
-    },
-    navigateToLogin() {
-      uni.navigateTo({ url: '/pages/login/index' });
+    goLogin() {
+      uni.navigateBack({ delta: 1 });
     },
   },
 };
@@ -123,17 +55,80 @@ export default {
 <style scoped>
 .page {
   min-height: 100vh;
+  padding: 32rpx;
   box-sizing: border-box;
+  background: #ffffff;
 }
 
-.input-field {
+.card {
+  margin-top: 80rpx;
+  padding: 36rpx 32rpx;
+  border-radius: 28rpx;
+  background: #ffffff;
+  box-shadow: 0 16rpx 48rpx rgba(91, 33, 182, 0.08);
+}
+
+.title {
+  display: block;
+  font-size: 42rpx;
+  font-weight: 700;
+  color: #2e1065;
+}
+
+.subtitle {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  line-height: 1.6;
+  color: #6b7280;
+}
+
+.role-box,
+.step-box {
+  margin-top: 28rpx;
+  padding: 24rpx;
+  border-radius: 22rpx;
+  background: #faf5ff;
+}
+
+.role-title,
+.step-title {
+  display: block;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #4c1d95;
+}
+
+.role-preview {
+  margin-top: 16rpx;
+}
+
+.role-name {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #6d28d9;
+}
+
+.role-tip,
+.step-item {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  line-height: 1.7;
+  color: #6b7280;
+}
+
+.primary-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  box-sizing: border-box;
-  padding: 24rpx 28rpx;
-  border-radius: 24rpx;
-  border: 2rpx solid #e2e8f0;
-  background-color: #f8fafc;
+  margin-top: 28rpx;
+  padding: 24rpx;
+  border-radius: 20rpx;
   font-size: 28rpx;
-  color: #0f172a;
+  background: #7c3aed;
+  color: #ffffff;
 }
 </style>

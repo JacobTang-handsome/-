@@ -1,8 +1,24 @@
 <template>
   <view class="page">
     <view class="login-card">
-      <text class="title">欢迎回来</text>
-      <text class="subtitle">登录后可以同步个人资料、收藏列表和消息状态。</text>
+      <text class="title">选择身份并登录</text>
+      <text class="subtitle">登录后才能查看帖子、搜索、发布和订单。</text>
+
+      <view class="role-section">
+        <text class="label">我是</text>
+        <view class="role-row">
+          <button
+            v-for="item in roleOptions"
+            :key="item.value"
+            class="role-btn"
+            :class="{ active: role === item.value }"
+            @click="role = item.value"
+          >
+            <text class="role-name">{{ item.label }}</text>
+            <text class="role-desc">{{ item.desc }}</text>
+          </button>
+        </view>
+      </view>
 
       <view class="field">
         <text class="label">手机号</text>
@@ -19,39 +35,42 @@
             :disabled="countdown > 0 || submitting"
             @click="sendCode"
           >
-            {{ countdown > 0 ? `${countdown}s` : '发送验证码' }}
+            {{ countdown > 0 ? `${countdown}s` : "发送验证码" }}
           </button>
         </view>
       </view>
 
       <button class="primary-btn" :disabled="submitting" @click="login">
-        {{ submitting ? '登录中...' : '登录' }}
+        {{ submitting ? "登录中..." : "立即登录" }}
       </button>
 
-      <button class="secondary-btn" :disabled="submitting" @click="backendLinkTest">测试后端登录链路</button>
-
       <view class="footer-actions">
-        <button class="text-btn" @click="navigateToRegister">去注册</button>
-        <button class="text-btn muted" @click="forgotPassword">忘记密码</button>
+        <button class="text-btn" @click="navigateToRegister">查看注册说明</button>
+        <button class="text-btn muted" @click="goGuestHome">先看看游客版</button>
       </view>
     </view>
   </view>
 </template>
 
 <script>
-import { wechatLogin } from '../../api/auth';
-import { useSessionStore } from '../../store/session';
+import { wechatLogin } from "../../api/auth";
+import { useSessionStore } from "../../store/session";
 
 const session = useSessionStore();
 
 export default {
   data() {
     return {
-      phone: '',
-      code: '',
+      phone: "",
+      code: "",
+      role: "teacher",
       countdown: 0,
       submitting: false,
       countdownTimer: null,
+      roleOptions: [
+        { value: "teacher", label: "老师", desc: "发布老师动态、完善简历、参与订单流程" },
+        { value: "employer", label: "家长/学生", desc: "发布找老师需求、发起招聘和下单" },
+      ],
     };
   },
   beforeUnmount() {
@@ -62,42 +81,22 @@ export default {
   },
   methods: {
     async performMockLogin() {
-      const authResult = await wechatLogin(`dev_code_${Date.now()}`);
+      const authResult = await wechatLogin(`dev_code_${Date.now()}`, this.role);
       await session.loginWithTokens(
         {
           access: authResult.access,
           refresh: authResult.refresh,
         },
-        authResult.user || null
+        authResult.user || null,
       );
-    },
-    async backendLinkTest() {
-      if (this.submitting) return;
-
-      this.submitting = true;
-      try {
-        await this.performMockLogin();
-        const me = session.state.me || {};
-        uni.showToast({
-          title: `链路正常：${me.nickname || me.phone || '已登录'}`,
-          icon: 'success',
-        });
-      } catch (error) {
-        uni.showToast({
-          title: `链路失败：${error.message || error}`,
-          icon: 'none',
-        });
-      } finally {
-        this.submitting = false;
-      }
     },
     sendCode() {
       if (!this.phone) {
-        uni.showToast({ title: '请输入手机号', icon: 'none' });
+        uni.showToast({ title: "请输入手机号", icon: "none" });
         return;
       }
 
-      uni.showToast({ title: '验证码已发送', icon: 'success' });
+      uni.showToast({ title: "验证码已发送", icon: "success" });
       this.countdown = 60;
       if (this.countdownTimer) {
         clearInterval(this.countdownTimer);
@@ -112,7 +111,7 @@ export default {
     },
     async login() {
       if (!this.phone || !this.code) {
-        uni.showToast({ title: '请输入手机号和验证码', icon: 'none' });
+        uni.showToast({ title: "请输入手机号和验证码", icon: "none" });
         return;
       }
 
@@ -121,22 +120,22 @@ export default {
       this.submitting = true;
       try {
         await this.performMockLogin();
-        uni.showToast({ title: '登录成功', icon: 'success' });
-        uni.switchTab({ url: '/pages/index/index' });
+        uni.showToast({ title: "登录成功", icon: "success" });
+        uni.switchTab({ url: "/pages/index/index" });
       } catch (error) {
         uni.showToast({
           title: `登录失败：${error.message || error}`,
-          icon: 'none',
+          icon: "none",
         });
       } finally {
         this.submitting = false;
       }
     },
     navigateToRegister() {
-      uni.navigateTo({ url: '/pages/register/index' });
+      uni.navigateTo({ url: `/pages/register/index?role=${this.role}` });
     },
-    forgotPassword() {
-      uni.showToast({ title: '找回密码功能暂未开放', icon: 'none' });
+    goGuestHome() {
+      uni.switchTab({ url: "/pages/index/index" });
     },
   },
 };
@@ -173,6 +172,7 @@ export default {
   color: #6b7280;
 }
 
+.role-section,
 .field {
   margin-top: 28rpx;
 }
@@ -182,6 +182,45 @@ export default {
   margin-bottom: 10rpx;
   font-size: 24rpx;
   color: #6b21a8;
+}
+
+.role-row {
+  display: flex;
+  gap: 16rpx;
+}
+
+.role-btn {
+  flex: 1;
+  padding: 22rpx 20rpx;
+  border-radius: 22rpx;
+  text-align: left;
+  background: #faf5ff;
+  border: 2rpx solid #e9d5ff;
+}
+
+.role-btn.active {
+  background: #7c3aed;
+  border-color: #7c3aed;
+}
+
+.role-name {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #3b0764;
+}
+
+.role-btn.active .role-name,
+.role-btn.active .role-desc {
+  color: #ffffff;
+}
+
+.role-desc {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  line-height: 1.5;
+  color: #6b7280;
 }
 
 .input-field {
@@ -212,7 +251,6 @@ export default {
 }
 
 .primary-btn,
-.secondary-btn,
 .primary-inline-btn,
 .disabled-btn {
   display: flex;
@@ -225,23 +263,18 @@ export default {
   padding: 0 20rpx;
 }
 
-.primary-btn,
-.secondary-btn {
-  margin-top: 24rpx;
+.primary-btn {
+  margin-top: 28rpx;
   padding: 24rpx;
   border-radius: 20rpx;
   font-size: 28rpx;
-}
-
-.primary-btn,
-.primary-inline-btn {
   background: #7c3aed;
   color: #ffffff;
 }
 
-.secondary-btn {
-  background: #f5f3ff;
-  color: #6d28d9;
+.primary-inline-btn {
+  background: #7c3aed;
+  color: #ffffff;
 }
 
 .disabled-btn {

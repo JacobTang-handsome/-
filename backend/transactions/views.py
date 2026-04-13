@@ -8,6 +8,7 @@ from rest_framework.response import Response
 
 from interactions.services import create_system_message, create_user_message
 from posts.models import Post
+from users.models import CustomUser
 
 from .models import HireIntent, MatchOrder, OrderReport, VerifiedReview, WalletLedger
 from .serializers import (
@@ -44,13 +45,13 @@ class HireIntentViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        qs = HireIntent.objects.select_related('post', 'applicant_user', 'post_owner_user')
+        queryset = HireIntent.objects.select_related('post', 'applicant_user', 'post_owner_user')
         scope = self.request.query_params.get('scope')
         if scope == 'received':
-            return qs.filter(post_owner_user=self.request.user)
+            return queryset.filter(post_owner_user=self.request.user)
         if scope == 'sent':
-            return qs.filter(applicant_user=self.request.user)
-        return qs.filter(Q(applicant_user=self.request.user) | Q(post_owner_user=self.request.user))
+            return queryset.filter(applicant_user=self.request.user)
+        return queryset.filter(Q(applicant_user=self.request.user) | Q(post_owner_user=self.request.user))
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -58,10 +59,14 @@ class HireIntentViewSet(viewsets.ModelViewSet):
         post = serializer.validated_data['post']
         if not post.is_active:
             return Response({'detail': 'Cannot apply to an inactive post.'}, status=status.HTTP_400_BAD_REQUEST)
+        if post.author.is_demo:
+            return Response({'detail': 'Demo profiles are view-only and cannot enter the order flow.'}, status=status.HTTP_400_BAD_REQUEST)
         if post.author_id == request.user.id:
             return Response({'detail': 'You cannot hire yourself.'}, status=status.HTTP_400_BAD_REQUEST)
         if request.user.is_blacklisted:
             return Response({'detail': 'Blacklisted users cannot create hire intents.'}, status=status.HTTP_403_FORBIDDEN)
+        if post.author.role == request.user.role:
+            return Response({'detail': 'You can only apply to the opposite role.'}, status=status.HTTP_400_BAD_REQUEST)
         if HireIntent.objects.filter(post=post, applicant_user=request.user, status=HireIntent.Status.PENDING).exists():
             return Response({'detail': 'You already have a pending hire intent for this post.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -69,7 +74,7 @@ class HireIntentViewSet(viewsets.ModelViewSet):
         create_system_message(
             recipient=post.author,
             title='收到新的招聘申请',
-            content=f'帖子《{post.subject}》收到新的“我想招聘”请求。',
+            content=f'帖子《{post.subject}》收到了新的“我想招聘”请求。',
         )
         touch_user_activity(request.user)
         return Response(self.get_serializer(intent).data, status=status.HTTP_201_CREATED)
@@ -85,12 +90,15 @@ class HireIntentViewSet(viewsets.ModelViewSet):
         if MatchOrder.objects.filter(post=intent.post, status__in=ACTIVE_ORDER_STATUSES).exists():
             return Response({'detail': 'This post already has an active match order.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if intent.post.post_type == Post.PostType.STUDENT:
+        if intent.post.author.role == CustomUser.Role.TEACHER:
             teacher_user = intent.post.author
             parent_user = intent.applicant_user
         else:
             teacher_user = intent.applicant_user
             parent_user = intent.post.author
+
+        if teacher_user.role != CustomUser.Role.TEACHER or parent_user.role != CustomUser.Role.EMPLOYER:
+            return Response({'detail': 'Teacher/employer role mapping is invalid for this order.'}, status=status.HTTP_400_BAD_REQUEST)
 
         intent.status = HireIntent.Status.ACCEPTED
         intent.save(update_fields=['status', 'updated_at'])
@@ -210,13 +218,13 @@ class VerifiedReviewViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        qs = VerifiedReview.objects.select_related('order', 'reviewer', 'reviewee')
+        queryset = VerifiedReview.objects.select_related('order', 'reviewer', 'reviewee')
         user_id = self.request.query_params.get('user_id')
         if user_id:
-            qs = qs.filter(reviewee_id=user_id)
+            queryset = queryset.filter(reviewee_id=user_id)
         else:
-            qs = qs.filter(Q(reviewer=self.request.user) | Q(reviewee=self.request.user))
-        return qs
+            queryset = queryset.filter(Q(reviewer=self.request.user) | Q(reviewee=self.request.user))
+        return queryset
 
     def perform_create(self, serializer):
         review = serializer.save(reviewer=self.request.user, is_verified=True)
@@ -229,10 +237,10 @@ class OrderReportViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        qs = OrderReport.objects.select_related('order', 'reporter', 'reported_user')
+        queryset = OrderReport.objects.select_related('order', 'reporter', 'reported_user')
         if self.request.user.is_staff:
-            return qs
-        return qs.filter(Q(reporter=self.request.user) | Q(reported_user=self.request.user))
+            return queryset
+        return queryset.filter(Q(reporter=self.request.user) | Q(reported_user=self.request.user))
 
     def perform_create(self, serializer):
         report = serializer.save(reporter=self.request.user)
@@ -263,7 +271,7 @@ class WalletLedgerViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        qs = WalletLedger.objects.select_related('user', 'order')
+        queryset = WalletLedger.objects.select_related('user', 'order')
         if self.request.user.is_staff:
-            return qs
-        return qs.filter(Q(user=self.request.user) | Q(user__isnull=True))
+            return queryset
+        return queryset.filter(Q(user=self.request.user) | Q(user__isnull=True))

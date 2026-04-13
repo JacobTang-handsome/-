@@ -5,6 +5,7 @@ from django.db.models import Avg, Q
 from django.utils import timezone
 
 from interactions.services import create_system_message
+from users.models import CustomUser
 from wallet.models import Wallet
 
 from .models import ContactUnlock, MatchOrder, OrderReport, VerifiedReview, WalletLedger
@@ -80,10 +81,23 @@ def create_wallet_ledger(*, user=None, order=None, entry_type, amount, descripti
     )
 
 
+def ensure_teacher_role(user):
+    if user.role != CustomUser.Role.TEACHER:
+        raise ValueError('Only the teacher side can perform this action.')
+
+
+def ensure_employer_role(user):
+    if user.role != CustomUser.Role.EMPLOYER:
+        raise ValueError('Only the employer side can perform this action.')
+
+
 @transaction.atomic
 def lock_teacher_deposit(*, order, actor):
     if actor.id != order.teacher_user_id:
         raise ValueError('Only the teacher can pay the deposit.')
+    ensure_teacher_role(actor)
+    if order.parent_user.role != CustomUser.Role.EMPLOYER:
+        raise ValueError('The order does not have a valid employer side.')
     if order.status != MatchOrder.Status.AWAITING_TEACHER_DEPOSIT:
         raise ValueError('This order is not awaiting a teacher deposit.')
 
@@ -120,12 +134,12 @@ def lock_teacher_deposit(*, order, actor):
     create_system_message(
         recipient=order.teacher_user,
         title='押金已锁定',
-        content='你已成功支付押金并获得雇主联系方式。',
+        content='你已成功支付押金并获得雇主方联系方式。',
     )
     create_system_message(
         recipient=order.parent_user,
         title='联系方式已解锁',
-        content='候选教师已支付押金并获得你的联系方式。',
+        content='老师已支付押金并获得你的联系方式。',
     )
     touch_user_activity(actor)
 
@@ -143,8 +157,10 @@ def mark_order_deal_declared(*, order, actor):
 
     now = timezone.now()
     if actor.id == order.teacher_user_id:
+        ensure_teacher_role(actor)
         order.teacher_deal_declared_at = now
     else:
+        ensure_employer_role(actor)
         order.parent_deal_declared_at = now
     order.status = MatchOrder.Status.DEAL_CONFIRM_PENDING
     order.save(
@@ -157,7 +173,7 @@ def mark_order_deal_declared(*, order, actor):
     )
     create_system_message(
         recipient=order.teacher_user if actor.id == order.parent_user_id else order.parent_user,
-        title='订单达成待确认',
+        title='订单待确认',
         content='对方已声明协商达成，请尽快完成订单确认。',
     )
 
@@ -165,7 +181,10 @@ def mark_order_deal_declared(*, order, actor):
 @transaction.atomic
 def charge_parent_info_fee_and_complete(*, order, actor):
     if actor.id != order.parent_user_id:
-        raise ValueError('Only the parent side can pay the information fee.')
+        raise ValueError('Only the employer side can pay the information fee.')
+    ensure_employer_role(actor)
+    if order.teacher_user.role != CustomUser.Role.TEACHER:
+        raise ValueError('The order does not have a valid teacher side.')
     if order.status != MatchOrder.Status.DEAL_CONFIRM_PENDING:
         raise ValueError('The order is not ready for information fee payment.')
     if not order.teacher_deposit_paid_at:
@@ -177,7 +196,7 @@ def charge_parent_info_fee_and_complete(*, order, actor):
     deposit = Decimal(order.teacher_deposit_amount)
 
     if parent_wallet.balance < info_fee:
-        raise ValueError('Insufficient parent wallet balance.')
+        raise ValueError('Insufficient employer wallet balance.')
 
     parent_wallet.balance -= info_fee
     teacher_wallet.balance += deposit
@@ -193,7 +212,7 @@ def charge_parent_info_fee_and_complete(*, order, actor):
         order=order,
         entry_type=WalletLedger.EntryType.PARENT_INFO_FEE_PAY,
         amount=info_fee,
-        description='Parent paid information fee.',
+        description='Employer paid information fee.',
     )
     create_wallet_ledger(
         user=None,
@@ -211,7 +230,7 @@ def charge_parent_info_fee_and_complete(*, order, actor):
     )
 
     create_system_message(recipient=order.teacher_user, title='订单完成', content='订单已完成，押金已退回。')
-    create_system_message(recipient=order.parent_user, title='订单完成', content='你已完成信息费支付，本次撮合已完成。')
+    create_system_message(recipient=order.parent_user, title='订单完成', content='你已完成信息费支付，本次订单已完成。')
     recompute_user_metrics(order.teacher_user)
     recompute_user_metrics(order.parent_user)
 
@@ -227,6 +246,11 @@ def declare_no_deal(*, order, actor):
         MatchOrder.Status.AWAITING_TEACHER_DEPOSIT,
     }:
         raise ValueError('This order cannot be marked as no-deal.')
+
+    if actor.id == order.teacher_user_id:
+        ensure_teacher_role(actor)
+    else:
+        ensure_employer_role(actor)
 
     order.no_deal_declared_by = actor
     order.status = (
@@ -246,6 +270,7 @@ def declare_no_deal(*, order, actor):
 def refund_reserved_deposit(*, order, actor):
     if actor.id != order.teacher_user_id:
         raise ValueError('Only the teacher can request the reserved deposit refund.')
+    ensure_teacher_role(actor)
     if order.status != MatchOrder.Status.DEPOSIT_RESERVED:
         raise ValueError('This order does not have a reserved deposit to refund.')
 
@@ -264,7 +289,7 @@ def refund_reserved_deposit(*, order, actor):
         amount=amount,
         description='Reserved teacher deposit refunded.',
     )
-    create_system_message(recipient=order.teacher_user, title='押金已退款', content='平台已退回该订单的教师押金。')
+    create_system_message(recipient=order.teacher_user, title='押金已退款', content='平台已退回该订单的老师押金。')
     recompute_user_metrics(order.teacher_user)
 
 

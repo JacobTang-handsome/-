@@ -3,7 +3,9 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from interactions.services import create_system_message
+from profiles.completion import build_profile_completion
 from transactions.services import touch_user_activity
+from users.models import CustomUser
 
 from .models import Post
 from .serializers import PostSerializer
@@ -14,28 +16,47 @@ class PostViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        qs = Post.objects.select_related('author').order_by('-author__exposure_score', '-created_at')
-
-        post_type = self.request.query_params.get('post_type')
-        if post_type:
-            qs = qs.filter(post_type=post_type)
+        queryset = Post.objects.select_related('author').order_by('-author__exposure_score', '-created_at')
 
         mine = self.request.query_params.get('mine')
         if mine == '1':
-            qs = qs.filter(author=self.request.user)
+            queryset = queryset.filter(author=self.request.user)
         else:
-            qs = qs.filter(is_active=True, author__is_blacklisted=False)
+            queryset = queryset.filter(is_active=True, author__is_blacklisted=False)
+            if self.request.user.role == CustomUser.Role.TEACHER:
+                queryset = queryset.filter(
+                    author__role=CustomUser.Role.EMPLOYER,
+                    post_type=Post.PostType.PARENT,
+                )
+            else:
+                queryset = queryset.filter(
+                    author__role=CustomUser.Role.TEACHER,
+                    post_type=Post.PostType.STUDENT,
+                )
 
         search = self.request.query_params.get('search')
         if search:
-            qs = qs.filter(subject__icontains=search)
+            queryset = queryset.filter(subject__icontains=search)
 
-        return qs
+        return queryset
 
-    def perform_create(self, serializer):
+    def _get_role_post_type(self):
+        if self.request.user.role == CustomUser.Role.TEACHER:
+            return Post.PostType.STUDENT
+        return Post.PostType.PARENT
+
+    def _ensure_can_publish(self):
         if self.request.user.is_blacklisted:
             raise permissions.PermissionDenied('Blacklisted users cannot create posts.')
-        post = serializer.save(author=self.request.user)
+
+        completion = build_profile_completion(self.request.user)
+        if not completion['is_complete']:
+            missing = '、'.join(completion['missing_fields'])
+            raise permissions.PermissionDenied(f'请先完善资料后再发布。当前缺少：{missing}')
+
+    def perform_create(self, serializer):
+        self._ensure_can_publish()
+        post = serializer.save(author=self.request.user, post_type=self._get_role_post_type())
         touch_user_activity(self.request.user)
         create_system_message(
             recipient=self.request.user,
@@ -47,7 +68,9 @@ class PostViewSet(viewsets.ModelViewSet):
         instance = self.get_object()
         if instance.author_id != self.request.user.id:
             raise permissions.PermissionDenied('You cannot edit another user post.')
-        post = serializer.save()
+
+        self._ensure_can_publish()
+        post = serializer.save(post_type=self._get_role_post_type())
         touch_user_activity(self.request.user)
         create_system_message(
             recipient=self.request.user,
@@ -59,6 +82,7 @@ class PostViewSet(viewsets.ModelViewSet):
         instance = self.get_object()
         if instance.author_id != request.user.id:
             return Response({'detail': 'You cannot delete another user post.'}, status=status.HTTP_403_FORBIDDEN)
+
         instance.is_active = False
         instance.save(update_fields=['is_active', 'updated_at'])
         create_system_message(

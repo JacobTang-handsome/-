@@ -4,6 +4,10 @@ from django.utils.translation import gettext_lazy as _
 
 
 class CustomUser(AbstractUser):
+    class Role(models.TextChoices):
+        TEACHER = 'teacher', '老师'
+        EMPLOYER = 'employer', '雇主方'
+
     username = models.CharField(_('username'), max_length=150, blank=True, null=True)
 
     phone = models.CharField(
@@ -25,6 +29,8 @@ class CustomUser(AbstractUser):
     wechat_unionid = models.CharField(max_length=128, null=True, blank=True, db_index=True)
     nickname = models.CharField(max_length=150, blank=True)
     avatar_url = models.URLField(blank=True)
+    role = models.CharField(max_length=20, choices=Role.choices, default=Role.EMPLOYER, db_index=True)
+    is_demo = models.BooleanField(default=False, db_index=True)
 
     is_blacklisted = models.BooleanField(default=False, db_index=True)
     blacklist_reason = models.CharField(max_length=255, blank=True, default='')

@@ -21,8 +21,11 @@ class WeChatLoginView(APIView):
 
     def post(self, request):
         code = request.data.get('code')
+        role = request.data.get('role')
         if not code:
             return Response({'detail': 'missing code'}, status=status.HTTP_400_BAD_REQUEST)
+        if role not in {CustomUser.Role.TEACHER, CustomUser.Role.EMPLOYER}:
+            return Response({'detail': 'missing or invalid role'}, status=status.HTTP_400_BAD_REQUEST)
 
         if settings.WECHAT_MOCK_LOGIN or not (settings.WECHAT_MINI_APPID and settings.WECHAT_MINI_SECRET):
             openid = f'mock_{code[:48]}'
@@ -32,10 +35,18 @@ class WeChatLoginView(APIView):
             if not openid:
                 return Response({'detail': 'wechat login failed'}, status=status.HTTP_400_BAD_REQUEST)
 
-        user, _ = CustomUser.objects.get_or_create(
+        user, created = CustomUser.objects.get_or_create(
             wechat_openid=openid,
-            defaults={'is_active': True},
+            defaults={'is_active': True, 'role': role},
         )
+        if created:
+            user.nickname = '新用户'
+            user.save(update_fields=['nickname'])
+
+        if not user.role:
+            user.role = role
+            user.save(update_fields=['role'])
+
         refresh = RefreshToken.for_user(user)
         return Response(
             {

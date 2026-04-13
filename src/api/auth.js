@@ -1,11 +1,9 @@
 import { request } from '../utils/request';
 
-export async function wechatLogin(code) {
-  // POST /api/auth/wechat/
+export async function wechatLogin(code, role) {
   return request({
     url: '/api/auth/wechat/',
     method: 'POST',
-    data: { code },
+    data: { code, role },
   });
 }
-

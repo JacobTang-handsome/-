@@ -1,146 +1,160 @@
 <template>
   <view class="resume-page">
-    <view class="header">
-      <text class="title">我的简历</text>
-      <text class="subtitle">管理擅长学科、教学经验、性格爱好和学历认证。</text>
+    <view v-if="role !== 'teacher'" class="form-card">
+      <text class="title">老师简历仅对老师身份开放</text>
+      <text class="subtitle">当前账号是家长/学生身份，请在基础资料页完善雇主方需求信息。</text>
     </view>
 
-    <view v-if="loading" class="state-box">
-      <text class="state-title">正在加载简历...</text>
-    </view>
-
-    <view v-else class="form-card">
-      <view v-if="loadError" class="warn-box">
-        <text class="warn-text">{{ loadError }}</text>
+    <template v-else>
+      <view class="header">
+        <text class="title">我的老师简历</text>
+        <text class="subtitle">老师必须完成简历与学历认证后，才能发布老师动态。</text>
       </view>
 
-      <view class="field">
-        <text class="label">学历</text>
-        <input v-model="form.education" class="input-field" placeholder="例如：本科 / 研究生" />
+      <view v-if="loading" class="state-box">
+        <text class="state-title">正在加载简历...</text>
       </view>
 
-      <view class="field">
-        <text class="label">学校</text>
-        <input v-model="form.school" class="input-field" placeholder="请输入学校名称" />
-      </view>
+      <view v-else class="form-card">
+        <view v-if="loadError" class="warn-box">
+          <text class="warn-text">{{ loadError }}</text>
+        </view>
 
-      <view class="field">
-        <text class="label">专业</text>
-        <input v-model="form.major" class="input-field" placeholder="请输入专业名称" />
-      </view>
+        <view class="field">
+          <text class="label">学历</text>
+          <input v-model="form.education" class="input-field" placeholder="例如：本科 / 研究生" />
+        </view>
 
-      <view class="field">
-        <text class="label">毕业年份</text>
-        <input v-model="form.graduation_year" type="number" class="input-field" placeholder="例如：2026" />
-      </view>
+        <view class="field">
+          <text class="label">学校</text>
+          <input v-model="form.school" class="input-field" placeholder="请输入学校名称" />
+        </view>
 
-      <view class="field">
-        <text class="label">擅长学科</text>
-        <input v-model="subjectTagsText" class="input-field" placeholder="多个学科请用逗号分隔" />
-      </view>
+        <view class="field">
+          <text class="label">专业</text>
+          <input v-model="form.major" class="input-field" placeholder="请输入专业名称" />
+        </view>
 
-      <view class="field">
-        <text class="label">主打方向</text>
-        <input v-model="form.expected_subject" class="input-field" placeholder="例如：初中数学" />
-      </view>
+        <view class="field">
+          <text class="label">毕业年份</text>
+          <input v-model="form.graduation_year" type="number" class="input-field" placeholder="例如：2026" />
+        </view>
 
-      <view class="field">
-        <text class="label">教学经验</text>
-        <textarea v-model="form.experience" class="textarea-field" placeholder="介绍授课经历和成果" maxlength="500" />
-      </view>
+        <view class="field">
+          <text class="label">擅长学科</text>
+          <input v-model="subjectTagsText" class="input-field" placeholder="多个学科请用逗号分隔" />
+        </view>
 
-      <view class="field">
-        <text class="label">教学案例</text>
-        <textarea v-model="form.teaching_cases" class="textarea-field" placeholder="补充典型案例" maxlength="500" />
-      </view>
+        <view class="field">
+          <text class="label">主打方向</text>
+          <input v-model="form.expected_subject" class="input-field" placeholder="例如：初中数学" />
+        </view>
 
-      <view class="field">
-        <text class="label">自我介绍</text>
-        <textarea v-model="form.intro" class="textarea-field" placeholder="介绍教学风格和优势" maxlength="500" />
-      </view>
+        <view class="field">
+          <text class="label">教学经验</text>
+          <textarea v-model="form.experience" class="textarea-field" placeholder="介绍授课经历和成果" maxlength="500" />
+        </view>
 
-      <view class="field">
-        <text class="label">性格特点</text>
-        <input v-model="form.personality_traits" class="input-field" placeholder="例如：耐心、细致、善沟通" />
-      </view>
+        <view class="field">
+          <text class="label">教学案例</text>
+          <textarea v-model="form.teaching_cases" class="textarea-field" placeholder="补充典型案例" maxlength="500" />
+        </view>
 
-      <view class="field">
-        <text class="label">兴趣爱好</text>
-        <input v-model="form.hobbies" class="input-field" placeholder="例如：阅读、音乐、羽毛球" />
-      </view>
+        <view class="field">
+          <text class="label">自我介绍</text>
+          <textarea v-model="form.intro" class="textarea-field" placeholder="介绍教学风格和优势" maxlength="500" />
+        </view>
 
-      <view class="field">
-        <text class="label">学历证明链接</text>
-        <input v-model="form.education_proof_url" class="input-field" placeholder="可选：填写证明文件链接" />
-      </view>
+        <view class="field">
+          <text class="label">性格特点</text>
+          <input v-model="form.personality_traits" class="input-field" placeholder="例如：耐心、细致、善沟通" />
+        </view>
 
-      <view class="verify-card">
-        <text class="verify-title">学历认证：{{ verificationStatusText }}</text>
-        <input v-model="verificationCode" class="input-field" placeholder="请输入认证码" />
-        <button class="verify-btn" :disabled="verifying" @click="triggerVerify">
-          {{ verifying ? '提交中...' : '发起认证' }}
-        </button>
-        <text class="verify-note">{{ form.chsi_verification_note || '尚未发起认证' }}</text>
-      </view>
+        <view class="field">
+          <text class="label">兴趣爱好</text>
+          <input v-model="form.hobbies" class="input-field" placeholder="例如：阅读、音乐、羽毛球" />
+        </view>
 
-      <button class="primary-btn" @click="saveResume">保存简历</button>
-    </view>
+        <view class="field">
+          <text class="label">学历证明链接</text>
+          <input v-model="form.education_proof_url" class="input-field" placeholder="可选：填写证明文件链接" />
+        </view>
+
+        <view class="verify-card">
+          <text class="verify-title">学历认证：{{ verificationStatusText }}</text>
+          <input v-model="verificationCode" class="input-field" placeholder="请输入认证码" />
+          <button class="verify-btn" :disabled="verifying" @click="triggerVerify">
+            {{ verifying ? "提交中..." : "发起认证" }}
+          </button>
+          <text class="verify-note">{{ form.chsi_verification_note || "尚未发起认证" }}</text>
+        </view>
+
+        <button class="primary-btn" @click="saveResume">保存简历</button>
+      </view>
+    </template>
   </view>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue';
-import { getMyResume, upsertMyResume, verifyChsi } from '@/api/profiles';
+import { computed, onMounted, ref } from "vue";
+import { getMyResume, upsertMyResume, verifyChsi } from "@/api/profiles";
+import { useSessionStore } from "@/store/session";
 
+const session = useSessionStore();
+const role = computed(() => session.state.role);
 const loading = ref(true);
 const verifying = ref(false);
-const verificationCode = ref('');
-const subjectTagsText = ref('');
-const loadError = ref('');
+const verificationCode = ref("");
+const subjectTagsText = ref("");
+const loadError = ref("");
 
 const form = ref({
-  education: '',
-  school: '',
-  major: '',
-  graduation_year: '',
-  expected_subject: '',
+  education: "",
+  school: "",
+  major: "",
+  graduation_year: "",
+  expected_subject: "",
   subject_tags: [],
-  intro: '',
-  experience: '',
-  teaching_cases: '',
-  personality_traits: '',
-  hobbies: '',
-  education_proof_url: '',
-  chsi_verification_status: 'not_submitted',
-  chsi_verification_note: '',
+  intro: "",
+  experience: "",
+  teaching_cases: "",
+  personality_traits: "",
+  hobbies: "",
+  education_proof_url: "",
+  chsi_verification_status: "not_submitted",
+  chsi_verification_note: "",
 });
 
 const verificationStatusText = computed(() => {
   const map = {
-    not_submitted: '未提交',
-    pending: '审核中',
-    verified: '已认证',
-    rejected: '未通过',
+    not_submitted: "未提交",
+    pending: "审核中",
+    verified: "已认证",
+    rejected: "未通过",
   };
-  return map[form.value.chsi_verification_status] || '未提交';
+  return map[form.value.chsi_verification_status] || "未提交";
 });
 
 onMounted(async () => {
-  await loadResume();
+  if (role.value === "teacher") {
+    await loadResume();
+  } else {
+    loading.value = false;
+  }
 });
 
 const loadResume = async () => {
   loading.value = true;
-  loadError.value = '';
+  loadError.value = "";
   try {
     const result = await getMyResume();
     const rows = Array.isArray(result) ? result : result.results || [];
     if (rows.length > 0) {
       form.value = { ...form.value, ...rows[0] };
-      subjectTagsText.value = Array.isArray(rows[0].subject_tags) ? rows[0].subject_tags.join(', ') : '';
+      subjectTagsText.value = Array.isArray(rows[0].subject_tags) ? rows[0].subject_tags.join(", ") : "";
     }
   } catch (error) {
-    loadError.value = '无法连接后端，请先启动 Django 服务。';
+    loadError.value = "无法连接后端，请先启动 Django 服务。";
   } finally {
     loading.value = false;
   }
@@ -151,17 +165,18 @@ const saveResume = async () => {
     await upsertMyResume({
       ...form.value,
       graduation_year: form.value.graduation_year ? Number(form.value.graduation_year) : null,
-      subject_tags: subjectTagsText.value.split(',').map((item) => item.trim()).filter(Boolean),
+      subject_tags: subjectTagsText.value.split(",").map((item) => item.trim()).filter(Boolean),
     });
-    uni.showToast({ title: '保存成功', icon: 'success' });
+    await session.refreshMe(true);
+    uni.showToast({ title: "保存成功", icon: "success" });
   } catch (error) {
-    uni.showToast({ title: '保存失败', icon: 'none' });
+    uni.showToast({ title: "保存失败", icon: "none" });
   }
 };
 
 const triggerVerify = async () => {
   if (!verificationCode.value.trim()) {
-    uni.showToast({ title: '请输入认证码', icon: 'none' });
+    uni.showToast({ title: "请输入认证码", icon: "none" });
     return;
   }
 
@@ -169,9 +184,10 @@ const triggerVerify = async () => {
   try {
     const result = await verifyChsi({ verification_code: verificationCode.value.trim() });
     form.value = { ...form.value, ...result.resume };
-    uni.showToast({ title: result.verified ? '认证通过' : '已提交认证', icon: 'success' });
+    await session.refreshMe(true);
+    uni.showToast({ title: result.verified ? "认证通过" : "已提交认证", icon: "success" });
   } catch (error) {
-    uni.showToast({ title: '认证失败', icon: 'none' });
+    uni.showToast({ title: "认证失败", icon: "none" });
   } finally {
     verifying.value = false;
   }

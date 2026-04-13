@@ -6,7 +6,7 @@
 
     <view v-else-if="favorites.length === 0" class="state-box">
       <text class="state-title">你还没有收藏任何帖子</text>
-      <text class="state-subtitle">去搜索页看看，找到合适内容后就能统一同步到这里。</text>
+      <text class="state-subtitle">去搜索页看看，找到合适内容后就能同步到这里。</text>
       <button class="primary-btn" @click="goToSearch">去搜索</button>
     </view>
 
@@ -23,7 +23,7 @@
         <text class="post-content">{{ favorite.post_detail?.content || '暂无内容' }}</text>
 
         <view class="meta-list">
-          <text class="meta-item">解锁费：¥{{ formatFee(favorite.post_detail?.unlock_fee || favorite.post_unlock_fee) }}</text>
+          <text class="meta-item">信息费：¥{{ formatFee(favorite.post_detail?.unlock_fee || favorite.post_unlock_fee) }}</text>
           <text class="meta-item">收藏时间：{{ formatDate(favorite.created_at || favorite.post_detail?.created_at) }}</text>
         </view>
 
@@ -53,7 +53,6 @@ const loadFavorites = async () => {
     const result = await listFavorites();
     favorites.value = Array.isArray(result) ? result : result.results || [];
   } catch (error) {
-    console.error('load favorites failed', error);
     favorites.value = [];
     uni.showToast({ title: '加载收藏失败', icon: 'none' });
   } finally {
@@ -94,7 +93,6 @@ const removeFavorite = async (favoriteId, postId) => {
     favorites.value = favorites.value.filter((item) => item.id !== favoriteId);
     uni.showToast({ title: '已取消收藏', icon: 'success' });
   } catch (error) {
-    console.error('remove favorite failed', error);
     uni.showToast({ title: '取消收藏失败', icon: 'none' });
   }
 };

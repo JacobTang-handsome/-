@@ -50,13 +50,11 @@ function doRequest({ url, method, data, header }) {
 }
 
 /**
- * request 封装示例
- * - 自动注入 Authorization: Bearer <access_token>
- * - 401 时调用 refresh 接口并重试一次
+ * Wrap `uni.request` with JWT injection and one retry after refresh.
  */
 export async function request(options) {
   const {
-    url, // e.g. '/api/users/me/'
+    url,
     method = 'GET',
     data = {},
     header = {},
@@ -66,47 +64,44 @@ export async function request(options) {
 
   const makeHeaders = () => {
     const access = getAccessToken();
-    const h = { ...header };
-    if (access) h.Authorization = `Bearer ${access}`;
-    // 默认 JSON；若未来需要上传文件，可在 options.header 或通过不同封装处理
-    if (method !== 'GET' && !h['content-type'] && !h['Content-Type']) {
-      h['content-type'] = 'application/json';
+    const headers = { ...header };
+
+    if (access) {
+      headers.Authorization = `Bearer ${access}`;
     }
-    return h;
+
+    if (method !== 'GET' && !headers['content-type'] && !headers['Content-Type']) {
+      headers['content-type'] = 'application/json';
+    }
+
+    return headers;
   };
 
-  // 先带 access 发一次
-  let res = await doRequest({
+  let response = await doRequest({
     url: fullUrl,
     method,
     data,
     header: makeHeaders(),
   });
 
-  // access 过期：无感 refresh + 重试
-  if (res.statusCode === 401) {
+  if (response.statusCode === 401) {
     try {
       await refreshAccessToken();
-      res = await doRequest({
+      response = await doRequest({
         url: fullUrl,
         method,
         data,
         header: makeHeaders(),
       });
-    } catch (e) {
+    } catch (error) {
       clearTokens();
-      throw e;
+      throw error;
     }
   }
 
-  if (res.statusCode >= 200 && res.statusCode < 300) {
-    return res.data;
+  if (response.statusCode >= 200 && response.statusCode < 300) {
+    return response.data;
   }
 
-  throw new Error(`Request failed: ${res.statusCode}`);
+  throw new Error(`Request failed: ${response.statusCode}`);
 }
-
-// 使用示例：
-// import { request } from '@/utils/request'
-// const me = await request({ url: '/api/users/me/', method: 'GET' })
-

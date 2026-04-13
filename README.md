@@ -1,128 +1,104 @@
-# 家教平台小程序
+# My Tutor Platform
 
-这是一个使用 UniApp Vue 3 + Tailwind CSS 开发的家教平台微信小程序，旨在连接大学生家教和家长，双方可以发布和浏览图文信息。
+一个围绕家教交易闭环构建的微信小程序项目，采用前后端同仓结构：
 
-## 功能特点
+- 前端：`uni-app + Vue 3`
+- 后端：`Django + Django REST Framework + PostGIS`
+- 核心业务：发帖、招聘申请、订单、押金与信息费、评价、举报、曝光排序
 
-- 📱 微信小程序端，跨平台支持
-- 🎨 现代化 UI 设计，使用 Tailwind CSS
-- 🔐 手机号验证码登录/注册
-- 🏠 首页帖子列表，展示家教信息
-- 🔍 搜索功能，支持热门搜索标签
-- 👤 个人中心，管理个人信息
-- 📝 发布功能，分享家教信息
+## 当前架构
 
-## 技术栈
+后端运行时只保留这些领域应用：
 
-- **前端框架**: UniApp Vue 3
-- **样式方案**: Tailwind CSS
-- **构建工具**: Vite
-- **小程序平台**: 微信小程序
+- `users`
+- `profiles`
+- `posts`
+- `interactions`
+- `transactions`
+- `wallet`
 
-## 项目结构
+历史上的 `tutors` 目录仅保留迁移文件，不再参与运行时装配。
 
-```
-my-tutor-app/
-├── src/
-│   ├── pages/            # 页面目录
-│   │   ├── index/        # 首页
-│   │   ├── login/        # 登录页
-│   │   ├── register/     # 注册页
-│   │   ├── search/       # 搜索页
-│   │   └── profile/      # 个人中心
-│   ├── static/           # 静态资源
-│   ├── App.vue           # 应用入口
-│   ├── main.js           # 主文件
-│   ├── manifest.json     # 应用配置
-│   └── pages.json        # 页面配置
-├── .gitignore            # Git 忽略文件
-├── index.html            # HTML 模板
-├── package.json          # 项目依赖
-├── postcss.config.cjs    # PostCSS 配置
-├── tailwind.config.js    # Tailwind CSS 配置
-└── vite.config.js        # Vite 配置
-```
+## 快速开始
 
-## 安装与运行
+### 方式一：Docker 推荐
 
-### 环境要求
-
-- Node.js 14+
-- npm 6+
-- 微信开发者工具
-
-### 安装步骤
-
-1. **克隆项目**
+1. 在项目根目录执行：
 
 ```bash
-git clone https://github.com/JacobTang-handsome/-.git
-cd my-tutor-app
+docker compose up --build
 ```
 
-2. **安装依赖**
+2. 首次启动后，在另一个终端执行迁移：
 
 ```bash
-npm install
+docker compose exec backend python manage.py migrate
 ```
 
-3. **运行开发服务器**
+3. 后端服务地址：
+
+```text
+http://127.0.0.1:8000
+```
+
+### 方式二：本机 Windows 开发
+
+1. 在 `backend/.env` 中配置数据库连接
+2. 在项目根目录执行：
+
+```powershell
+npm run dev:all
+```
+
+这条命令会：
+
+- 检查并启动 PostgreSQL 服务
+- 执行 `python manage.py migrate`
+- 启动 Django 开发服务器
+- 启动微信小程序编译
+
+## 微信小程序预览
+
+微信开发者工具导入以下目录：
+
+```text
+dist/dev/mp-weixin
+```
+
+如果页面没有刷新到最新内容，先重新编译，再在微信开发者工具里执行“清缓存”和“重新预览”。
+
+## 常用命令
 
 ```bash
-# 微信小程序开发模式
+# 后端检查
+cd backend
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test transactions
+
+# 本机前端编译
 npm run dev:mp-weixin
 
-# H5 开发模式
-npm run dev:h5
+# Docker 迁移
+docker compose exec backend python manage.py migrate
 ```
 
-4. **在微信开发者工具中导入**
+## 环境变量
 
-打开微信开发者工具，选择「导入项目」，导入 `dist/dev/mp-weixin` 目录。
+参考模板：
 
-### 构建生产版本
-
-```bash
-# 构建微信小程序
-npm run build:mp-weixin
-
-# 构建 H5
-npm run build:h5
+```text
+backend/.env.example
 ```
 
-## 功能说明
+本地开发建议复制为：
 
-### 首页
-- 展示家教帖子列表
-- 支持下拉刷新
-- 点击帖子查看详情
+```text
+backend/.env
+```
 
-### 登录/注册
-- 手机号验证码登录
-- 新用户注册
-- 忘记密码功能
+## 说明
 
-### 搜索
-- 支持关键词搜索
-- 热门搜索标签
-- 搜索结果展示
-
-### 个人中心
-- 个人信息展示
-- 我的帖子管理
-- 我的收藏
-- 个人设置
-
-## 注意事项
-
-- 本项目使用 Tailwind CSS v3，已配置 weapp-tailwindcss 插件确保在微信小程序中正常运行
-- 开发环境下，使用 `npm run dev:mp-weixin` 命令启动开发服务器
-- 生产环境下，使用 `npm run build:mp-weixin` 命令构建生产版本
-
-## 贡献
-
-欢迎提交 Issue 和 Pull Request 来改进这个项目！
-
-## 许可证
-
-MIT
+- Docker 主要负责后端和 PostGIS
+- 微信小程序编译仍建议在本机或 HBuilderX / 微信开发者工具中完成
+- 生产部署相关的 Nginx、HTTPS、CI/CD 不在当前仓库内置范围

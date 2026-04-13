@@ -15,7 +15,7 @@
     {
       "path": "pages/register/index",
       "style": {
-        "navigationBarTitleText": "注册"
+        "navigationBarTitleText": "注册说明"
       }
     },
     {
@@ -63,7 +63,7 @@
     {
       "path": "pages/profile/matches",
       "style": {
-        "navigationBarTitleText": "撮合订单"
+        "navigationBarTitleText": "订单"
       }
     }
   ],
