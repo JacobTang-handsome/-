@@ -7,24 +7,26 @@ from posts.models import Post
 class HireIntent(models.Model):
     class Status(models.TextChoices):
         PENDING = 'pending', 'Pending'
-        ACCEPTED = 'accepted', 'Accepted'
+        SELECTED = 'selected', 'Selected'
         REJECTED = 'rejected', 'Rejected'
         WITHDRAWN = 'withdrawn', 'Withdrawn'
+        FROZEN = 'frozen', 'Frozen'
+        CLOSED_DUE_TO_OTHER_SUCCESS = 'closed_due_to_other_success', 'Closed due to other success'
 
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='hire_intents', db_index=True)
-    applicant_user = models.ForeignKey(
+    candidate_user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name='sent_hire_intents',
         db_index=True,
     )
-    post_owner_user = models.ForeignKey(
+    publisher_user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name='received_hire_intents',
         db_index=True,
     )
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True)
+    status = models.CharField(max_length=32, choices=Status.choices, default=Status.PENDING, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -35,46 +37,49 @@ class HireIntent(models.Model):
 
 class MatchOrder(models.Model):
     class Status(models.TextChoices):
-        AWAITING_TEACHER_DEPOSIT = 'awaiting_teacher_deposit', 'Awaiting teacher deposit'
-        CONTACT_UNLOCKED = 'contact_unlocked', 'Contact unlocked'
+        AWAITING_PUBLISHER_DEPOSIT = 'awaiting_publisher_deposit', 'Awaiting publisher deposit'
+        AWAITING_CANDIDATE_DEPOSIT = 'awaiting_candidate_deposit', 'Awaiting candidate deposit'
         NEGOTIATING = 'negotiating', 'Negotiating'
-        DEAL_CONFIRM_PENDING = 'deal_confirm_pending', 'Deal confirmation pending'
+        PENDING_SUCCESS_CONFIRMATION = 'pending_success_confirmation', 'Pending success confirmation'
+        PENDING_FAIL_CONFIRMATION = 'pending_fail_confirmation', 'Pending fail confirmation'
+        COOLING_OFF = 'cooling_off', 'Cooling off'
         COMPLETED = 'completed', 'Completed'
-        NOT_DEAL_DECLARED = 'not_deal_declared', 'Not-deal declared'
-        DEPOSIT_REFUNDED = 'deposit_refunded', 'Deposit refunded'
-        DEPOSIT_RESERVED = 'deposit_reserved', 'Deposit reserved'
+        FAILED_REFUNDED = 'failed_refunded', 'Failed and refunded'
         REPORTED = 'reported', 'Reported'
         CLOSED = 'closed', 'Closed'
 
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='match_orders', db_index=True)
     intent = models.OneToOneField(HireIntent, on_delete=models.CASCADE, related_name='order')
-    teacher_user = models.ForeignKey(
+    publisher_user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
-        related_name='teacher_orders',
+        related_name='published_orders',
         db_index=True,
     )
-    parent_user = models.ForeignKey(
+    candidate_user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
-        related_name='parent_orders',
+        related_name='candidate_orders',
         db_index=True,
     )
-    status = models.CharField(max_length=32, choices=Status.choices, default=Status.AWAITING_TEACHER_DEPOSIT, db_index=True)
-    teacher_deposit_amount = models.DecimalField(max_digits=8, decimal_places=2, default=0)
-    parent_info_fee_amount = models.DecimalField(max_digits=8, decimal_places=2, default=0)
-    teacher_deposit_paid_at = models.DateTimeField(null=True, blank=True)
-    parent_info_fee_paid_at = models.DateTimeField(null=True, blank=True)
-    teacher_deal_declared_at = models.DateTimeField(null=True, blank=True)
-    parent_deal_declared_at = models.DateTimeField(null=True, blank=True)
-    no_deal_declared_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name='declared_no_deal_orders',
+    status = models.CharField(
+        max_length=40,
+        choices=Status.choices,
+        default=Status.AWAITING_PUBLISHER_DEPOSIT,
+        db_index=True,
     )
+    publisher_deposit_amount = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    candidate_deposit_amount = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    publisher_deposit_paid_at = models.DateTimeField(null=True, blank=True)
+    candidate_deposit_paid_at = models.DateTimeField(null=True, blank=True)
+    publisher_success_confirmed_at = models.DateTimeField(null=True, blank=True)
+    candidate_success_confirmed_at = models.DateTimeField(null=True, blank=True)
+    publisher_fail_confirmed_at = models.DateTimeField(null=True, blank=True)
+    candidate_fail_confirmed_at = models.DateTimeField(null=True, blank=True)
+    cooling_off_until = models.DateTimeField(null=True, blank=True, db_index=True)
+    failure_finalized_at = models.DateTimeField(null=True, blank=True)
     contact_unlocked_at = models.DateTimeField(null=True, blank=True)
+    report_window_open = models.BooleanField(default=False, db_index=True)
     fraud_confirmed = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -86,12 +91,14 @@ class MatchOrder(models.Model):
 
 class WalletLedger(models.Model):
     class EntryType(models.TextChoices):
-        TEACHER_DEPOSIT_LOCK = 'teacher_deposit_lock', 'Teacher deposit lock'
-        TEACHER_DEPOSIT_REFUND = 'teacher_deposit_refund', 'Teacher deposit refund'
-        TEACHER_DEPOSIT_BURN = 'teacher_deposit_burn', 'Teacher deposit burn'
-        PARENT_INFO_FEE_PAY = 'parent_info_fee_pay', 'Parent info fee pay'
-        PLATFORM_FEE_INCOME = 'platform_fee_income', 'Platform fee income'
-        BOUNTY_REWARD = 'bounty_reward', 'Bounty reward'
+        PUBLISHER_DEPOSIT_LOCK = 'publisher_deposit_lock', 'Publisher deposit lock'
+        CANDIDATE_DEPOSIT_LOCK = 'candidate_deposit_lock', 'Candidate deposit lock'
+        PUBLISHER_DEPOSIT_REFUND = 'publisher_deposit_refund', 'Publisher deposit refund'
+        CANDIDATE_DEPOSIT_REFUND = 'candidate_deposit_refund', 'Candidate deposit refund'
+        CANDIDATE_DEPOSIT_BURN = 'candidate_deposit_burn', 'Candidate deposit burn'
+        PLATFORM_INFO_FEE_INCOME = 'platform_info_fee_income', 'Platform info fee income'
+        REPORT_BOUNTY_REWARD = 'report_bounty_reward', 'Report bounty reward'
+        PLATFORM_PENALTY_INCOME = 'platform_penalty_income', 'Platform penalty income'
         MANUAL_ADJUSTMENT = 'manual_adjustment', 'Manual adjustment'
 
     user = models.ForeignKey(
@@ -121,13 +128,9 @@ class WalletLedger(models.Model):
 
 class ContactUnlock(models.Model):
     order = models.OneToOneField(MatchOrder, on_delete=models.CASCADE, related_name='contact_unlock')
-    unlock_by_user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name='contact_unlocks',
-    )
     unlock_reason = models.CharField(max_length=120, blank=True, default='')
-    unlocked_contact_phone = models.CharField(max_length=20, blank=True, default='')
+    publisher_contact_phone = models.CharField(max_length=20, blank=True, default='')
+    candidate_contact_phone = models.CharField(max_length=20, blank=True, default='')
     unlocked_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

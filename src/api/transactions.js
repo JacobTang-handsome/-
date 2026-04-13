@@ -24,9 +24,9 @@ export async function createHireIntent(postId) {
   });
 }
 
-export async function acceptHireIntent(id) {
+export async function selectHireIntent(id) {
   return request({
-    url: `/api/v1/hire-intents/${id}/accept/`,
+    url: `/api/v1/hire-intents/${id}/select/`,
     method: 'POST',
   });
 }
@@ -52,38 +52,39 @@ export async function listMatchOrders() {
   });
 }
 
-export async function payDeposit(orderId) {
+export async function payPublisherDeposit(orderId) {
   return request({
-    url: `/api/v1/match-orders/${orderId}/pay_deposit/`,
+    url: `/api/v1/match-orders/${orderId}/pay-publisher-deposit/`,
     method: 'POST',
   });
 }
 
-export async function declareDeal(orderId) {
+export async function payCandidateDeposit(orderId) {
   return request({
-    url: `/api/v1/match-orders/${orderId}/declare_deal/`,
+    url: `/api/v1/match-orders/${orderId}/pay-candidate-deposit/`,
     method: 'POST',
   });
 }
 
-export async function payInfoFee(orderId) {
+export async function confirmOrderSuccess(orderId) {
   return request({
-    url: `/api/v1/match-orders/${orderId}/pay_info_fee/`,
+    url: `/api/v1/match-orders/${orderId}/confirm-success/`,
     method: 'POST',
   });
 }
 
-export async function declareNoDeal(orderId) {
+export async function confirmOrderFail(orderId) {
   return request({
-    url: `/api/v1/match-orders/${orderId}/declare_no_deal/`,
+    url: `/api/v1/match-orders/${orderId}/confirm-fail/`,
     method: 'POST',
   });
 }
 
-export async function requestRefund(orderId) {
+export async function reportMatchOrder(orderId, payload) {
   return request({
-    url: `/api/v1/match-orders/${orderId}/request_refund/`,
+    url: `/api/v1/match-orders/${orderId}/report/`,
     method: 'POST',
+    data: payload,
   });
 }
 

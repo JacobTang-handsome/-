@@ -25,6 +25,12 @@
       }
     },
     {
+      "path": "pages/post/detail",
+      "style": {
+        "navigationBarTitleText": "帖子详情"
+      }
+    },
+    {
       "path": "pages/profile/index",
       "style": {
         "navigationBarTitleText": "个人中心"
@@ -63,7 +69,7 @@
     {
       "path": "pages/profile/matches",
       "style": {
-        "navigationBarTitleText": "订单"
+        "navigationBarTitleText": "订单中心"
       }
     }
   ],

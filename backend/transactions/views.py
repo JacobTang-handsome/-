@@ -1,14 +1,10 @@
-from decimal import Decimal
-
 from django.db import transaction
 from django.db.models import Q
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from interactions.services import create_system_message, create_user_message
-from posts.models import Post
-from users.models import CustomUser
+from interactions.services import create_system_message
 
 from .models import HireIntent, MatchOrder, OrderReport, VerifiedReview, WalletLedger
 from .serializers import (
@@ -19,25 +15,17 @@ from .serializers import (
     WalletLedgerSerializer,
 )
 from .services import (
-    charge_parent_info_fee_and_complete,
-    declare_no_deal,
-    lock_teacher_deposit,
-    mark_order_deal_declared,
+    ACTIVE_ORDER_STATUSES,
+    confirm_fail,
+    confirm_success,
+    finalize_expired_orders_for_user,
+    pay_candidate_deposit,
+    pay_publisher_deposit,
     recompute_user_metrics,
-    refund_reserved_deposit,
     resolve_report,
+    select_hire_intent,
     touch_user_activity,
 )
-
-
-ACTIVE_ORDER_STATUSES = {
-    MatchOrder.Status.AWAITING_TEACHER_DEPOSIT,
-    MatchOrder.Status.CONTACT_UNLOCKED,
-    MatchOrder.Status.NEGOTIATING,
-    MatchOrder.Status.DEAL_CONFIRM_PENDING,
-    MatchOrder.Status.DEPOSIT_RESERVED,
-    MatchOrder.Status.REPORTED,
-}
 
 
 class HireIntentViewSet(viewsets.ModelViewSet):
@@ -45,105 +33,82 @@ class HireIntentViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        queryset = HireIntent.objects.select_related('post', 'applicant_user', 'post_owner_user')
+        queryset = HireIntent.objects.select_related('post', 'candidate_user', 'publisher_user', 'order')
         scope = self.request.query_params.get('scope')
         if scope == 'received':
-            return queryset.filter(post_owner_user=self.request.user)
+            return queryset.filter(publisher_user=self.request.user)
         if scope == 'sent':
-            return queryset.filter(applicant_user=self.request.user)
-        return queryset.filter(Q(applicant_user=self.request.user) | Q(post_owner_user=self.request.user))
+            return queryset.filter(candidate_user=self.request.user)
+        return queryset.filter(Q(candidate_user=self.request.user) | Q(publisher_user=self.request.user))
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         post = serializer.validated_data['post']
+
         if not post.is_active:
-            return Response({'detail': 'Cannot apply to an inactive post.'}, status=status.HTTP_400_BAD_REQUEST)
-        if post.author.is_demo:
-            return Response({'detail': 'Demo profiles are view-only and cannot enter the order flow.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'detail': 'Cannot join an inactive post.'}, status=status.HTTP_400_BAD_REQUEST)
         if post.author_id == request.user.id:
-            return Response({'detail': 'You cannot hire yourself.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'detail': 'You cannot apply to your own post.'}, status=status.HTTP_400_BAD_REQUEST)
         if request.user.is_blacklisted:
             return Response({'detail': 'Blacklisted users cannot create hire intents.'}, status=status.HTTP_403_FORBIDDEN)
+        if post.author.is_demo:
+            return Response({'detail': 'Demo profiles are view-only and cannot enter the order flow.'}, status=status.HTTP_400_BAD_REQUEST)
         if post.author.role == request.user.role:
-            return Response({'detail': 'You can only apply to the opposite role.'}, status=status.HTTP_400_BAD_REQUEST)
-        if HireIntent.objects.filter(post=post, applicant_user=request.user, status=HireIntent.Status.PENDING).exists():
-            return Response({'detail': 'You already have a pending hire intent for this post.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'detail': 'You can only join posts from the opposite role.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        intent = serializer.save(applicant_user=request.user, post_owner_user=post.author)
+        finalize_expired_orders_for_user(post.author)
+
+        active_statuses = [
+            HireIntent.Status.PENDING,
+            HireIntent.Status.SELECTED,
+            HireIntent.Status.FROZEN,
+        ]
+        if HireIntent.objects.filter(post=post, candidate_user=request.user, status__in=active_statuses).exists():
+            return Response({'detail': 'You already have an active intent for this post.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        has_active_order = MatchOrder.objects.filter(post=post, status__in=ACTIVE_ORDER_STATUSES).exists()
+        intent = serializer.save(
+            candidate_user=request.user,
+            publisher_user=post.author,
+            status=HireIntent.Status.FROZEN if has_active_order else HireIntent.Status.PENDING,
+        )
         create_system_message(
             recipient=post.author,
-            title='收到新的招聘申请',
-            content=f'帖子《{post.subject}》收到了新的“我想招聘”请求。',
+            title='收到新的竞选申请',
+            content=f'《{post.subject}》收到了新的竞选申请，请前往订单中心查看。',
         )
         touch_user_activity(request.user)
         return Response(self.get_serializer(intent).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post'])
     @transaction.atomic
-    def accept(self, request, pk=None):
+    def select(self, request, pk=None):
         intent = self.get_object()
-        if intent.post_owner_user_id != request.user.id:
-            return Response({'detail': 'Only the post owner can accept this intent.'}, status=status.HTTP_403_FORBIDDEN)
-        if intent.status != HireIntent.Status.PENDING:
-            return Response({'detail': 'Only pending intents can be accepted.'}, status=status.HTTP_400_BAD_REQUEST)
-        if MatchOrder.objects.filter(post=intent.post, status__in=ACTIVE_ORDER_STATUSES).exists():
-            return Response({'detail': 'This post already has an active match order.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        if intent.post.author.role == CustomUser.Role.TEACHER:
-            teacher_user = intent.post.author
-            parent_user = intent.applicant_user
-        else:
-            teacher_user = intent.applicant_user
-            parent_user = intent.post.author
-
-        if teacher_user.role != CustomUser.Role.TEACHER or parent_user.role != CustomUser.Role.EMPLOYER:
-            return Response({'detail': 'Teacher/employer role mapping is invalid for this order.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        intent.status = HireIntent.Status.ACCEPTED
-        intent.save(update_fields=['status', 'updated_at'])
-
-        order = MatchOrder.objects.create(
-            post=intent.post,
-            intent=intent,
-            teacher_user=teacher_user,
-            parent_user=parent_user,
-            teacher_deposit_amount=Decimal(intent.post.unlock_fee),
-            parent_info_fee_amount=Decimal(intent.post.unlock_fee),
-            status=MatchOrder.Status.AWAITING_TEACHER_DEPOSIT,
-        )
-        create_user_message(
-            sender=request.user,
-            recipient=intent.applicant_user,
-            title='招聘申请已通过',
-            content=f'你对帖子《{intent.post.subject}》的招聘申请已通过，请尽快完成下一步。',
-        )
+        try:
+            order = select_hire_intent(intent=intent, actor=request.user)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(MatchOrderSerializer(order, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post'])
     def reject(self, request, pk=None):
         intent = self.get_object()
-        if intent.post_owner_user_id != request.user.id:
-            return Response({'detail': 'Only the post owner can reject this intent.'}, status=status.HTTP_403_FORBIDDEN)
-        if intent.status != HireIntent.Status.PENDING:
-            return Response({'detail': 'Only pending intents can be rejected.'}, status=status.HTTP_400_BAD_REQUEST)
+        if intent.publisher_user_id != request.user.id:
+            return Response({'detail': 'Only the publisher can reject this intent.'}, status=status.HTTP_403_FORBIDDEN)
+        if intent.status not in {HireIntent.Status.PENDING, HireIntent.Status.FROZEN}:
+            return Response({'detail': 'Only available intents can be rejected.'}, status=status.HTTP_400_BAD_REQUEST)
         intent.status = HireIntent.Status.REJECTED
         intent.save(update_fields=['status', 'updated_at'])
-        create_user_message(
-            sender=request.user,
-            recipient=intent.applicant_user,
-            title='招聘申请未通过',
-            content=f'你对帖子《{intent.post.subject}》的申请未通过。',
-        )
         return Response(self.get_serializer(intent).data)
 
     @action(detail=True, methods=['post'])
     def withdraw(self, request, pk=None):
         intent = self.get_object()
-        if intent.applicant_user_id != request.user.id:
-            return Response({'detail': 'Only the applicant can withdraw this intent.'}, status=status.HTTP_403_FORBIDDEN)
-        if intent.status != HireIntent.Status.PENDING:
-            return Response({'detail': 'Only pending intents can be withdrawn.'}, status=status.HTTP_400_BAD_REQUEST)
+        if intent.candidate_user_id != request.user.id:
+            return Response({'detail': 'Only the candidate can withdraw this intent.'}, status=status.HTTP_403_FORBIDDEN)
+        if intent.status not in {HireIntent.Status.PENDING, HireIntent.Status.FROZEN}:
+            return Response({'detail': 'Only available intents can be withdrawn.'}, status=status.HTTP_400_BAD_REQUEST)
         intent.status = HireIntent.Status.WITHDRAWN
         intent.save(update_fields=['status', 'updated_at'])
         return Response(self.get_serializer(intent).data)
@@ -154,63 +119,71 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
+        finalize_expired_orders_for_user(self.request.user)
         return MatchOrder.objects.select_related(
             'post',
-            'teacher_user',
-            'parent_user',
+            'publisher_user',
+            'candidate_user',
             'intent',
             'contact_unlock',
-        ).filter(Q(teacher_user=self.request.user) | Q(parent_user=self.request.user))
+        ).filter(Q(publisher_user=self.request.user) | Q(candidate_user=self.request.user))
 
-    @action(detail=True, methods=['post'])
-    def pay_deposit(self, request, pk=None):
+    @action(detail=True, methods=['post'], url_path='pay-publisher-deposit')
+    def pay_publisher_deposit(self, request, pk=None):
         order = self.get_object()
         try:
-            lock_teacher_deposit(order=order, actor=request.user)
+            pay_publisher_deposit(order=order, actor=request.user)
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         order.refresh_from_db()
         return Response(self.get_serializer(order).data)
 
-    @action(detail=True, methods=['post'])
-    def declare_deal(self, request, pk=None):
+    @action(detail=True, methods=['post'], url_path='pay-candidate-deposit')
+    def pay_candidate_deposit(self, request, pk=None):
         order = self.get_object()
         try:
-            mark_order_deal_declared(order=order, actor=request.user)
+            pay_candidate_deposit(order=order, actor=request.user)
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         order.refresh_from_db()
         return Response(self.get_serializer(order).data)
 
-    @action(detail=True, methods=['post'])
-    def pay_info_fee(self, request, pk=None):
+    @action(detail=True, methods=['post'], url_path='confirm-success')
+    def confirm_success(self, request, pk=None):
         order = self.get_object()
         try:
-            charge_parent_info_fee_and_complete(order=order, actor=request.user)
+            confirm_success(order=order, actor=request.user)
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         order.refresh_from_db()
         return Response(self.get_serializer(order).data)
 
-    @action(detail=True, methods=['post'])
-    def declare_no_deal(self, request, pk=None):
+    @action(detail=True, methods=['post'], url_path='confirm-fail')
+    def confirm_fail(self, request, pk=None):
         order = self.get_object()
         try:
-            declare_no_deal(order=order, actor=request.user)
+            confirm_fail(order=order, actor=request.user)
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         order.refresh_from_db()
         return Response(self.get_serializer(order).data)
 
-    @action(detail=True, methods=['post'])
-    def request_refund(self, request, pk=None):
+    @action(detail=True, methods=['post'], url_path='report')
+    def report(self, request, pk=None):
         order = self.get_object()
-        try:
-            refund_reserved_deposit(order=order, actor=request.user)
-        except ValueError as exc:
-            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        order.refresh_from_db()
-        return Response(self.get_serializer(order).data)
+        payload = dict(request.data)
+        payload['order'] = order.id
+        serializer = OrderReportSerializer(data=payload, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        report = serializer.save(reporter=request.user)
+        order.status = MatchOrder.Status.REPORTED
+        order.save(update_fields=['status', 'updated_at'])
+        create_system_message(
+            recipient=report.reported_user,
+            title='订单已被举报',
+            content='对方已在冷却期内发起举报，平台会尽快完成审核。',
+        )
+        return Response(OrderReportSerializer(report, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
 
 class VerifiedReviewViewSet(viewsets.ModelViewSet):
@@ -249,8 +222,8 @@ class OrderReportViewSet(viewsets.ModelViewSet):
         order.save(update_fields=['status', 'updated_at'])
         create_system_message(
             recipient=report.reported_user,
-            title='订单被举报',
-            content='对方已对该订单发起举报，平台将进行审核。',
+            title='订单已被举报',
+            content='对方已在冷却期内发起举报，平台会尽快完成审核。',
         )
 
     @action(detail=True, methods=['post'], permission_classes=[permissions.IsAdminUser])

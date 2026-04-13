@@ -17,7 +17,7 @@
 
     <view v-else class="form-card">
       <view class="field">
-        <text class="label">帖子方向</text>
+        <text class="label">当前发帖方向</text>
         <view class="readonly-tag">{{ role === "teacher" ? "老师找雇主方" : "雇主方找老师" }}</view>
       </view>
 
@@ -27,13 +27,13 @@
       </view>
 
       <view class="field">
-        <text class="label">内容</text>
+        <text class="label">正文</text>
         <textarea v-model="form.content" class="textarea-field" placeholder="请输入详细内容" maxlength="1000" />
       </view>
 
       <view class="field">
-        <text class="label">信息费</text>
-        <input v-model="form.unlock_fee" type="number" class="input-field" placeholder="请输入信息费金额" />
+        <text class="label">押金 / 信息费</text>
+        <input v-model="form.unlock_fee" type="number" class="input-field" placeholder="请输入金额" />
       </view>
 
       <button class="primary-btn" :disabled="submitting" @click="submitForm">
@@ -55,11 +55,11 @@ const session = useSessionStore();
 const role = computed(() => session.state.role);
 const isProfileComplete = computed(() => session.state.isProfileComplete);
 const missingFieldsText = computed(() => (session.state.missingProfileFields || []).join("、"));
-const publishTitle = computed(() => (role.value === "teacher" ? "发布老师动态" : "发布找老师需求"));
+const publishTitle = computed(() => (role.value === "teacher" ? "发布老师帖子" : "发布找老师需求"));
 const publishSubtitle = computed(() =>
   role.value === "teacher"
-    ? "老师身份只能发布“找雇主方”动态。"
-    : "家长/学生身份只能发布“找老师”需求。",
+    ? "老师身份只会发布“找雇主方”的帖子。"
+    : "雇主方身份只会发布“找老师”的需求帖子。",
 );
 
 const isEdit = ref(false);
@@ -74,8 +74,9 @@ const form = ref({
 });
 
 onMounted(async () => {
-  const options = uni.getEnterOptionsSync ? uni.getEnterOptionsSync() : {};
-  const query = options?.query || {};
+  const pages = getCurrentPages();
+  const currentPage = pages[pages.length - 1];
+  const query = currentPage?.options || {};
   if (!query.id) return;
 
   isEdit.value = true;
@@ -105,11 +106,11 @@ const submitForm = async () => {
     return;
   }
   if (!form.value.content.trim()) {
-    uni.showToast({ title: "请输入内容", icon: "none" });
+    uni.showToast({ title: "请输入正文", icon: "none" });
     return;
   }
   if (!form.value.unlock_fee || Number(form.value.unlock_fee) <= 0) {
-    uni.showToast({ title: "请输入有效信息费", icon: "none" });
+    uni.showToast({ title: "请输入有效金额", icon: "none" });
     return;
   }
 
@@ -168,20 +169,113 @@ const goBack = () => {
 </script>
 
 <style scoped>
-.editor-page { min-height: 100vh; padding: 24rpx; box-sizing: border-box; background: #ffffff; }
-.header { margin-bottom: 24rpx; }
-.title { display: block; font-size: 36rpx; font-weight: 700; color: #2e1065; }
-.subtitle { display: block; margin-top: 10rpx; font-size: 24rpx; color: #6b7280; }
-.state-box, .form-card { padding: 28rpx; border-radius: 24rpx; background: #ffffff; box-shadow: 0 10rpx 28rpx rgba(91, 33, 182, 0.08); }
-.state-title { font-size: 30rpx; font-weight: 600; color: #2e1065; }
-.state-subtitle { display: block; margin-top: 10rpx; font-size: 24rpx; color: #6b7280; line-height: 1.6; }
-.field { margin-bottom: 24rpx; }
-.label { display: block; margin-bottom: 10rpx; font-size: 24rpx; color: #6b21a8; }
-.readonly-tag { padding: 20rpx 24rpx; border-radius: 18rpx; background: #f5f3ff; color: #6d28d9; font-size: 26rpx; }
-.input-field, .textarea-field { width: 100%; box-sizing: border-box; padding: 22rpx 24rpx; border: 2rpx solid #e9d5ff; border-radius: 18rpx; background: #faf5ff; font-size: 28rpx; color: #3b0764; }
-.textarea-field { min-height: 220rpx; }
-.primary-btn, .danger-btn, .ghost-btn { display: flex; align-items: center; justify-content: center; width: 100%; margin-top: 18rpx; padding: 22rpx 24rpx; border-radius: 18rpx; font-size: 28rpx; }
-.primary-btn { background: #7c3aed; color: #ffffff; }
-.danger-btn { background: #fff1f2; color: #be123c; }
-.ghost-btn { background: #f5f3ff; color: #6d28d9; }
+.editor-page {
+  min-height: 100vh;
+  padding: 24rpx;
+  box-sizing: border-box;
+  background: #ffffff;
+}
+
+.header {
+  margin-bottom: 24rpx;
+}
+
+.title {
+  display: block;
+  font-size: 36rpx;
+  font-weight: 700;
+  color: #2e1065;
+}
+
+.subtitle {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  color: #6b7280;
+}
+
+.state-box,
+.form-card {
+  padding: 28rpx;
+  border-radius: 24rpx;
+  background: #ffffff;
+  box-shadow: 0 10rpx 28rpx rgba(91, 33, 182, 0.08);
+}
+
+.state-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #2e1065;
+}
+
+.state-subtitle {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  color: #6b7280;
+  line-height: 1.6;
+}
+
+.field {
+  margin-bottom: 24rpx;
+}
+
+.label {
+  display: block;
+  margin-bottom: 10rpx;
+  font-size: 24rpx;
+  color: #6b21a8;
+}
+
+.readonly-tag {
+  padding: 20rpx 24rpx;
+  border-radius: 18rpx;
+  background: #f5f3ff;
+  color: #6d28d9;
+  font-size: 26rpx;
+}
+
+.input-field,
+.textarea-field {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 22rpx 24rpx;
+  border: 2rpx solid #e9d5ff;
+  border-radius: 18rpx;
+  background: #faf5ff;
+  font-size: 28rpx;
+  color: #3b0764;
+}
+
+.textarea-field {
+  min-height: 220rpx;
+}
+
+.primary-btn,
+.danger-btn,
+.ghost-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 18rpx;
+  padding: 22rpx 24rpx;
+  border-radius: 18rpx;
+  font-size: 28rpx;
+}
+
+.primary-btn {
+  background: #7c3aed;
+  color: #ffffff;
+}
+
+.danger-btn {
+  background: #fff1f2;
+  color: #be123c;
+}
+
+.ghost-btn {
+  background: #f5f3ff;
+  color: #6d28d9;
+}
 </style>

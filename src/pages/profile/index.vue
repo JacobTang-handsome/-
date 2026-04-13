@@ -10,7 +10,9 @@
 
     <view v-if="!isAuthenticated" class="card">
       <text class="card-title">游客视角</text>
-      <text class="hint-text">未登录时可以查看平台说明，但不能查看帖子、搜索内容、收藏、下单或消息。</text>
+      <text class="hint-text">
+        未登录时可以查看平台说明，但不能查看真实帖子、搜索结果、收藏、订单或消息。
+      </text>
       <button class="primary-btn" @click="goLogin">选择身份并登录</button>
     </view>
 
@@ -49,7 +51,7 @@
             <textarea
               v-model="editForm.employer_requirements"
               class="input textarea"
-              placeholder="请补充学习目标、时间安排等"
+              placeholder="请补充目标、时间安排、上课方式等"
             />
           </view>
         </template>
@@ -69,11 +71,19 @@
           <text class="summary-label">我的收藏</text>
         </view>
         <view class="summary-card">
-          <text class="summary-value">{{ summary.orders }}</text>
-          <text class="summary-label">订单</text>
+          <text class="summary-value">{{ me.completed_order_count || 0 }}</text>
+          <text class="summary-label">完成订单</text>
         </view>
         <view class="summary-card">
-          <text class="summary-value small-value">{{ completionStatusText }}</text>
+          <text class="summary-value">{{ me.cancel_or_fail_count || 0 }}</text>
+          <text class="summary-label">失败订单</text>
+        </view>
+        <view class="summary-card">
+          <text class="summary-value small">{{ successRateText }}</text>
+          <text class="summary-label">成交率</text>
+        </view>
+        <view class="summary-card">
+          <text class="summary-value small">{{ completionStatusText }}</text>
           <text class="summary-label">资料完成度</text>
         </view>
       </view>
@@ -134,15 +144,20 @@ export default {
     role() {
       return session.state.role;
     },
+    me() {
+      return session.state.me || {};
+    },
     roleLabel() {
-      return this.role === "teacher" ? "老师身份" : "家长/学生身份";
+      return this.role === "teacher" ? "老师身份" : "雇主方身份";
     },
     userName() {
-      const me = session.state.me || {};
-      return me.nickname || me.username || me.phone || "游客";
+      return this.me.nickname || this.me.username || this.me.phone || "游客";
     },
     completionStatusText() {
       return session.state.isProfileComplete ? "已完成" : "待完善";
+    },
+    successRateText() {
+      return `${Number(this.me.success_rate || 0).toFixed(0)}%`;
     },
     missingFieldsText() {
       return (session.state.missingProfileFields || []).join("、");
@@ -152,7 +167,7 @@ export default {
         { label: "我的帖子", desc: "管理自己发布的帖子", url: "/pages/profile/posts" },
         { label: "我的收藏", desc: "查看收藏的帖子", url: "/pages/profile/favorites" },
         { label: "我的消息", desc: "查看系统消息和用户消息", url: "/pages/profile/messages" },
-        { label: "订单", desc: "处理邀请、应聘、招聘、订单、评价和举报", url: "/pages/profile/matches" },
+        { label: "订单中心", desc: "管理候选池、订单、评价和举报", url: "/pages/profile/matches" },
       ];
       if (this.role === "teacher") {
         common.splice(1, 0, { label: "我的简历", desc: "维护老师简历与学历认证", url: "/pages/profile/resume" });
@@ -165,13 +180,12 @@ export default {
   },
   methods: {
     syncFormFromSession() {
-      const me = session.state.me || {};
-      this.editForm.real_name = me.real_name || "";
-      this.editForm.location_text = me.location_text || "";
-      this.editForm.employer_student_grade = me.employer_student_grade || "";
-      this.editForm.employer_target_subject = me.employer_target_subject || "";
-      this.editForm.employer_budget_note = me.employer_budget_note || "";
-      this.editForm.employer_requirements = me.employer_requirements || "";
+      this.editForm.real_name = this.me.real_name || "";
+      this.editForm.location_text = this.me.location_text || "";
+      this.editForm.employer_student_grade = this.me.employer_student_grade || "";
+      this.editForm.employer_target_subject = this.me.employer_target_subject || "";
+      this.editForm.employer_budget_note = this.me.employer_budget_note || "";
+      this.editForm.employer_requirements = this.me.employer_requirements || "";
     },
     async loadSummary() {
       try {
@@ -181,7 +195,6 @@ export default {
         }
 
         const [postRes, favoriteRes, messageStats, orderRes] = await Promise.all(tasks);
-
         const posts = Array.isArray(postRes) ? postRes : postRes.results || [];
         const favorites = Array.isArray(favoriteRes) ? favoriteRes : favoriteRes.results || [];
         const orders = Array.isArray(orderRes) ? orderRes : orderRes.results || [];
@@ -193,7 +206,7 @@ export default {
           unreadMessages: messageStats?.unread || 0,
         };
       } catch (error) {
-        // keep page usable even if summary fails
+        // Keep the page usable even if one of the requests fails.
       }
     },
     async loadData() {
@@ -208,7 +221,7 @@ export default {
           session.patchMe(rows[0]);
         }
       } catch (error) {
-        // ignore and keep current state
+        // Ignore and keep the last known profile state.
       } finally {
         this.syncFormFromSession();
       }
@@ -256,32 +269,197 @@ export default {
 </script>
 
 <style scoped>
-.page { min-height: 100vh; padding: 24rpx; box-sizing: border-box; background: #ffffff; }
-.hero { display: flex; align-items: center; gap: 24rpx; padding: 32rpx; border-radius: 28rpx; background: linear-gradient(135deg, #8b5cf6, #5b21b6); color: #fff; }
-.avatar { width: 120rpx; height: 120rpx; border-radius: 9999rpx; background: rgba(255,255,255,.15); display: flex; align-items: center; justify-content: center; font-size: 42rpx; font-weight: 700; }
-.hero-copy { display: flex; flex-direction: column; gap: 8rpx; }
-.username { font-size: 36rpx; font-weight: 700; }
-.subtitle { font-size: 24rpx; color: rgba(255,255,255,.86); }
-.card, .hint-card { margin-top: 24rpx; padding: 28rpx; border-radius: 24rpx; background: #ffffff; box-shadow: 0 8rpx 24rpx rgba(91,33,182,.08); }
-.card-title { display: block; margin-bottom: 16rpx; font-size: 30rpx; font-weight: 600; color: #2e1065; }
-.field { margin-bottom: 20rpx; }
-.label { display: block; margin-bottom: 10rpx; font-size: 24rpx; color: #6b21a8; }
-.input { width: 100%; box-sizing: border-box; padding: 22rpx 24rpx; border: 2rpx solid #e9d5ff; border-radius: 18rpx; background: #faf5ff; font-size: 28rpx; color: #3b0764; }
-.textarea { min-height: 180rpx; }
-.summary-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16rpx; margin-top: 24rpx; }
-.summary-card { padding: 28rpx 24rpx; border-radius: 24rpx; background: #ffffff; box-shadow: 0 8rpx 24rpx rgba(91,33,182,.06); }
-.summary-value { display: block; font-size: 32rpx; font-weight: 700; color: #7c3aed; }
-.small-value { font-size: 28rpx; }
-.summary-label { display: block; margin-top: 8rpx; font-size: 24rpx; color: #6b7280; }
-.hint-title { display: block; font-size: 28rpx; font-weight: 600; color: #7c2d12; }
-.hint-text { display: block; margin-top: 10rpx; font-size: 24rpx; line-height: 1.6; color: #9a3412; }
-.menu-card { padding: 8rpx 28rpx; }
-.menu-item { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 24rpx 0; border-bottom: 1rpx solid #f3e8ff; }
-.menu-item:last-child { border-bottom: none; }
-.menu-label { display: block; font-size: 28rpx; color: #2e1065; }
-.menu-desc { display: block; margin-top: 8rpx; font-size: 22rpx; color: #6b7280; }
-.menu-arrow { font-size: 34rpx; line-height: 1; color: #a78bfa; }
-.primary-btn, .danger-btn { display: flex; align-items: center; justify-content: center; width: 100%; margin-top: 24rpx; padding: 24rpx; border-radius: 18rpx; font-size: 28rpx; }
-.primary-btn { background: #7c3aed; color: #fff; }
-.danger-btn { background: #fff1f2; color: #be123c; border: 2rpx solid #fecdd3; }
+.page {
+  min-height: 100vh;
+  padding: 24rpx;
+  box-sizing: border-box;
+  background: #ffffff;
+}
+
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 32rpx;
+  border-radius: 28rpx;
+  background: linear-gradient(135deg, #8b5cf6, #5b21b6);
+  color: #fff;
+}
+
+.avatar {
+  width: 120rpx;
+  height: 120rpx;
+  border-radius: 9999rpx;
+  background: rgba(255, 255, 255, 0.15);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 42rpx;
+  font-weight: 700;
+}
+
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.username {
+  font-size: 36rpx;
+  font-weight: 700;
+}
+
+.subtitle {
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.card,
+.hint-card {
+  margin-top: 24rpx;
+  padding: 28rpx;
+  border-radius: 24rpx;
+  background: #ffffff;
+  box-shadow: 0 8rpx 24rpx rgba(91, 33, 182, 0.08);
+}
+
+.card-title {
+  display: block;
+  margin-bottom: 16rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #2e1065;
+}
+
+.field {
+  margin-bottom: 20rpx;
+}
+
+.label {
+  display: block;
+  margin-bottom: 10rpx;
+  font-size: 24rpx;
+  color: #6b21a8;
+}
+
+.input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 22rpx 24rpx;
+  border: 2rpx solid #e9d5ff;
+  border-radius: 18rpx;
+  background: #faf5ff;
+  font-size: 28rpx;
+  color: #3b0764;
+}
+
+.textarea {
+  min-height: 180rpx;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16rpx;
+  margin-top: 24rpx;
+}
+
+.summary-card {
+  padding: 28rpx 24rpx;
+  border-radius: 24rpx;
+  background: #ffffff;
+  box-shadow: 0 8rpx 24rpx rgba(91, 33, 182, 0.06);
+}
+
+.summary-value {
+  display: block;
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #7c3aed;
+}
+
+.summary-value.small {
+  font-size: 28rpx;
+}
+
+.summary-label {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #6b7280;
+}
+
+.hint-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #7c2d12;
+}
+
+.hint-text {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: #9a3412;
+}
+
+.menu-card {
+  padding: 8rpx 28rpx;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 24rpx 0;
+  border-bottom: 1rpx solid #f3e8ff;
+}
+
+.menu-item:last-child {
+  border-bottom: none;
+}
+
+.menu-label {
+  display: block;
+  font-size: 28rpx;
+  color: #2e1065;
+}
+
+.menu-desc {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #6b7280;
+}
+
+.menu-arrow {
+  font-size: 34rpx;
+  line-height: 1;
+  color: #a78bfa;
+}
+
+.primary-btn,
+.danger-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 24rpx;
+  padding: 24rpx;
+  border-radius: 18rpx;
+  font-size: 28rpx;
+}
+
+.primary-btn {
+  background: #7c3aed;
+  color: #fff;
+}
+
+.danger-btn {
+  background: #fff1f2;
+  color: #be123c;
+  border: 2rpx solid #fecdd3;
+}
 </style>

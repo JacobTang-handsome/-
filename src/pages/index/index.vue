@@ -1,87 +1,119 @@
 <template>
   <view class="page safe-bottom">
-    <view class="header">
-      <view>
-        <text class="header-title">{{ isGuest ? "家教平台" : pageTitle }}</text>
-        <text class="header-subtitle">{{ isGuest ? guestSubtitle : roleSubtitle }}</text>
+    <view class="hero">
+      <view class="hero-copy">
+        <text class="hero-title">{{ isGuest ? "家教平台" : pageTitle }}</text>
+        <text class="hero-subtitle">{{ isGuest ? guestSubtitle : pageSubtitle }}</text>
       </view>
-      <view class="header-actions">
-        <button v-if="isGuest" class="primary-chip" @click="goLogin">去登录</button>
+      <view class="hero-actions">
+        <button v-if="isGuest" class="hero-btn primary" @click="goLogin">立即登录</button>
         <template v-else>
-          <button class="primary-chip" @click="onPublish">发布</button>
-          <button class="secondary-chip" @click="goToMatches">订单</button>
+          <button class="hero-btn primary" @click="goPublish">发布帖子</button>
+          <button class="hero-btn secondary" @click="goOrders">订单中心</button>
         </template>
       </view>
     </view>
 
-    <view v-if="isGuest" class="guest-wrap">
-      <view class="guest-card">
-        <text class="guest-title">游客模式</text>
-        <text class="guest-copy">
-          未登录时你可以先了解平台和双方角色，但不能查看帖子、搜索内容、发起应聘或招聘，也不能下单。
+    <view v-if="isGuest" class="section">
+      <view class="panel">
+        <text class="panel-title">游客模式</text>
+        <text class="panel-text">
+          游客可以先了解平台规则、老师侧和雇主侧的使用方式，但不能查看真实帖子、搜索结果、订单和消息。
         </text>
       </view>
 
       <view class="intro-grid">
         <view class="intro-card">
           <text class="intro-title">老师侧</text>
-          <text class="intro-text">完善基础资料、老师简历和学历认证后，可发布老师动态、参与订单流程、获得评价和曝光。</text>
+          <text class="intro-text">
+            完善资料后可以发布找家长或学生的帖子、进入订单流程，并积累成交率与已验证评价。
+          </text>
         </view>
         <view class="intro-card">
-          <text class="intro-title">家长/学生侧</text>
-          <text class="intro-text">完善基础资料和需求信息后，可发布找老师需求、发起招聘、确认成交并支付信息费。</text>
+          <text class="intro-title">雇主侧</text>
+          <text class="intro-text">
+            完善资料后可以发布找老师的需求、筛选竞选者、确认订单并完成支付。
+          </text>
         </view>
-      </view>
-
-      <view class="cta-card">
-        <text class="cta-title">登录后才能开始使用完整功能</text>
-        <button class="primary-btn" @click="goLogin">选择身份并登录</button>
       </view>
     </view>
 
     <template v-else>
       <view v-if="profileHint" class="hint-card">
         <text class="hint-title">发布前还需要完善资料</text>
-        <text class="hint-text">当前缺少：{{ profileHint }}</text>
+        <text class="hint-text">{{ profileHint }}</text>
         <button class="ghost-btn" @click="goProfile">去完善资料</button>
       </view>
 
+      <view class="section-head">
+        <view>
+          <text class="section-title">{{ role === "teacher" ? "最新雇主需求" : "最新老师信息" }}</text>
+          <text class="section-subtitle">
+            整张卡片可以直接进入详情，更多操作放到详情页和订单中心里。
+          </text>
+        </view>
+      </view>
+
       <view v-if="loading" class="state-box">
-        <text class="state-title">正在加载动态...</text>
+        <text class="state-title">正在加载内容...</text>
       </view>
 
       <view v-else-if="posts.length === 0" class="state-box">
-        <text class="state-title">暂时还没有可展示的动态</text>
+        <text class="state-title">暂时还没有可展示的帖子</text>
         <text class="state-subtitle">{{ loadError || emptyText }}</text>
       </view>
 
-      <view v-else class="posts-container">
-        <view v-for="post in posts" :key="post.id" class="post-card">
-          <view class="post-head">
-            <view class="avatar">{{ (post.author_name || "用").slice(0, 1) }}</view>
-            <view class="post-user">
-              <text class="username">{{ post.author_name || "匿名用户" }}</text>
-              <text class="time">{{ formatDate(post.created_at) }}</text>
+      <view v-else class="feed">
+        <view
+          v-for="post in posts"
+          :key="post.id"
+          class="post-card"
+          @click="openDetail(post.id)"
+        >
+          <view class="post-top">
+            <view class="author-wrap">
+              <view class="avatar">{{ (post.author_name || "匿").slice(0, 1) }}</view>
+              <view class="author-copy">
+                <text class="author-name">{{ post.author_name || "匿名用户" }}</text>
+                <text class="author-meta">
+                  {{ role === "teacher" ? "雇主方" : "老师" }} · 成交率 {{ formatPercent(post.author_success_rate) }}
+                </text>
+              </view>
             </view>
-            <text class="score-chip">曝光 {{ formatScore(post.author_exposure_score) }}</text>
+
+            <view class="price-wrap">
+              <text class="price-label">押金 / 信息费</text>
+              <text class="price-value">¥{{ formatMoney(post.unlock_fee) }}</text>
+            </view>
           </view>
 
-          <view class="type-row">
-            <text class="type-chip">{{ post.post_type_display || post.post_type || "帖子" }}</text>
-            <view class="type-side">
-              <text v-if="post.author_is_demo" class="demo-chip">演示资料</text>
-              <text class="fee-text">信息费 ￥{{ formatFee(post.unlock_fee) }}</text>
-            </view>
+          <view class="title-row">
+            <text class="post-title">{{ post.subject || "未命名帖子" }}</text>
           </view>
 
-          <text class="title">{{ post.subject || "未命名帖子" }}</text>
-          <text class="content">{{ post.content || "暂无内容" }}</text>
+          <view class="tags">
+            <text class="tag">{{ post.post_type_display || "帖子" }}</text>
+            <text class="tag">候选池 {{ post.active_candidate_count || 0 }}</text>
+            <text class="tag">曝光 {{ formatScore(post.author_exposure_score) }}</text>
+            <text v-if="post.author_is_demo" class="tag demo-tag">演示资料</text>
+          </view>
 
-          <view class="action-bar">
-            <button class="link-btn primary" @click="hirePost(post)">{{ hireButtonText }}</button>
-            <button class="link-btn" :class="{ active: isFavorited(post.id) }" @click="toggleFavorite(post.id)">
-              {{ isFavorited(post.id) ? "已收藏" : "收藏" }}
-            </button>
+          <text class="post-content">{{ post.content || "暂无正文内容" }}</text>
+
+          <view class="card-footer">
+            <text class="footer-time">{{ formatDate(post.created_at) }}</text>
+            <view class="footer-actions">
+              <button class="card-btn primary" @click.stop="submitIntent(post)">
+                {{ primaryButtonText(post) }}
+              </button>
+              <button
+                class="card-btn secondary"
+                :class="{ active: isFavorited(post.id) }"
+                @click.stop="toggleFavorite(post.id)"
+              >
+                {{ isFavorited(post.id) ? "已收藏" : "收藏" }}
+              </button>
+            </view>
           </view>
         </view>
       </view>
@@ -102,22 +134,24 @@ const session = useSessionStore();
 const loading = ref(true);
 const loadError = ref("");
 const posts = ref([]);
-const favoriteIds = computed(() => session.state.favoritePostIds);
+
 const isGuest = computed(() => session.state.isGuest);
 const role = computed(() => session.state.role);
+const favoriteIds = computed(() => session.state.favoritePostIds);
 const profileHint = computed(() => (session.state.missingProfileFields || []).join("、"));
 
-const pageTitle = computed(() => (role.value === "teacher" ? "找雇主机会" : "找老师动态"));
-const roleSubtitle = computed(() =>
-  role.value === "teacher" ? "浏览雇主方需求并发起应聘" : "浏览老师动态并发起招聘",
+const pageTitle = computed(() => (role.value === "teacher" ? "我要应聘" : "我要招聘"));
+const pageSubtitle = computed(() =>
+  role.value === "teacher"
+    ? "浏览雇主方需求，投递到候选池，再进入订单流程。"
+    : "浏览老师信息，选择竞选者，再进入双押金订单流程。"
 );
-const guestSubtitle = "游客可以先了解平台，但无法查看真实帖子或搜索结果";
+const guestSubtitle = "未登录时可以先了解平台，但不能查看真实帖子或搜索结果。";
 const emptyText = computed(() =>
   role.value === "teacher"
-    ? "等新的雇主方需求发布后，这里会展示最新内容。"
-    : "等新的老师动态发布后，这里会展示最新内容。",
+    ? "等待新的雇主需求发布后，这里会展示最新内容。"
+    : "等待新的老师帖子发布后，这里会展示最新内容。"
 );
-const hireButtonText = computed(() => (role.value === "teacher" ? "我要应聘" : "我要招聘"));
 
 onShow(async () => {
   await refreshPage();
@@ -146,10 +180,25 @@ const loadPosts = async () => {
     posts.value = Array.isArray(result) ? result : result.results || [];
   } catch (error) {
     posts.value = [];
-    loadError.value = "动态加载失败，请检查后端服务是否已启动。";
+    loadError.value = "帖子加载失败，请检查后端服务是否已经启动。";
   } finally {
     loading.value = false;
   }
+};
+
+const formatMoney = (value) => {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
+};
+
+const formatScore = (value) => {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
+};
+
+const formatPercent = (value) => {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? `${amount.toFixed(0)}%` : "0%";
 };
 
 const formatDate = (value) => {
@@ -159,17 +208,17 @@ const formatDate = (value) => {
   return date.toLocaleDateString("zh-CN");
 };
 
-const formatFee = (value) => {
-  const amount = Number(value);
-  return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
-};
-
-const formatScore = (value) => {
-  const score = Number(value);
-  return Number.isFinite(score) ? score.toFixed(2) : "0.00";
-};
-
 const isFavorited = (postId) => favoriteIds.value.includes(postId);
+
+const primaryButtonText = (post) => {
+  if (post.author_is_demo) return "仅供浏览";
+  if (post.viewer_intent_status === "pending") return "已进入候选池";
+  if (post.viewer_intent_status === "frozen") return "等待当前订单结束";
+  if (post.viewer_intent_status === "selected") return "已进入订单";
+  return role.value === "teacher" ? "我要应聘" : "我要招聘";
+};
+
+const canSubmitIntent = (post) => !post.author_is_demo && !post.viewer_intent_status;
 
 const ensureAuthed = (message = "请先登录") => {
   if (!session.state.isAuthenticated) {
@@ -180,9 +229,7 @@ const ensureAuthed = (message = "请先登录") => {
 };
 
 const ensureCompleteProfile = () => {
-  if (session.state.isProfileComplete) {
-    return true;
-  }
+  if (session.state.isProfileComplete) return true;
   uni.showToast({ title: "请先完善资料后再继续", icon: "none" });
   goProfile();
   return false;
@@ -212,28 +259,33 @@ const toggleFavorite = async (postId) => {
   }
 };
 
-const hirePost = async (post) => {
+const submitIntent = async (post) => {
   if (!ensureAuthed("请先登录后再申请")) return;
   if (!ensureCompleteProfile()) return;
-  if (post.author_is_demo) {
-    uni.showToast({ title: "演示资料仅供查看，不能进入订单流程", icon: "none" });
+  if (!canSubmitIntent(post)) {
+    uni.showToast({ title: primaryButtonText(post), icon: "none" });
     return;
   }
 
   try {
     await createHireIntent(post.id);
-    uni.showToast({ title: "申请已发出", icon: "success" });
+    uni.showToast({ title: "已加入候选池", icon: "success" });
+    await loadPosts();
   } catch (error) {
-    uni.showToast({ title: "申请失败，请稍后重试", icon: "none" });
+    uni.showToast({ title: error.message || "申请失败，请稍后重试", icon: "none" });
   }
 };
 
-const onPublish = () => {
+const openDetail = (postId) => {
+  uni.navigateTo({ url: `/pages/post/detail?id=${postId}` });
+};
+
+const goPublish = () => {
   if (!ensureCompleteProfile()) return;
   uni.navigateTo({ url: "/pages/profile/posts-edit" });
 };
 
-const goToMatches = () => {
+const goOrders = () => {
   if (!ensureAuthed()) return;
   uni.navigateTo({ url: "/pages/profile/matches" });
 };
@@ -248,42 +300,305 @@ const goLogin = () => {
 </script>
 
 <style scoped>
-.page { min-height: 100vh; box-sizing: border-box; background: linear-gradient(180deg, #ede9fe 0%, #faf5ff 100%); }
-.header { display: flex; align-items: center; justify-content: space-between; padding: 24rpx 32rpx; background: linear-gradient(135deg, #8b5cf6, #5b21b6); }
-.header-title { display: block; font-size: 34rpx; font-weight: 700; color: #ffffff; }
-.header-subtitle { display: block; margin-top: 8rpx; font-size: 22rpx; color: rgba(255,255,255,.85); }
-.header-actions { display: flex; gap: 16rpx; }
-.primary-chip, .secondary-chip { padding: 14rpx 24rpx; border-radius: 9999rpx; font-size: 24rpx; }
-.primary-chip { background: #ffffff; color: #6d28d9; }
-.secondary-chip { background: rgba(255,255,255,.16); color: #ffffff; border: 1rpx solid rgba(255,255,255,.24); }
-.guest-wrap, .posts-container { padding: 24rpx 32rpx 32rpx; }
-.guest-card, .intro-card, .cta-card, .hint-card, .state-box, .post-card { border-radius: 28rpx; background: #ffffff; box-shadow: 0 10rpx 28rpx rgba(91, 33, 182, 0.08); }
-.guest-card, .cta-card, .hint-card, .state-box, .post-card { padding: 28rpx; }
-.guest-title, .cta-title, .hint-title, .state-title, .title { display: block; font-size: 30rpx; font-weight: 700; color: #2e1065; }
-.guest-copy, .hint-text, .state-subtitle, .content { display: block; margin-top: 14rpx; font-size: 26rpx; line-height: 1.7; color: #5b5570; }
-.intro-grid { display: grid; grid-template-columns: 1fr; gap: 20rpx; margin-top: 20rpx; }
-.intro-card { padding: 28rpx; }
-.intro-title { display: block; font-size: 28rpx; font-weight: 700; color: #6d28d9; }
-.intro-text { display: block; margin-top: 10rpx; font-size: 24rpx; line-height: 1.7; color: #6b7280; }
-.cta-card, .hint-card, .state-box { margin-top: 20rpx; }
-.primary-btn, .ghost-btn { display: flex; align-items: center; justify-content: center; margin-top: 18rpx; padding: 20rpx 24rpx; border-radius: 18rpx; font-size: 28rpx; }
-.primary-btn { background: #7c3aed; color: #ffffff; }
-.ghost-btn { background: #f5f3ff; color: #7c3aed; }
-.post-card { margin-bottom: 24rpx; }
-.post-head { display: flex; align-items: center; gap: 16rpx; }
-.avatar { width: 88rpx; height: 88rpx; border-radius: 9999rpx; background: #ede9fe; color: #6d28d9; font-size: 30rpx; font-weight: 700; display: flex; align-items: center; justify-content: center; }
-.post-user { flex: 1; display: flex; flex-direction: column; gap: 6rpx; }
-.username { display: block; font-size: 28rpx; font-weight: 600; color: #2e1065; }
-.time { display: block; font-size: 22rpx; color: #9ca3af; }
-.score-chip { padding: 8rpx 16rpx; border-radius: 9999rpx; background: #f5f3ff; color: #7c3aed; font-size: 22rpx; }
-.type-row { display: flex; align-items: center; justify-content: space-between; margin-top: 18rpx; }
-.type-side { display: flex; align-items: center; gap: 12rpx; }
-.type-chip { padding: 8rpx 16rpx; border-radius: 9999rpx; background: #ede9fe; color: #6d28d9; font-size: 22rpx; }
-.demo-chip { padding: 8rpx 14rpx; border-radius: 9999rpx; background: #fff7ed; color: #c2410c; font-size: 22rpx; }
-.fee-text { font-size: 24rpx; color: #6b7280; }
-.title { margin-top: 18rpx; }
-.action-bar { display: flex; gap: 12rpx; margin-top: 22rpx; padding-top: 20rpx; border-top: 1rpx solid #f3e8ff; }
-.link-btn { flex: 1; display: flex; align-items: center; justify-content: center; padding: 18rpx; border-radius: 18rpx; background: #f5f3ff; color: #7c3aed; font-size: 24rpx; }
-.link-btn.primary { background: #7c3aed; color: #ffffff; }
-.link-btn.active { background: #ede9fe; color: #6d28d9; }
+.page {
+  min-height: 100vh;
+  box-sizing: border-box;
+  background: linear-gradient(180deg, #f7f3ff 0%, #ffffff 44%);
+}
+
+.hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24rpx;
+  padding: 28rpx 32rpx;
+  background: linear-gradient(140deg, #8b5cf6 0%, #5b21b6 100%);
+}
+
+.hero-copy {
+  flex: 1;
+}
+
+.hero-title {
+  display: block;
+  font-size: 38rpx;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.hero-subtitle {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.hero-actions {
+  display: flex;
+  gap: 16rpx;
+}
+
+.hero-btn {
+  padding: 16rpx 24rpx;
+  border-radius: 9999rpx;
+  font-size: 24rpx;
+}
+
+.hero-btn.primary {
+  background: #ffffff;
+  color: #6d28d9;
+}
+
+.hero-btn.secondary {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border: 1rpx solid rgba(255, 255, 255, 0.24);
+}
+
+.section,
+.feed {
+  padding: 24rpx 24rpx 32rpx;
+}
+
+.panel,
+.intro-card,
+.hint-card,
+.post-card,
+.state-box {
+  border-radius: 28rpx;
+  background: #ffffff;
+  box-shadow: 0 12rpx 30rpx rgba(91, 33, 182, 0.08);
+}
+
+.panel,
+.hint-card,
+.post-card,
+.state-box {
+  padding: 28rpx;
+}
+
+.panel-title,
+.hint-title,
+.state-title,
+.section-title {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #2e1065;
+}
+
+.panel-text,
+.hint-text,
+.state-subtitle,
+.section-subtitle {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  line-height: 1.7;
+  color: #6b7280;
+}
+
+.intro-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 18rpx;
+  margin-top: 20rpx;
+}
+
+.intro-card {
+  padding: 28rpx;
+}
+
+.intro-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #6d28d9;
+}
+
+.intro-text {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  line-height: 1.7;
+  color: #6b7280;
+}
+
+.hint-card {
+  margin: 24rpx 24rpx 0;
+}
+
+.ghost-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 18rpx;
+  padding: 18rpx 22rpx;
+  border-radius: 18rpx;
+  background: #f5f3ff;
+  color: #7c3aed;
+  font-size: 26rpx;
+}
+
+.section-head {
+  padding: 24rpx 24rpx 0;
+}
+
+.post-card {
+  margin-bottom: 22rpx;
+}
+
+.post-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+
+.author-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.avatar {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 9999rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #ede9fe, #ddd6fe);
+  color: #6d28d9;
+  font-size: 32rpx;
+  font-weight: 700;
+}
+
+.author-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.author-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #2e1065;
+}
+
+.author-meta {
+  font-size: 22rpx;
+  color: #8a7ca5;
+}
+
+.price-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8rpx;
+}
+
+.price-label {
+  font-size: 20rpx;
+  color: #8a7ca5;
+}
+
+.price-value {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #6d28d9;
+}
+
+.title-row {
+  margin-top: 20rpx;
+}
+
+.post-title {
+  display: block;
+  font-size: 32rpx;
+  line-height: 1.45;
+  font-weight: 700;
+  color: #24104f;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 18rpx;
+}
+
+.tag {
+  padding: 10rpx 18rpx;
+  border-radius: 9999rpx;
+  background: rgba(124, 58, 237, 0.1);
+  color: #6d28d9;
+  font-size: 22rpx;
+}
+
+.demo-tag {
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+}
+
+.post-content {
+  display: -webkit-box;
+  margin-top: 18rpx;
+  font-size: 26rpx;
+  line-height: 1.8;
+  color: #5b5570;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 22rpx;
+  padding-top: 18rpx;
+  border-top: 1rpx solid #f1e7ff;
+}
+
+.footer-time {
+  font-size: 22rpx;
+  color: #9ca3af;
+}
+
+.footer-actions {
+  display: flex;
+  gap: 12rpx;
+}
+
+.card-btn {
+  min-width: 160rpx;
+  padding: 16rpx 24rpx;
+  border-radius: 18rpx;
+  font-size: 24rpx;
+}
+
+.card-btn.primary {
+  background: #7c3aed;
+  color: #ffffff;
+}
+
+.card-btn.secondary {
+  background: #f5f3ff;
+  color: #7c3aed;
+}
+
+.card-btn.secondary.active {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+.state-box {
+  margin: 24rpx;
+}
 </style>

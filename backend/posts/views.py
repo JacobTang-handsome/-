@@ -1,3 +1,4 @@
+from django.db.models import Q
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -15,30 +16,36 @@ class PostViewSet(viewsets.ModelViewSet):
     serializer_class = PostSerializer
     permission_classes = [permissions.IsAuthenticated]
 
-    def get_queryset(self):
-        queryset = Post.objects.select_related('author').order_by('-author__exposure_score', '-created_at')
+    def _visible_posts_queryset(self):
+        queryset = Post.objects.select_related('author').filter(is_active=True, author__is_blacklisted=False)
+        if self.request.user.role == CustomUser.Role.TEACHER:
+            return queryset.filter(
+                author__role=CustomUser.Role.EMPLOYER,
+                post_type=Post.PostType.PARENT,
+            )
+        return queryset.filter(
+            author__role=CustomUser.Role.TEACHER,
+            post_type=Post.PostType.STUDENT,
+        )
 
+    def get_queryset(self):
+        queryset = Post.objects.select_related('author')
         mine = self.request.query_params.get('mine')
+
         if mine == '1':
             queryset = queryset.filter(author=self.request.user)
         else:
-            queryset = queryset.filter(is_active=True, author__is_blacklisted=False)
-            if self.request.user.role == CustomUser.Role.TEACHER:
-                queryset = queryset.filter(
-                    author__role=CustomUser.Role.EMPLOYER,
-                    post_type=Post.PostType.PARENT,
-                )
+            visible_queryset = self._visible_posts_queryset()
+            if self.action == 'retrieve':
+                queryset = queryset.filter(Q(author=self.request.user) | Q(id__in=visible_queryset.values('id')))
             else:
-                queryset = queryset.filter(
-                    author__role=CustomUser.Role.TEACHER,
-                    post_type=Post.PostType.STUDENT,
-                )
+                queryset = visible_queryset
 
         search = self.request.query_params.get('search')
         if search:
-            queryset = queryset.filter(subject__icontains=search)
+            queryset = queryset.filter(Q(subject__icontains=search) | Q(content__icontains=search))
 
-        return queryset
+        return queryset.order_by('-author__exposure_score', '-author__completed_order_count', '-created_at')
 
     def _get_role_post_type(self):
         if self.request.user.role == CustomUser.Role.TEACHER:
@@ -88,7 +95,7 @@ class PostViewSet(viewsets.ModelViewSet):
         create_system_message(
             recipient=request.user,
             title='帖子已下架',
-            content=f'你的帖子《{instance.subject}》已被下架。',
+            content=f'你的帖子《{instance.subject}》已下架。',
         )
         return Response(status=status.HTTP_204_NO_CONTENT)
 

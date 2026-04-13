@@ -8,8 +8,9 @@ from .models import ContactUnlock, HireIntent, MatchOrder, OrderReport, Verified
 
 class HireIntentSerializer(serializers.ModelSerializer):
     post_detail = PostSerializer(source='post', read_only=True)
-    applicant_user_detail = UserSerializer(source='applicant_user', read_only=True)
-    post_owner_user_detail = UserSerializer(source='post_owner_user', read_only=True)
+    candidate_user_detail = UserSerializer(source='candidate_user', read_only=True)
+    publisher_user_detail = UserSerializer(source='publisher_user', read_only=True)
+    order_id = serializers.IntegerField(source='order.id', read_only=True)
 
     class Meta:
         model = HireIntent
@@ -17,38 +18,37 @@ class HireIntentSerializer(serializers.ModelSerializer):
             'id',
             'post',
             'post_detail',
-            'applicant_user',
-            'applicant_user_detail',
-            'post_owner_user',
-            'post_owner_user_detail',
+            'candidate_user',
+            'candidate_user_detail',
+            'publisher_user',
+            'publisher_user_detail',
             'status',
+            'order_id',
             'created_at',
             'updated_at',
         ]
         read_only_fields = [
             'id',
-            'applicant_user',
-            'post_owner_user',
+            'candidate_user',
+            'candidate_user_detail',
+            'publisher_user',
+            'publisher_user_detail',
             'status',
+            'order_id',
             'created_at',
             'updated_at',
             'post_detail',
-            'applicant_user_detail',
-            'post_owner_user_detail',
         ]
 
 
 class ContactUnlockSerializer(serializers.ModelSerializer):
-    unlock_by_user_detail = UserSerializer(source='unlock_by_user', read_only=True)
-
     class Meta:
         model = ContactUnlock
         fields = [
             'id',
-            'unlock_by_user',
-            'unlock_by_user_detail',
             'unlock_reason',
-            'unlocked_contact_phone',
+            'publisher_contact_phone',
+            'candidate_contact_phone',
             'unlocked_at',
         ]
         read_only_fields = fields
@@ -56,11 +56,12 @@ class ContactUnlockSerializer(serializers.ModelSerializer):
 
 class MatchOrderSerializer(serializers.ModelSerializer):
     post_detail = PostSerializer(source='post', read_only=True)
-    teacher_user_detail = UserSerializer(source='teacher_user', read_only=True)
-    parent_user_detail = UserSerializer(source='parent_user', read_only=True)
+    publisher_user_detail = UserSerializer(source='publisher_user', read_only=True)
+    candidate_user_detail = UserSerializer(source='candidate_user', read_only=True)
     intent_detail = HireIntentSerializer(source='intent', read_only=True)
     contact_unlock_detail = ContactUnlockSerializer(source='contact_unlock', read_only=True)
     contact_phone_visible = serializers.SerializerMethodField()
+    viewer_side = serializers.SerializerMethodField()
 
     class Meta:
         model = MatchOrder
@@ -70,19 +71,25 @@ class MatchOrderSerializer(serializers.ModelSerializer):
             'post_detail',
             'intent',
             'intent_detail',
-            'teacher_user',
-            'teacher_user_detail',
-            'parent_user',
-            'parent_user_detail',
+            'publisher_user',
+            'publisher_user_detail',
+            'candidate_user',
+            'candidate_user_detail',
             'status',
-            'teacher_deposit_amount',
-            'parent_info_fee_amount',
-            'teacher_deposit_paid_at',
-            'parent_info_fee_paid_at',
-            'teacher_deal_declared_at',
-            'parent_deal_declared_at',
+            'publisher_deposit_amount',
+            'candidate_deposit_amount',
+            'publisher_deposit_paid_at',
+            'candidate_deposit_paid_at',
+            'publisher_success_confirmed_at',
+            'candidate_success_confirmed_at',
+            'publisher_fail_confirmed_at',
+            'candidate_fail_confirmed_at',
+            'cooling_off_until',
+            'failure_finalized_at',
             'contact_unlocked_at',
+            'report_window_open',
             'fraud_confirmed',
+            'viewer_side',
             'contact_phone_visible',
             'contact_unlock_detail',
             'created_at',
@@ -90,12 +97,26 @@ class MatchOrderSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    def get_viewer_side(self, obj):
+        request = self.context.get('request')
+        if not request or request.user.is_anonymous:
+            return ''
+        if request.user.id == obj.publisher_user_id:
+            return 'publisher'
+        if request.user.id == obj.candidate_user_id:
+            return 'candidate'
+        return ''
+
     def get_contact_phone_visible(self, obj):
         request = self.context.get('request')
         if not request or request.user.is_anonymous:
             return ''
-        if hasattr(obj, 'contact_unlock') and request.user.id == obj.teacher_user_id:
-            return obj.contact_unlock.unlocked_contact_phone
+        if not obj.contact_unlocked_at or not hasattr(obj, 'contact_unlock'):
+            return ''
+        if request.user.id == obj.publisher_user_id:
+            return obj.contact_unlock.candidate_contact_phone
+        if request.user.id == obj.candidate_user_id:
+            return obj.contact_unlock.publisher_contact_phone
         return ''
 
 
@@ -150,9 +171,9 @@ class VerifiedReviewSerializer(serializers.ModelSerializer):
         reviewee = attrs['reviewee']
         if order.status != MatchOrder.Status.COMPLETED:
             raise serializers.ValidationError('Only completed orders can be reviewed.')
-        if request.user.id not in {order.teacher_user_id, order.parent_user_id}:
+        if request.user.id not in {order.publisher_user_id, order.candidate_user_id}:
             raise serializers.ValidationError('You are not part of this order.')
-        if reviewee.id not in {order.teacher_user_id, order.parent_user_id} or reviewee.id == request.user.id:
+        if reviewee.id not in {order.publisher_user_id, order.candidate_user_id} or reviewee.id == request.user.id:
             raise serializers.ValidationError('reviewee must be the other party.')
         if VerifiedReview.objects.filter(order=order, reviewer=request.user).exists():
             raise serializers.ValidationError('You have already reviewed this order.')
@@ -194,17 +215,19 @@ class OrderReportSerializer(serializers.ModelSerializer):
         request = self.context['request']
         order = attrs['order']
         reported_user = attrs['reported_user']
+
         allowed_statuses = {
-            MatchOrder.Status.NOT_DEAL_DECLARED,
-            MatchOrder.Status.DEPOSIT_RESERVED,
-            MatchOrder.Status.DEPOSIT_REFUNDED,
+            MatchOrder.Status.PENDING_FAIL_CONFIRMATION,
+            MatchOrder.Status.COOLING_OFF,
             MatchOrder.Status.REPORTED,
         }
-        if order.status not in allowed_statuses:
-            raise serializers.ValidationError('Reports are only allowed for unresolved no-deal orders.')
-        if request.user.id not in {order.teacher_user_id, order.parent_user_id}:
+        if order.status not in allowed_statuses or not order.report_window_open:
+            raise serializers.ValidationError('Reports are only allowed during the failure cooling period.')
+        if not order.cooling_off_until:
+            raise serializers.ValidationError('This order does not have an active cooling window.')
+        if request.user.id not in {order.publisher_user_id, order.candidate_user_id}:
             raise serializers.ValidationError('You are not part of this order.')
-        other_party_id = order.parent_user_id if request.user.id == order.teacher_user_id else order.teacher_user_id
+        other_party_id = order.candidate_user_id if request.user.id == order.publisher_user_id else order.publisher_user_id
         if reported_user.id != other_party_id:
             raise serializers.ValidationError('reported_user must be the counterparty.')
         if OrderReport.objects.filter(order=order, reporter=request.user).exists():

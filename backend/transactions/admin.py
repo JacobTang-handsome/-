@@ -5,16 +5,24 @@ from .models import ContactUnlock, HireIntent, MatchOrder, OrderReport, Verified
 
 @admin.register(HireIntent)
 class HireIntentAdmin(admin.ModelAdmin):
-    list_display = ('id', 'post', 'applicant_user', 'post_owner_user', 'status', 'created_at')
+    list_display = ('id', 'post', 'candidate_user', 'publisher_user', 'status', 'created_at')
     list_filter = ('status',)
-    raw_id_fields = ('post', 'applicant_user', 'post_owner_user')
+    raw_id_fields = ('post', 'candidate_user', 'publisher_user')
 
 
 @admin.register(MatchOrder)
 class MatchOrderAdmin(admin.ModelAdmin):
-    list_display = ('id', 'post', 'teacher_user', 'parent_user', 'status', 'teacher_deposit_amount', 'parent_info_fee_amount')
-    list_filter = ('status', 'fraud_confirmed')
-    raw_id_fields = ('post', 'intent', 'teacher_user', 'parent_user', 'no_deal_declared_by')
+    list_display = (
+        'id',
+        'post',
+        'publisher_user',
+        'candidate_user',
+        'status',
+        'publisher_deposit_amount',
+        'candidate_deposit_amount',
+    )
+    list_filter = ('status', 'fraud_confirmed', 'report_window_open')
+    raw_id_fields = ('post', 'intent', 'publisher_user', 'candidate_user')
 
 
 @admin.register(WalletLedger)
@@ -26,8 +34,8 @@ class WalletLedgerAdmin(admin.ModelAdmin):
 
 @admin.register(ContactUnlock)
 class ContactUnlockAdmin(admin.ModelAdmin):
-    list_display = ('id', 'order', 'unlock_by_user', 'unlocked_contact_phone', 'unlocked_at')
-    raw_id_fields = ('order', 'unlock_by_user')
+    list_display = ('id', 'order', 'publisher_contact_phone', 'candidate_contact_phone', 'unlocked_at')
+    raw_id_fields = ('order',)
 
 
 @admin.register(VerifiedReview)

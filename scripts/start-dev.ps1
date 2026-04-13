@@ -1,7 +1,8 @@
 param(
     [switch]$SkipMigrate,
     [switch]$SkipFrontend,
-    [switch]$SkipBackend
+    [switch]$SkipBackend,
+    [switch]$SkipScheduler
 )
 
 $ErrorActionPreference = 'Stop'
@@ -90,6 +91,16 @@ if (-not $SkipBackend) {
         -Command 'python manage.py runserver 0.0.0.0:8000'
 } else {
     Write-Host 'Skip backend.' -ForegroundColor Yellow
+}
+
+if (-not $SkipScheduler) {
+    Write-Step 'Starting order timeout processor'
+    Start-NewPowerShell `
+        -Title 'my-tutor-app order scheduler' `
+        -WorkingDirectory $backendDir `
+        -Command 'python manage.py process_order_timeouts --loop --interval 60'
+} else {
+    Write-Host 'Skip scheduler.' -ForegroundColor Yellow
 }
 
 if (-not $SkipFrontend) {
