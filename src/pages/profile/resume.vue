@@ -2,7 +2,7 @@
   <view class="resume-page">
     <view v-if="role !== 'teacher'" class="form-card">
       <text class="title">老师简历仅对老师身份开放</text>
-      <text class="subtitle">当前账号是家长/学生身份，请在基础资料页完善雇主方需求信息。</text>
+      <text class="subtitle">当前账号是家长/学生身份，请在基础资料页完善找老师信息。</text>
     </view>
 
     <template v-else>

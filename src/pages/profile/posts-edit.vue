@@ -18,7 +18,7 @@
     <view v-else class="form-card">
       <view class="field">
         <text class="label">当前发帖方向</text>
-        <view class="readonly-tag">{{ role === "teacher" ? "老师找雇主方" : "雇主方找老师" }}</view>
+        <view class="readonly-tag">{{ role === "teacher" ? "老师信息" : "找老师信息" }}</view>
       </view>
 
       <view class="field">
@@ -32,7 +32,7 @@
       </view>
 
       <view class="field">
-        <text class="label">押金 / 信息费</text>
+        <text class="label">课时价 / 信息费</text>
         <input v-model="form.unlock_fee" type="number" class="input-field" placeholder="请输入金额" />
       </view>
 
@@ -55,11 +55,11 @@ const session = useSessionStore();
 const role = computed(() => session.state.role);
 const isProfileComplete = computed(() => session.state.isProfileComplete);
 const missingFieldsText = computed(() => (session.state.missingProfileFields || []).join("、"));
-const publishTitle = computed(() => (role.value === "teacher" ? "发布老师帖子" : "发布找老师需求"));
+const publishTitle = computed(() => (role.value === "teacher" ? "发布老师信息" : "发布找老师信息"));
 const publishSubtitle = computed(() =>
   role.value === "teacher"
-    ? "老师身份只会发布“找雇主方”的帖子。"
-    : "雇主方身份只会发布“找老师”的需求帖子。",
+    ? "老师身份会发布老师介绍与可合作信息。"
+    : "家长/学生身份会发布找老师的信息说明。",
 );
 
 const isEdit = ref(false);

@@ -18,7 +18,7 @@ User = get_user_model()
 
 
 class TransactionFlowTests(APITestCase):
-    def create_user(self, suffix, *, role='employer', is_staff=False, exposure_score='0'):
+    def create_user(self, suffix, *, role='employer', is_staff=False, exposure_score='0', total_score='0'):
         user = User.objects.create_user(
             username=f'user_{suffix}',
             wechat_openid=f'wx_{suffix}',
@@ -29,7 +29,8 @@ class TransactionFlowTests(APITestCase):
             is_staff=is_staff,
         )
         user.exposure_score = Decimal(exposure_score)
-        user.save(update_fields=['exposure_score'])
+        user.total_score = Decimal(total_score)
+        user.save(update_fields=['exposure_score', 'total_score'])
         UserProfile.objects.create(
             user=user,
             real_name=f'测试用户{suffix}',
@@ -110,6 +111,21 @@ class TransactionFlowTests(APITestCase):
 
         order.refresh_from_db()
         return publisher_resp, candidate_resp
+
+    def make_unlocked_order(self, *, publisher, candidate, unlock_fee='100.00'):
+        _, order, publisher_client, candidate_client = self.create_selected_order(
+            publisher=publisher,
+            candidate=candidate,
+            unlock_fee=unlock_fee,
+        )
+        self.pay_both_deposits(
+            order=order,
+            publisher=publisher,
+            candidate=candidate,
+            publisher_client=publisher_client,
+            candidate_client=candidate_client,
+        )
+        return order, publisher_client, candidate_client
 
     def test_publisher_and_candidate_deposits_unlock_contact_for_both_sides(self):
         employer = self.create_user(1, role='employer')
@@ -380,11 +396,11 @@ class TransactionFlowTests(APITestCase):
         self.assertEqual(duplicate_resp.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(VerifiedReview.objects.filter(order=order, reviewer=employer).count(), 1)
 
-    def test_posts_are_filtered_by_role_and_ordered_by_exposure(self):
+    def test_posts_are_filtered_by_role_and_ordered_by_teacher_total_score(self):
         employer_viewer = self.create_user(18, role='employer')
         teacher_viewer = self.create_user(19, role='teacher')
-        high_teacher = self.create_user(20, role='teacher', exposure_score='88.00')
-        low_teacher = self.create_user(21, role='teacher', exposure_score='12.00')
+        high_teacher = self.create_user(20, role='teacher', exposure_score='12.00', total_score='88.00')
+        low_teacher = self.create_user(21, role='teacher', exposure_score='99.00', total_score='12.00')
         employer_author = self.create_user(22, role='employer', exposure_score='66.00')
 
         high_post = self.create_post(high_teacher, subject='高曝光老师')
@@ -406,3 +422,159 @@ class TransactionFlowTests(APITestCase):
         self.assertEqual(employer_results[0]['id'], high_post.id)
         self.assertIn(low_post.id, [item['id'] for item in employer_results])
         self.assertEqual([item['id'] for item in teacher_results], [employer_post.id])
+        self.assertEqual(employer_results[0]['author_total_score'], '88.00')
+
+    def test_teacher_is_frozen_after_two_consecutive_unlocked_failures(self):
+        employer_a = self.create_user(30, role='employer')
+        employer_b = self.create_user(31, role='employer')
+        teacher = self.create_user(32, role='teacher')
+
+        order_one, employer_a_client, teacher_client = self.make_unlocked_order(
+            publisher=employer_a,
+            candidate=teacher,
+        )
+        employer_a_client.post(reverse('match-orders-confirm-fail', args=[order_one.id]))
+        teacher_client.post(reverse('match-orders-confirm-fail', args=[order_one.id]))
+
+        order_two, employer_b_client, teacher_client = self.make_unlocked_order(
+            publisher=employer_b,
+            candidate=teacher,
+        )
+        employer_b_client.post(reverse('match-orders-confirm-fail', args=[order_two.id]))
+        teacher_client.post(reverse('match-orders-confirm-fail', args=[order_two.id]))
+
+        teacher.refresh_from_db()
+        self.assertEqual(teacher.teacher_failure_streak, 2)
+        self.assertIsNotNone(teacher.teacher_freeze_until)
+        self.assertGreater(teacher.teacher_freeze_until, timezone.now())
+
+    def test_frozen_teacher_cannot_create_new_hire_intent(self):
+        teacher = self.create_user(33, role='teacher')
+        teacher.teacher_failure_streak = 2
+        teacher.teacher_freeze_until = timezone.now() + timedelta(days=7)
+        teacher.teacher_freeze_reason = '连续两次解锁联系方式后协商失败，账号已进入 7 天冻结期。'
+        teacher.save(update_fields=['teacher_failure_streak', 'teacher_freeze_until', 'teacher_freeze_reason'])
+
+        employer = self.create_user(34, role='employer')
+        post = self.create_post(employer)
+        teacher_client = self.api_client_for(teacher)
+
+        response = teacher_client.post(reverse('hire-intents-list'), {'post': post.id}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertIn('freeze_until', response.data)
+
+    def test_teacher_success_resets_streak_and_unfreezes_account(self):
+        employer = self.create_user(35, role='employer')
+        teacher = self.create_user(36, role='teacher')
+        order, employer_client, teacher_client = self.make_unlocked_order(
+            publisher=employer,
+            candidate=teacher,
+        )
+        teacher.teacher_failure_streak = 2
+        teacher.teacher_freeze_until = timezone.now() + timedelta(days=7)
+        teacher.teacher_freeze_reason = '连续两次解锁联系方式后协商失败，账号已进入 7 天冻结期。'
+        teacher.save(update_fields=['teacher_failure_streak', 'teacher_freeze_until', 'teacher_freeze_reason'])
+
+        employer_client.post(reverse('match-orders-confirm-success', args=[order.id]))
+        teacher_client.post(reverse('match-orders-confirm-success', args=[order.id]))
+
+        teacher.refresh_from_db()
+        self.assertEqual(teacher.teacher_failure_streak, 0)
+        self.assertIsNone(teacher.teacher_freeze_until)
+        self.assertEqual(teacher.teacher_freeze_reason, '')
+
+    def test_teacher_failure_streak_is_broken_by_successful_order(self):
+        employer_a = self.create_user(37, role='employer')
+        employer_b = self.create_user(38, role='employer')
+        employer_c = self.create_user(39, role='employer')
+        teacher = self.create_user(40, role='teacher')
+
+        first_order, employer_a_client, teacher_client = self.make_unlocked_order(
+            publisher=employer_a,
+            candidate=teacher,
+        )
+        employer_a_client.post(reverse('match-orders-confirm-fail', args=[first_order.id]))
+        teacher_client.post(reverse('match-orders-confirm-fail', args=[first_order.id]))
+
+        success_order, employer_b_client, teacher_client = self.make_unlocked_order(
+            publisher=employer_b,
+            candidate=teacher,
+        )
+        employer_b_client.post(reverse('match-orders-confirm-success', args=[success_order.id]))
+        teacher_client.post(reverse('match-orders-confirm-success', args=[success_order.id]))
+
+        second_fail_order, employer_c_client, teacher_client = self.make_unlocked_order(
+            publisher=employer_c,
+            candidate=teacher,
+        )
+        employer_c_client.post(reverse('match-orders-confirm-fail', args=[second_fail_order.id]))
+        teacher_client.post(reverse('match-orders-confirm-fail', args=[second_fail_order.id]))
+
+        teacher.refresh_from_db()
+        self.assertEqual(teacher.teacher_failure_streak, 1)
+        self.assertIsNone(teacher.teacher_freeze_until)
+
+    def test_failed_order_before_contact_unlock_does_not_count_toward_freeze(self):
+        employer = self.create_user(41, role='employer')
+        teacher = self.create_user(42, role='teacher')
+        _, order, employer_client, _ = self.create_selected_order(publisher=employer, candidate=teacher)
+
+        Wallet.objects.update_or_create(user=employer, defaults={'balance': Decimal('200.00')})
+        pay_resp = employer_client.post(reverse('match-orders-pay-publisher-deposit', args=[order.id]))
+        self.assertEqual(pay_resp.status_code, status.HTTP_200_OK)
+
+        fail_resp = employer_client.post(reverse('match-orders-confirm-fail', args=[order.id]))
+        self.assertEqual(fail_resp.status_code, status.HTTP_200_OK)
+        order.refresh_from_db()
+        order.cooling_off_until = timezone.now() - timedelta(minutes=1)
+        order.save(update_fields=['cooling_off_until', 'updated_at'])
+        call_command('process_order_timeouts')
+
+        teacher.refresh_from_db()
+        self.assertEqual(teacher.teacher_failure_streak, 0)
+        self.assertIsNone(teacher.teacher_freeze_until)
+
+    def test_employer_failures_do_not_trigger_teacher_freeze_mechanism(self):
+        teacher_publisher = self.create_user(43, role='teacher')
+        employer_candidate = self.create_user(44, role='employer')
+
+        order, teacher_client, employer_client = self.make_unlocked_order(
+            publisher=teacher_publisher,
+            candidate=employer_candidate,
+        )
+        teacher_client.post(reverse('match-orders-confirm-fail', args=[order.id]))
+        employer_client.post(reverse('match-orders-confirm-fail', args=[order.id]))
+
+        employer_candidate.refresh_from_db()
+        self.assertFalse(hasattr(employer_candidate, 'teacher_freeze_until') and employer_candidate.teacher_freeze_until)
+        self.assertEqual(employer_candidate.teacher_failure_streak, 0)
+
+    def test_timeout_driven_failure_counts_toward_teacher_freeze(self):
+        employer_a = self.create_user(45, role='employer')
+        employer_b = self.create_user(46, role='employer')
+        teacher = self.create_user(47, role='teacher')
+
+        first_order, employer_a_client, _ = self.make_unlocked_order(
+            publisher=employer_a,
+            candidate=teacher,
+        )
+        employer_a_client.post(reverse('match-orders-confirm-fail', args=[first_order.id]))
+        first_order.refresh_from_db()
+        first_order.cooling_off_until = timezone.now() - timedelta(minutes=1)
+        first_order.save(update_fields=['cooling_off_until', 'updated_at'])
+        call_command('process_order_timeouts')
+
+        second_order, employer_b_client, _ = self.make_unlocked_order(
+            publisher=employer_b,
+            candidate=teacher,
+        )
+        employer_b_client.post(reverse('match-orders-confirm-fail', args=[second_order.id]))
+        second_order.refresh_from_db()
+        second_order.cooling_off_until = timezone.now() - timedelta(minutes=1)
+        second_order.save(update_fields=['cooling_off_until', 'updated_at'])
+        call_command('process_order_timeouts')
+
+        teacher.refresh_from_db()
+        self.assertEqual(teacher.teacher_failure_streak, 2)
+        self.assertIsNotNone(teacher.teacher_freeze_until)

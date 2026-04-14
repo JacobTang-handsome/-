@@ -13,6 +13,10 @@ const state = reactive({
   isProfileComplete: false,
   missingProfileFields: [],
   profileCompletionContext: null,
+  isTemporarilyFrozen: false,
+  freezeUntil: '',
+  freezeReason: '',
+  teacherFailureStreak: 0,
   meLoading: false,
   favoritePostIds: [],
   favoritesLoading: false,
@@ -37,6 +41,10 @@ function syncDerivedStateFromMe() {
   state.isProfileComplete = !!state.me?.is_profile_complete;
   state.missingProfileFields = state.me?.missing_profile_fields || [];
   state.profileCompletionContext = state.me?.profile_completion_context || null;
+  state.isTemporarilyFrozen = !!state.me?.is_temporarily_frozen;
+  state.freezeUntil = state.me?.freeze_until || '';
+  state.freezeReason = state.me?.freeze_reason || '';
+  state.teacherFailureStreak = Number(state.me?.teacher_failure_streak || 0);
 }
 
 function patchMe(partial) {
@@ -132,6 +140,10 @@ function logout() {
   state.isProfileComplete = false;
   state.missingProfileFields = [];
   state.profileCompletionContext = null;
+  state.isTemporarilyFrozen = false;
+  state.freezeUntil = '';
+  state.freezeReason = '';
+  state.teacherFailureStreak = 0;
   state.favoritePostIds = [];
 }
 

@@ -3,14 +3,14 @@
     <view v-if="isGuest" class="guest-wrap">
       <view class="panel">
         <text class="panel-title">游客暂时不能使用搜索</text>
-        <text class="panel-text">登录后才能搜索真实帖子、查看详情、收藏和加入候选池。</text>
+        <text class="panel-text">登录后才能搜索真实信息、查看详情、收藏和发起联系。</text>
         <button class="primary-btn" @click="goLogin">去登录</button>
       </view>
 
       <view class="panel intro-panel">
         <text class="panel-title">搜索会看到什么</text>
         <text class="panel-text">
-          老师只会看到雇主方发布的需求，雇主方只会看到老师发布的信息，双方再通过订单流程完成双押金协商。
+          老师会看到家教需求，家长/学生会看到老师信息，双方再通过平台流程完成合作确认。
         </text>
       </view>
     </view>
@@ -21,7 +21,7 @@
           <input
             v-model="searchQuery"
             class="search-input"
-            :placeholder="role === 'teacher' ? '搜索雇主需求关键词' : '搜索老师擅长学科或关键词'"
+            :placeholder="role === 'teacher' ? '搜索家教需求关键词' : '搜索老师擅长学科或关键词'"
             confirm-type="search"
             @confirm="search"
           />
@@ -66,17 +66,19 @@
             >
               <view class="card-top">
                 <view class="card-title-wrap">
-                  <text class="card-title">{{ post.subject || "未命名帖子" }}</text>
+                  <view class="title-line">
+                    <text class="card-title">{{ post.subject || "未命名帖子" }}</text>
+                    <view class="price-wrap title-price-wrap">
+                      <text class="price-label">课时价 / 信息费</text>
+                      <text class="price-value">¥{{ formatMoney(post.unlock_fee) }}</text>
+                    </view>
+                  </view>
+
                   <view class="tags compact-tags">
-                    <text class="tag">{{ post.post_type_display || "帖子" }}</text>
-                    <text class="tag">候选池 {{ post.active_candidate_count || 0 }}</text>
+                    <text class="tag">{{ formatPostType(post) }}</text>
+                    <text class="tag">意向 {{ post.active_candidate_count || 0 }}</text>
                     <text v-if="post.author_is_demo" class="tag demo-tag">演示资料</text>
                   </view>
-                </view>
-
-                <view class="price-wrap">
-                  <text class="price-label">押金 / 信息费</text>
-                  <text class="price-value">¥{{ formatMoney(post.unlock_fee) }}</text>
                 </view>
               </view>
 
@@ -85,7 +87,10 @@
               <view class="info-row">
                 <text class="info-text">发布者：{{ post.author_name || "匿名用户" }}</text>
                 <text class="info-text">成交率：{{ formatPercent(post.author_success_rate) }}</text>
-                <text class="info-text">曝光：{{ formatScore(post.author_exposure_score) }}</text>
+                <text class="info-text">
+                  {{ role === "teacher" ? "活跃度" : "平台推荐度" }}：
+                  {{ role === "teacher" ? formatScore(post.author_exposure_score) : formatScore(post.author_total_score) }}
+                </text>
               </view>
 
               <view class="action-row">
@@ -128,6 +133,9 @@ const queryTrim = computed(() => (searchQuery.value || "").trim());
 const favoriteIds = computed(() => session.state.favoritePostIds);
 const isGuest = computed(() => session.state.isGuest);
 const role = computed(() => session.state.role);
+const isTeacherFrozen = computed(
+  () => role.value === "teacher" && session.state.isTemporarilyFrozen
+);
 
 onShow(async () => {
   await refreshPage();
@@ -188,14 +196,28 @@ const formatScore = (value) => {
   return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
 };
 
+const formatFreezeDeadline = (value) => {
+  if (!value) return "未知时间";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "未知时间";
+  return date.toLocaleString("zh-CN");
+};
+
+const formatPostType = (post) => {
+  if (post?.post_type === "parent") return "找老师信息";
+  if (post?.post_type === "student") return "老师信息";
+  return "信息";
+};
+
 const isFavorited = (postId) => favoriteIds.value.includes(postId);
 
 const primaryButtonText = (post) => {
   if (post.author_is_demo) return "仅供浏览";
-  if (post.viewer_intent_status === "pending") return "已进入候选池";
-  if (post.viewer_intent_status === "frozen") return "等待当前订单结束";
-  if (post.viewer_intent_status === "selected") return "已进入订单";
-  return role.value === "teacher" ? "我要应聘" : "我要招聘";
+  if (post.viewer_intent_status === "pending") return "已发起联系";
+  if (post.viewer_intent_status === "frozen") return "等待当前合作结束";
+  if (post.viewer_intent_status === "selected") return "已进入合作流程";
+  if (isTeacherFrozen.value) return "账号冻结中";
+  return "发起联系";
 };
 
 const canSubmitIntent = (post) => !post.author_is_demo && !post.viewer_intent_status;
@@ -228,6 +250,14 @@ const submitIntent = async (post) => {
     uni.switchTab({ url: "/pages/profile/index" });
     return;
   }
+  if (isTeacherFrozen.value) {
+    uni.showToast({
+      title: `冻结至 ${formatFreezeDeadline(session.state.freezeUntil)}，${session.state.freezeReason || "暂时无法发起新的联系"}`,
+      icon: "none",
+      duration: 3000,
+    });
+    return;
+  }
   if (!canSubmitIntent(post)) {
     uni.showToast({ title: primaryButtonText(post), icon: "none" });
     return;
@@ -235,7 +265,7 @@ const submitIntent = async (post) => {
 
   try {
     await createHireIntent(post.id);
-    uni.showToast({ title: "已加入候选池", icon: "success" });
+    uni.showToast({ title: "已发起联系", icon: "success" });
     await search();
   } catch (error) {
     uni.showToast({ title: error.message || "申请失败，请稍后重试", icon: "none" });
@@ -335,15 +365,18 @@ const goLogin = () => {
 
 .tag,
 .tag-btn {
-  padding: 10rpx 18rpx;
+  padding: 10rpx 20rpx;
   border-radius: 9999rpx;
-  background: rgba(124, 58, 237, 0.1);
+  background: rgba(124, 58, 237, 0.08);
+  border: 1rpx solid rgba(124, 58, 237, 0.08);
   color: #6d28d9;
   font-size: 22rpx;
+  font-weight: 600;
 }
 
 .demo-tag {
   background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.08);
   color: #b45309;
 }
 
@@ -392,21 +425,27 @@ const goLogin = () => {
 }
 
 .card-top {
+  display: block;
+}
+
+.card-title-wrap {
+  min-width: 0;
+}
+
+.title-line {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 20rpx;
 }
 
-.card-title-wrap {
-  flex: 1;
-}
-
 .card-title {
   display: block;
-  font-size: 30rpx;
-  line-height: 1.5;
-  font-weight: 700;
+  flex: 1;
+  min-width: 0;
+  font-size: 32rpx;
+  line-height: 1.42;
+  font-weight: 800;
   color: #24104f;
 }
 
@@ -414,7 +453,8 @@ const goLogin = () => {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8rpx;
+  gap: 6rpx;
+  flex-shrink: 0;
 }
 
 .price-label {
@@ -423,9 +463,16 @@ const goLogin = () => {
 }
 
 .price-value {
-  font-size: 34rpx;
-  font-weight: 700;
+  font-size: 38rpx;
+  font-weight: 800;
   color: #6d28d9;
+}
+
+.title-price-wrap {
+  padding: 14rpx 18rpx;
+  border-radius: 20rpx;
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.1), rgba(167, 139, 250, 0.18));
+  box-shadow: inset 0 0 0 1rpx rgba(124, 58, 237, 0.08);
 }
 
 .card-content {

@@ -15,15 +15,15 @@
           <view class="title-wrap">
             <text class="title">{{ post.subject || "未命名帖子" }}</text>
             <view class="tags">
-              <text class="tag">{{ post.post_type_display || "帖子" }}</text>
-              <text class="tag">候选池 {{ post.active_candidate_count || 0 }}</text>
+              <text class="tag">{{ formatPostType(post) }}</text>
+              <text class="tag">意向 {{ post.active_candidate_count || 0 }}</text>
               <text class="tag">成交率 {{ formatPercent(post.author_success_rate) }}</text>
               <text v-if="post.author_is_demo" class="tag demo-tag">演示资料</text>
             </view>
           </view>
 
           <view class="price-wrap">
-            <text class="price-label">押金 / 信息费</text>
+            <text class="price-label">课时价 / 信息费</text>
             <text class="price-value">¥{{ formatMoney(post.unlock_fee) }}</text>
           </view>
         </view>
@@ -33,9 +33,12 @@
           <view class="publisher-copy">
             <text class="publisher-name">{{ post.author_name || "匿名用户" }}</text>
             <text class="publisher-meta">
-              {{ post.author_role === "teacher" ? "老师" : "雇主方" }} · 成交 {{ post.author_completed_order_count || 0 }} 单
+              {{ post.author_role === "teacher" ? "老师" : "家长/学生" }} · 成交 {{ post.author_completed_order_count || 0 }} 单
             </text>
-            <text class="publisher-meta">曝光分 {{ formatScore(post.author_exposure_score) }}</text>
+            <text class="publisher-meta">
+              {{ post.author_role === "teacher" ? "平台推荐度" : "发布活跃度" }}
+              {{ post.author_role === "teacher" ? formatScore(post.author_total_score) : formatScore(post.author_exposure_score) }}
+            </text>
           </view>
         </view>
 
@@ -72,6 +75,9 @@ import { useSessionStore } from "@/store/session";
 const session = useSessionStore();
 const loading = ref(true);
 const post = ref(null);
+const isTeacherFrozen = computed(
+  () => session.state.role === "teacher" && session.state.isTemporarilyFrozen
+);
 
 onLoad(async (options) => {
   if (!options?.id) {
@@ -84,30 +90,34 @@ onLoad(async (options) => {
 const primaryButtonText = computed(() => {
   if (!post.value) return "处理中";
   if (post.value.author_is_demo) return "仅供浏览";
-  if (post.value.viewer_intent_status === "pending") return "已进入候选池";
-  if (post.value.viewer_intent_status === "frozen") return "等待当前订单结束";
-  if (post.value.viewer_intent_status === "selected") return "已进入订单";
-  return session.state.role === "teacher" ? "我要应聘" : "我要招聘";
+  if (post.value.viewer_intent_status === "pending") return "已发起联系";
+  if (post.value.viewer_intent_status === "frozen") return "等待当前合作结束";
+  if (post.value.viewer_intent_status === "selected") return "已进入合作流程";
+  if (isTeacherFrozen.value) return "账号冻结中";
+  return "发起联系";
 });
 
 const currentStatusText = computed(() => {
   if (!post.value) return "";
   if (post.value.author_is_demo) {
-    return "这是演示资料，只用于测试展示，不会进入订单流程。";
+    return "这是演示资料，只用于测试展示，不会进入正式合作流程。";
   }
   if (post.value.viewer_intent_status === "selected") {
-    return "你已经被发布者选中，接下来请去订单中心继续操作。";
+    return "你已经进入合作流程，接下来请去合作进度继续操作。";
   }
   if (post.value.viewer_intent_status === "frozen") {
-    return "当前帖子有进行中的订单，你已在候选池中排队等待。";
+    return "当前信息已有进行中的合作流程，你的联系申请正在排队等待。";
   }
   if (post.value.viewer_intent_status === "pending") {
-    return "你已经加入候选池，等待发布者选择。";
+    return "你已经发起联系，等待对方确认。";
+  }
+  if (isTeacherFrozen.value) {
+    return `老师账号当前处于冻结期，冻结至 ${formatFreezeDeadline(session.state.freezeUntil)}。${session.state.freezeReason || "完成一单即可清零。"} `;
   }
   if (post.value.has_active_order) {
-    return "当前帖子已有进行中的订单，你现在加入会先进入冻结候选池。";
+    return "当前信息已有进行中的合作流程，你现在发起联系会先进入等待状态。";
   }
-  return "当前帖子可以立即加入候选池。";
+  return "当前信息可以立即发起联系。";
 });
 
 const loadPost = async (id) => {
@@ -135,6 +145,19 @@ const formatPercent = (value) => {
 const formatScore = (value) => {
   const amount = Number(value);
   return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
+};
+
+const formatFreezeDeadline = (value) => {
+  if (!value) return "未知时间";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "未知时间";
+  return date.toLocaleString("zh-CN");
+};
+
+const formatPostType = (post) => {
+  if (post?.post_type === "parent") return "找老师信息";
+  if (post?.post_type === "student") return "老师信息";
+  return "信息";
 };
 
 const isFavorited = (postId) => session.state.favoritePostIds.includes(postId);
@@ -177,10 +200,18 @@ const submitIntent = async () => {
     uni.switchTab({ url: "/pages/profile/index" });
     return;
   }
+  if (isTeacherFrozen.value) {
+    uni.showToast({
+      title: `冻结至 ${formatFreezeDeadline(session.state.freezeUntil)}，${session.state.freezeReason || "暂时无法发起新的联系"}`,
+      icon: "none",
+      duration: 3000,
+    });
+    return;
+  }
 
   try {
     await createHireIntent(post.value.id);
-    uni.showToast({ title: "已加入候选池", icon: "success" });
+    uni.showToast({ title: "已发起联系", icon: "success" });
     await loadPost(post.value.id);
   } catch (error) {
     uni.showToast({ title: error.message || "申请失败，请稍后重试", icon: "none" });

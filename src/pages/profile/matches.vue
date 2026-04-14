@@ -1,8 +1,15 @@
 <template>
   <view class="page">
     <view class="hero-card">
-      <text class="hero-title">订单中心</text>
-      <text class="hero-subtitle">统一处理候选池、双押金订单、已验证评价和跳单举报。</text>
+      <text class="hero-title">合作进度</text>
+      <text class="hero-subtitle">统一处理联系记录、合作流程、评价反馈与异常申诉。</text>
+    </view>
+
+    <view v-if="showFreezeBanner" class="freeze-banner">
+      <text class="freeze-title">老师账号冻结中</text>
+      <text class="freeze-text">
+        冻结至 {{ freezeUntilText }}。当前不能发起新的联系，但已有合作流程仍可继续处理。
+      </text>
     </view>
 
     <view class="tab-row">
@@ -18,21 +25,21 @@
     </view>
 
     <view v-if="loading" class="state-box">
-      <text class="state-title">正在加载订单数据...</text>
+      <text class="state-title">正在加载合作数据...</text>
     </view>
 
     <template v-else>
       <view v-if="activeTab === 'received'" class="list-wrap">
         <view v-if="receivedIntents.length === 0" class="state-box">
-          <text class="state-title">暂时还没有收到竞选</text>
-          <text class="state-subtitle">帖子被浏览并提交后，这里会显示你的候选池。</text>
+          <text class="state-title">暂时还没有收到联系</text>
+          <text class="state-subtitle">信息被浏览并提交后，这里会显示联系记录。</text>
         </view>
 
         <view v-for="intent in receivedIntents" :key="intent.id" class="card">
           <view class="row-between">
             <view>
               <text class="card-title">{{ intent.post_detail?.subject || "未命名帖子" }}</text>
-              <text class="card-subtitle">竞选者：{{ displayUserName(intent.candidate_user_detail) }}</text>
+              <text class="card-subtitle">联系方：{{ displayUserName(intent.candidate_user_detail) }}</text>
             </view>
             <text class="status-chip">{{ formatIntentStatus(intent.status) }}</text>
           </view>
@@ -40,21 +47,21 @@
           <text class="meta-text">当前方向：{{ intent.post_detail?.post_type_display || "帖子" }}</text>
 
           <view v-if="intent.status === 'pending'" class="action-row">
-            <button class="primary-btn small" @click="handleIntent(intent, 'select')">选中并创建订单</button>
+            <button class="primary-btn small" @click="handleIntent(intent, 'select')">确认并进入合作</button>
             <button class="ghost-btn small" @click="handleIntent(intent, 'reject')">拒绝</button>
           </view>
 
           <view v-else-if="intent.status === 'frozen'" class="inline-note">
-            当前帖子已有进行中的订单，这位竞选者正在候选池中等待。
+            当前信息已有进行中的合作流程，这位用户正在等待处理。
           </view>
         </view>
       </view>
 
       <view v-else-if="activeTab === 'sent'" class="list-wrap">
         <view v-if="sentIntents.length === 0" class="state-box">
-          <text class="state-title">你还没有发出竞选</text>
+          <text class="state-title">你还没有发起联系</text>
           <text class="state-subtitle">
-            {{ role === "teacher" ? "可以从首页或搜索页点击“我要应聘”。" : "可以从首页或搜索页点击“我要招聘”。" }}
+            {{ role === "teacher" ? "可以从首页或搜索页点击“发起联系”。" : "可以从首页或搜索页点击“发起联系”。" }}
           </text>
         </view>
 
@@ -76,23 +83,23 @@
 
       <view v-else-if="activeTab === 'orders'" class="list-wrap">
         <view v-if="orders.length === 0" class="state-box">
-          <text class="state-title">你还没有订单</text>
-          <text class="state-subtitle">发布者选中竞选者后，系统会自动创建订单。</text>
+          <text class="state-title">你还没有合作记录</text>
+          <text class="state-subtitle">双方确认联系后，系统会自动创建合作流程。</text>
         </view>
 
         <view v-for="order in orders" :key="order.id" class="card">
           <view class="row-between">
             <view>
               <text class="card-title">{{ order.post_detail?.subject || "未命名帖子" }}</text>
-              <text class="card-subtitle">{{ order.viewer_side === "publisher" ? "你是发布者" : "你是竞选者" }}</text>
+              <text class="card-subtitle">{{ order.viewer_side === "publisher" ? "你是信息发布方" : "你是联系方" }}</text>
             </view>
             <text class="status-chip strong">{{ formatOrderStatus(order.status) }}</text>
           </view>
 
           <view class="info-grid">
             <text class="meta-text">对方：{{ counterpartyName(order) }}</text>
-            <text class="meta-text">发布者押金：¥{{ formatMoney(order.publisher_deposit_amount) }}</text>
-            <text class="meta-text">竞选者押金：¥{{ formatMoney(order.candidate_deposit_amount) }}</text>
+            <text class="meta-text">发布方保障金：¥{{ formatMoney(order.publisher_deposit_amount) }}</text>
+            <text class="meta-text">联系方保障金：¥{{ formatMoney(order.candidate_deposit_amount) }}</text>
             <text class="meta-text">
               冷却截止：{{ order.cooling_off_until ? formatDateTime(order.cooling_off_until) : "暂无" }}
             </text>
@@ -105,10 +112,10 @@
 
           <view class="action-row wrap">
             <button v-if="canPayPublisherDeposit(order)" class="primary-btn small" @click="handleOrderAction(order, 'payPublisherDeposit')">
-              支付发布者押金
+              支付发布方保障金
             </button>
             <button v-if="canPayCandidateDeposit(order)" class="primary-btn small" @click="handleOrderAction(order, 'payCandidateDeposit')">
-              支付竞选者押金
+              支付联系方保障金
             </button>
             <button v-if="canConfirmSuccess(order)" class="ghost-btn small" @click="handleOrderAction(order, 'confirmSuccess')">
               确认成交
@@ -129,7 +136,7 @@
       <view v-else class="list-wrap">
         <view v-if="walletLedgers.length === 0" class="state-box">
           <text class="state-title">你还没有资金流水</text>
-          <text class="state-subtitle">押金冻结、退款、信息费和举报奖励都会显示在这里。</text>
+          <text class="state-subtitle">保障金、退款、信息费和反馈奖励都会显示在这里。</text>
         </view>
 
         <view v-for="ledger in walletLedgers" :key="ledger.id" class="card">
@@ -182,11 +189,20 @@ const walletLedgers = ref([]);
 
 const role = computed(() => session.state.role || "teacher");
 const currentUserId = computed(() => session.state.me?.id);
+const showFreezeBanner = computed(
+  () => role.value === "teacher" && session.state.isTemporarilyFrozen
+);
+const freezeUntilText = computed(() => {
+  if (!session.state.freezeUntil) return "未知";
+  const date = new Date(session.state.freezeUntil);
+  if (Number.isNaN(date.getTime())) return "未知";
+  return date.toLocaleString("zh-CN");
+});
 
 const tabs = [
-  { label: "收到的竞选", value: "received" },
-  { label: "我发出的竞选", value: "sent" },
-  { label: "订单", value: "orders" },
+  { label: "收到的联系", value: "received" },
+  { label: "我发起的联系", value: "sent" },
+  { label: "合作流程", value: "orders" },
   { label: "资金流水", value: "wallet" },
 ];
 
@@ -212,7 +228,7 @@ const loadAll = async () => {
     reviews.value = normalizeRows(reviewRes);
     walletLedgers.value = normalizeRows(walletRes);
   } catch (error) {
-    loadError.value = "订单数据加载失败，请确认后端服务和登录状态正常。";
+    loadError.value = "合作数据加载失败，请确认后端服务和登录状态正常。";
   } finally {
     loading.value = false;
   }
@@ -238,7 +254,7 @@ const formatIntentStatus = (status) => {
     selected: "已选中",
     rejected: "已拒绝",
     withdrawn: "已撤回",
-    frozen: "候选池冻结中",
+    frozen: "联系处理中",
     closed_due_to_other_success: "因他人成交已关闭",
   };
   return map[status] || status || "未知";
@@ -246,8 +262,8 @@ const formatIntentStatus = (status) => {
 
 const formatOrderStatus = (status) => {
   const map = {
-    awaiting_publisher_deposit: "等待发布者押金",
-    awaiting_candidate_deposit: "等待竞选者押金",
+    awaiting_publisher_deposit: "等待发布方保障金",
+    awaiting_candidate_deposit: "等待联系方保障金",
     negotiating: "协商中",
     pending_success_confirmation: "待双方确认成交",
     pending_fail_confirmation: "待确认协商失败",
@@ -262,11 +278,11 @@ const formatOrderStatus = (status) => {
 
 const formatLedgerType = (type) => {
   const map = {
-    publisher_deposit_lock: "发布者押金冻结",
-    candidate_deposit_lock: "竞选者押金冻结",
-    publisher_deposit_refund: "发布者押金退回",
-    candidate_deposit_refund: "竞选者押金退回",
-    candidate_deposit_burn: "竞选者信息费扣除",
+    publisher_deposit_lock: "发布方保障金冻结",
+    candidate_deposit_lock: "联系方保障金冻结",
+    publisher_deposit_refund: "发布方保障金退回",
+    candidate_deposit_refund: "联系方保障金退回",
+    candidate_deposit_burn: "联系方信息费扣除",
     platform_info_fee_income: "平台信息费收入",
     report_bounty_reward: "举报奖励",
     platform_penalty_income: "平台罚没收入",
@@ -316,7 +332,7 @@ const canReport = (order) => {
 
 const handleIntent = async (intent, action) => {
   const actionMap = {
-    select: { fn: selectHireIntent, success: "已创建订单" },
+    select: { fn: selectHireIntent, success: "已进入合作流程" },
     reject: { fn: rejectHireIntent, success: "已拒绝" },
     withdraw: { fn: withdrawHireIntent, success: "已撤回" },
   };
@@ -334,8 +350,8 @@ const handleIntent = async (intent, action) => {
 
 const handleOrderAction = async (order, action) => {
   const actionMap = {
-    payPublisherDeposit: { fn: payPublisherDeposit, success: "已支付发布者押金" },
-    payCandidateDeposit: { fn: payCandidateDeposit, success: "已支付竞选者押金" },
+    payPublisherDeposit: { fn: payPublisherDeposit, success: "已支付发布方保障金" },
+    payCandidateDeposit: { fn: payCandidateDeposit, success: "已支付联系方保障金" },
     confirmSuccess: { fn: confirmOrderSuccess, success: "已确认成交" },
     confirmFail: { fn: confirmOrderFail, success: "已提交协商失败" },
   };
@@ -422,6 +438,14 @@ const openReportDialog = (order) => {
   box-shadow: 0 10rpx 28rpx rgba(91, 33, 182, 0.08);
 }
 
+.freeze-banner {
+  margin: 18rpx 0 20rpx;
+  padding: 24rpx 28rpx;
+  border-radius: 24rpx;
+  background: #fff7ed;
+  box-shadow: 0 10rpx 28rpx rgba(234, 88, 12, 0.08);
+}
+
 .hero-title,
 .state-title,
 .card-title {
@@ -443,6 +467,21 @@ const openReportDialog = (order) => {
   font-size: 24rpx;
   line-height: 1.7;
   color: #6b7280;
+}
+
+.freeze-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #9a3412;
+}
+
+.freeze-text {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  line-height: 1.7;
+  color: #c2410c;
 }
 
 .tab-row {

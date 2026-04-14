@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 
@@ -34,6 +35,16 @@ class CustomUser(AbstractUser):
 
     is_blacklisted = models.BooleanField(default=False, db_index=True)
     blacklist_reason = models.CharField(max_length=255, blank=True, default='')
+    teacher_failure_streak = models.PositiveIntegerField(default=0)
+    teacher_freeze_until = models.DateTimeField(null=True, blank=True, db_index=True)
+    teacher_freeze_reason = models.CharField(max_length=255, blank=True, default='')
+    total_score = models.DecimalField(max_digits=10, decimal_places=2, default=0, db_index=True)
+    success_order_count = models.PositiveIntegerField(default=0)
+    failed_order_count = models.PositiveIntegerField(default=0)
+    rating_score_ratio = models.DecimalField(max_digits=5, decimal_places=4, default=0)
+    profile_weight_score = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    response_weight_score = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    auth_weight_score = models.DecimalField(max_digits=6, decimal_places=2, default=0)
     completed_order_count = models.PositiveIntegerField(default=0)
     verified_review_count = models.PositiveIntegerField(default=0)
     verified_review_avg_score = models.DecimalField(max_digits=4, decimal_places=2, default=0)
@@ -53,3 +64,38 @@ class CustomUser(AbstractUser):
 
     def __str__(self):
         return self.nickname or self.phone or self.wechat_openid
+
+
+class TeacherScoreRefreshJob(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'pending', '待处理'
+        PROCESSING = 'processing', '处理中'
+        COMPLETED = 'completed', '已完成'
+        FAILED = 'failed', '失败'
+
+    teacher_user = models.ForeignKey(
+        'users.CustomUser',
+        on_delete=models.CASCADE,
+        related_name='teacher_score_refresh_jobs',
+        db_index=True,
+    )
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True)
+    trigger_reason = models.CharField(max_length=50, default='unknown', db_index=True)
+    scheduled_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'users_teacher_score_refresh_job'
+        ordering = ['scheduled_at', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['teacher_user'],
+                condition=Q(status__in=['pending', 'processing']),
+                name='uniq_open_teacher_score_job',
+            ),
+        ]
+
+    def __str__(self):
+        return f'teacher-score-job:{self.teacher_user_id}:{self.status}'

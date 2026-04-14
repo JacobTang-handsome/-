@@ -11,14 +11,14 @@
     <view v-if="!isAuthenticated" class="card">
       <text class="card-title">游客视角</text>
       <text class="hint-text">
-        未登录时可以查看平台说明，但不能查看真实帖子、搜索结果、收藏、订单或消息。
+        未登录时可以查看平台说明，但不能查看真实信息、搜索结果、收藏、合作记录或消息。
       </text>
       <button class="primary-btn" @click="goLogin">选择身份并登录</button>
     </view>
 
     <template v-else>
       <view class="card">
-        <text class="card-title">{{ role === "teacher" ? "老师基础资料" : "雇主方基础资料" }}</text>
+        <text class="card-title">{{ role === "teacher" ? "老师基础资料" : "家长/学生基础资料" }}</text>
 
         <view class="field">
           <text class="label">真实姓名</text>
@@ -93,6 +93,18 @@
         <text class="hint-text">{{ missingFieldsText }}</text>
       </view>
 
+      <view v-if="showFreezeCard" class="risk-card">
+        <text class="risk-title">{{ isTemporarilyFrozen ? "老师账号冻结中" : "老师风控提醒" }}</text>
+        <text class="risk-text">当前连续失败次数：{{ teacherFailureStreak }} 次</text>
+        <text v-if="isTemporarilyFrozen" class="risk-text">
+          冻结截止时间：{{ freezeUntilText }}
+        </text>
+        <text class="risk-text">
+          {{ freezeReasonText }}
+        </text>
+        <text class="risk-text">完成一单即可清零，不影响你继续处理已有订单。</text>
+      </view>
+
       <view class="card menu-card">
         <button v-for="item in menuItems" :key="item.label" class="menu-item" @click="onMenu(item.url)">
           <view>
@@ -148,7 +160,7 @@ export default {
       return session.state.me || {};
     },
     roleLabel() {
-      return this.role === "teacher" ? "老师身份" : "雇主方身份";
+      return this.role === "teacher" ? "老师身份" : "家长/学生身份";
     },
     userName() {
       return this.me.nickname || this.me.username || this.me.phone || "游客";
@@ -162,12 +174,30 @@ export default {
     missingFieldsText() {
       return (session.state.missingProfileFields || []).join("、");
     },
+    teacherFailureStreak() {
+      return Number(session.state.teacherFailureStreak || 0);
+    },
+    isTemporarilyFrozen() {
+      return !!session.state.isTemporarilyFrozen;
+    },
+    freezeUntilText() {
+      if (!session.state.freezeUntil) return "未知";
+      const date = new Date(session.state.freezeUntil);
+      if (Number.isNaN(date.getTime())) return "未知";
+      return date.toLocaleString("zh-CN");
+    },
+    freezeReasonText() {
+      return session.state.freezeReason || "连续两次解锁联系方式后协商失败，会触发 7 天冻结。";
+    },
+    showFreezeCard() {
+      return this.role === "teacher" && (this.teacherFailureStreak > 0 || this.isTemporarilyFrozen);
+    },
     menuItems() {
       const common = [
         { label: "我的帖子", desc: "管理自己发布的帖子", url: "/pages/profile/posts" },
         { label: "我的收藏", desc: "查看收藏的帖子", url: "/pages/profile/favorites" },
         { label: "我的消息", desc: "查看系统消息和用户消息", url: "/pages/profile/messages" },
-        { label: "订单中心", desc: "管理候选池、订单、评价和举报", url: "/pages/profile/matches" },
+        { label: "合作进度", desc: "管理联系记录、合作流程、评价和反馈", url: "/pages/profile/matches" },
       ];
       if (this.role === "teacher") {
         common.splice(1, 0, { label: "我的简历", desc: "维护老师简历与学历认证", url: "/pages/profile/resume" });
@@ -323,6 +353,14 @@ export default {
   box-shadow: 0 8rpx 24rpx rgba(91, 33, 182, 0.08);
 }
 
+.risk-card {
+  margin-top: 24rpx;
+  padding: 28rpx;
+  border-radius: 24rpx;
+  background: #fff7ed;
+  box-shadow: 0 8rpx 24rpx rgba(234, 88, 12, 0.08);
+}
+
 .card-title {
   display: block;
   margin-bottom: 16rpx;
@@ -402,6 +440,21 @@ export default {
   font-size: 24rpx;
   line-height: 1.6;
   color: #9a3412;
+}
+
+.risk-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #9a3412;
+}
+
+.risk-text {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: #c2410c;
 }
 
 .menu-card {

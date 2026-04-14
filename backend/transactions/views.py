@@ -5,6 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from interactions.services import create_system_message
+from users.ranking import enqueue_teacher_score_refresh
 
 from .models import HireIntent, MatchOrder, OrderReport, VerifiedReview, WalletLedger
 from .serializers import (
@@ -19,6 +20,7 @@ from .services import (
     confirm_fail,
     confirm_success,
     finalize_expired_orders_for_user,
+    is_teacher_temporarily_frozen,
     pay_candidate_deposit,
     pay_publisher_deposit,
     recompute_user_metrics,
@@ -52,6 +54,15 @@ class HireIntentViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'You cannot apply to your own post.'}, status=status.HTTP_400_BAD_REQUEST)
         if request.user.is_blacklisted:
             return Response({'detail': 'Blacklisted users cannot create hire intents.'}, status=status.HTTP_403_FORBIDDEN)
+        if is_teacher_temporarily_frozen(request.user):
+            return Response(
+                {
+                    'detail': request.user.teacher_freeze_reason or 'Your account is temporarily frozen.',
+                    'freeze_until': request.user.teacher_freeze_until,
+                    'freeze_reason': request.user.teacher_freeze_reason,
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
         if post.author.is_demo:
             return Response({'detail': 'Demo profiles are view-only and cannot enter the order flow.'}, status=status.HTTP_400_BAD_REQUEST)
         if post.author.role == request.user.role:
@@ -203,6 +214,7 @@ class VerifiedReviewViewSet(viewsets.ModelViewSet):
         review = serializer.save(reviewer=self.request.user, is_verified=True)
         recompute_user_metrics(review.reviewee)
         recompute_user_metrics(review.reviewer)
+        enqueue_teacher_score_refresh(review.reviewee, trigger_reason='review_submitted')
 
 
 class OrderReportViewSet(viewsets.ModelViewSet):

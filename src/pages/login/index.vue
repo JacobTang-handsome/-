@@ -2,7 +2,7 @@
   <view class="page">
     <view class="login-card">
       <text class="title">选择身份并登录</text>
-      <text class="subtitle">登录后才能查看帖子、搜索、发布和订单。</text>
+      <text class="subtitle">登录后才能查看信息、搜索、发布和合作进度。</text>
 
       <view class="role-section">
         <text class="label">我是</text>
@@ -68,8 +68,8 @@ export default {
       submitting: false,
       countdownTimer: null,
       roleOptions: [
-        { value: "teacher", label: "老师", desc: "发布老师动态、完善简历、参与订单流程" },
-        { value: "employer", label: "家长/学生", desc: "发布找老师需求、发起招聘和下单" },
+        { value: "teacher", label: "老师", desc: "发布老师信息、完善简历、参与合作流程" },
+        { value: "employer", label: "家长/学生", desc: "发布找老师信息、发起联系并确认合作" },
       ],
     };
   },

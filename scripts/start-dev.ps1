@@ -2,7 +2,8 @@ param(
     [switch]$SkipMigrate,
     [switch]$SkipFrontend,
     [switch]$SkipBackend,
-    [switch]$SkipScheduler
+    [switch]$SkipScheduler,
+    [switch]$SkipRanking
 )
 
 $ErrorActionPreference = 'Stop'
@@ -101,6 +102,16 @@ if (-not $SkipScheduler) {
         -Command 'python manage.py process_order_timeouts --loop --interval 60'
 } else {
     Write-Host 'Skip scheduler.' -ForegroundColor Yellow
+}
+
+if (-not $SkipRanking) {
+    Write-Step 'Starting teacher score processor'
+    Start-NewPowerShell `
+        -Title 'my-tutor-app teacher ranking' `
+        -WorkingDirectory $backendDir `
+        -Command 'python manage.py process_teacher_score_jobs --loop --interval 30'
+} else {
+    Write-Host 'Skip ranking.' -ForegroundColor Yellow
 }
 
 if (-not $SkipFrontend) {

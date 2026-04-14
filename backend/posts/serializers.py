@@ -10,6 +10,7 @@ class PostSerializer(serializers.ModelSerializer):
     author_is_demo = serializers.BooleanField(source='author.is_demo', read_only=True)
     post_type_display = serializers.CharField(source='get_post_type_display', read_only=True)
     author_exposure_score = serializers.DecimalField(source='author.exposure_score', max_digits=8, decimal_places=2, read_only=True)
+    author_total_score = serializers.DecimalField(source='author.total_score', max_digits=10, decimal_places=2, read_only=True)
     author_success_rate = serializers.SerializerMethodField()
     author_completed_order_count = serializers.IntegerField(source='author.completed_order_count', read_only=True)
     active_candidate_count = serializers.SerializerMethodField()
@@ -26,6 +27,7 @@ class PostSerializer(serializers.ModelSerializer):
             'author_role',
             'author_is_demo',
             'author_exposure_score',
+            'author_total_score',
             'author_success_rate',
             'author_completed_order_count',
             'post_type',
@@ -49,6 +51,7 @@ class PostSerializer(serializers.ModelSerializer):
             'author_role',
             'author_is_demo',
             'author_exposure_score',
+            'author_total_score',
             'author_success_rate',
             'author_completed_order_count',
             'post_type',

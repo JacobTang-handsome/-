@@ -6,12 +6,16 @@ from django.db.models import Avg, Q
 from django.utils import timezone
 
 from interactions.services import create_system_message, create_user_message
+from users.ranking import enqueue_teacher_score_refresh_for_order
+from users.models import CustomUser
 from wallet.models import Wallet
 
 from .models import ContactUnlock, HireIntent, MatchOrder, OrderReport, VerifiedReview, WalletLedger
 
 
 COOLING_OFF_DAYS = 2
+TEACHER_FREEZE_THRESHOLD = 2
+TEACHER_FREEZE_DAYS = 7
 
 ACTIVE_ORDER_STATUSES = {
     MatchOrder.Status.AWAITING_PUBLISHER_DEPOSIT,
@@ -22,6 +26,84 @@ ACTIVE_ORDER_STATUSES = {
     MatchOrder.Status.COOLING_OFF,
     MatchOrder.Status.REPORTED,
 }
+
+
+def refresh_teacher_freeze_state(user):
+    if user.role != CustomUser.Role.TEACHER:
+        return False
+    if user.teacher_freeze_until and user.teacher_freeze_until <= timezone.now():
+        user.teacher_freeze_until = None
+        user.teacher_freeze_reason = ''
+        user.save(update_fields=['teacher_freeze_until', 'teacher_freeze_reason'])
+        return False
+    return bool(user.teacher_freeze_until)
+
+
+def is_teacher_temporarily_frozen(user):
+    if user.role != CustomUser.Role.TEACHER:
+        return False
+    return refresh_teacher_freeze_state(user)
+
+
+def _teacher_users_for_order(order):
+    teachers = []
+    if order.publisher_user.role == CustomUser.Role.TEACHER:
+        teachers.append(order.publisher_user)
+    if (
+        order.candidate_user.role == CustomUser.Role.TEACHER
+        and order.candidate_user_id != order.publisher_user_id
+    ):
+        teachers.append(order.candidate_user)
+    return teachers
+
+
+def record_teacher_failure(*, user, order):
+    if user.role != CustomUser.Role.TEACHER:
+        return
+    if not order.contact_unlocked_at or order.status != MatchOrder.Status.FAILED_REFUNDED or order.fraud_confirmed:
+        return
+
+    refresh_teacher_freeze_state(user)
+    user.teacher_failure_streak = int(user.teacher_failure_streak or 0) + 1
+
+    update_fields = ['teacher_failure_streak']
+    if user.teacher_failure_streak >= TEACHER_FREEZE_THRESHOLD:
+        freeze_until = timezone.now() + timedelta(days=TEACHER_FREEZE_DAYS)
+        user.teacher_freeze_until = freeze_until
+        user.teacher_freeze_reason = '连续两次解锁联系方式后协商失败，账号已进入 7 天冻结期。'
+        update_fields.extend(['teacher_freeze_until', 'teacher_freeze_reason'])
+    user.save(update_fields=update_fields)
+
+    if user.teacher_failure_streak >= TEACHER_FREEZE_THRESHOLD:
+        create_system_message(
+            recipient=user,
+            title='账号已进入冻结期',
+            content=(
+                f'你已连续 {user.teacher_failure_streak} 次在解锁联系方式后协商失败，'
+                f'账号将冻结至 {user.teacher_freeze_until.strftime("%Y-%m-%d %H:%M")}。完成真实订单后可立即清零。'
+            ),
+        )
+
+
+def record_teacher_success(*, user):
+    if user.role != CustomUser.Role.TEACHER:
+        return
+    was_frozen = is_teacher_temporarily_frozen(user)
+    had_streak = int(user.teacher_failure_streak or 0) > 0
+    if not was_frozen and not had_streak and not user.teacher_freeze_reason:
+        return
+
+    user.teacher_failure_streak = 0
+    user.teacher_freeze_until = None
+    user.teacher_freeze_reason = ''
+    user.save(update_fields=['teacher_failure_streak', 'teacher_freeze_until', 'teacher_freeze_reason'])
+
+    if was_frozen or had_streak:
+        create_system_message(
+            recipient=user,
+            title='冻结计数已清零',
+            content='你已完成一笔真实订单，连续失败计数已经清零，如有冻结也已同步解除。',
+        )
 
 
 def touch_user_activity(user):
@@ -181,6 +263,9 @@ def _finalize_failed_order_locked(order):
 
     _restore_frozen_intents(order)
 
+    for teacher in _teacher_users_for_order(order):
+        record_teacher_failure(user=teacher, order=order)
+
     create_system_message(
         recipient=order.publisher_user,
         title='订单协商失败',
@@ -193,6 +278,7 @@ def _finalize_failed_order_locked(order):
     )
     recompute_user_metrics(order.publisher_user)
     recompute_user_metrics(order.candidate_user)
+    enqueue_teacher_score_refresh_for_order(order, 'failed_refunded')
     return order
 
 
@@ -455,6 +541,9 @@ def confirm_success(*, order, actor):
         )
         recompute_user_metrics(order.publisher_user)
         recompute_user_metrics(order.candidate_user)
+        for teacher in _teacher_users_for_order(order):
+            record_teacher_success(user=teacher)
+        enqueue_teacher_score_refresh_for_order(order, 'completed')
     else:
         order.status = MatchOrder.Status.PENDING_SUCCESS_CONFIRMATION
         order.save(
@@ -634,4 +723,5 @@ def resolve_report(*, report, actor, approved, decision):
     )
     recompute_user_metrics(order.publisher_user)
     recompute_user_metrics(order.candidate_user)
+    enqueue_teacher_score_refresh_for_order(order, 'report_confirmed')
     return report

@@ -9,7 +9,7 @@
         <button v-if="isGuest" class="hero-btn primary" @click="goLogin">立即登录</button>
         <template v-else>
           <button class="hero-btn primary" @click="goPublish">发布帖子</button>
-          <button class="hero-btn secondary" @click="goOrders">订单中心</button>
+          <button class="hero-btn secondary" @click="goOrders">合作进度</button>
         </template>
       </view>
     </view>
@@ -18,7 +18,7 @@
       <view class="panel">
         <text class="panel-title">游客模式</text>
         <text class="panel-text">
-          游客可以先了解平台规则、老师侧和雇主侧的使用方式，但不能查看真实帖子、搜索结果、订单和消息。
+          游客可以先了解平台规则、老师侧和家长/学生侧的使用方式，但不能查看真实帖子、搜索结果、合作记录和消息。
         </text>
       </view>
 
@@ -30,9 +30,9 @@
           </text>
         </view>
         <view class="intro-card">
-          <text class="intro-title">雇主侧</text>
+          <text class="intro-title">家长/学生侧</text>
           <text class="intro-text">
-            完善资料后可以发布找老师的需求、筛选竞选者、确认订单并完成支付。
+            完善资料后可以发布找老师的信息、筛选意向老师、确认合作并完成支付。
           </text>
         </view>
       </view>
@@ -47,9 +47,9 @@
 
       <view class="section-head">
         <view>
-          <text class="section-title">{{ role === "teacher" ? "最新雇主需求" : "最新老师信息" }}</text>
+          <text class="section-title">{{ role === "teacher" ? "最新家教需求" : "最新老师信息" }}</text>
           <text class="section-subtitle">
-            整张卡片可以直接进入详情，更多操作放到详情页和订单中心里。
+            整张卡片可以直接进入详情，更多操作放到详情页和合作进度里。
           </text>
         </view>
       </view>
@@ -76,25 +76,33 @@
               <view class="author-copy">
                 <text class="author-name">{{ post.author_name || "匿名用户" }}</text>
                 <text class="author-meta">
-                  {{ role === "teacher" ? "雇主方" : "老师" }} · 成交率 {{ formatPercent(post.author_success_rate) }}
+                  {{ role === "teacher" ? "家长/学生" : "老师" }} ·
+                  {{ role === "teacher" ? "发布活跃度" : "平台推荐度" }}
+                  {{ role === "teacher" ? formatScore(post.author_exposure_score) : formatScore(post.author_total_score) }}
                 </text>
               </view>
             </view>
 
-            <view class="price-wrap">
-              <text class="price-label">押金 / 信息费</text>
+          </view>
+
+          <view class="title-row">
+            <view class="title-main">
+              <text class="post-title">{{ post.subject || "未命名帖子" }}</text>
+            </view>
+            <view class="price-wrap title-price-wrap">
+              <text class="price-label">课时价 / 信息费</text>
               <text class="price-value">¥{{ formatMoney(post.unlock_fee) }}</text>
             </view>
           </view>
 
-          <view class="title-row">
-            <text class="post-title">{{ post.subject || "未命名帖子" }}</text>
-          </view>
-
           <view class="tags">
-            <text class="tag">{{ post.post_type_display || "帖子" }}</text>
-            <text class="tag">候选池 {{ post.active_candidate_count || 0 }}</text>
-            <text class="tag">曝光 {{ formatScore(post.author_exposure_score) }}</text>
+            <text class="tag">{{ formatPostType(post) }}</text>
+            <text class="tag">意向 {{ post.active_candidate_count || 0 }}</text>
+            <text class="tag">
+              {{ role === "teacher" ? "活跃" : "推荐" }}
+              {{ role === "teacher" ? formatScore(post.author_exposure_score) : formatScore(post.author_total_score) }}
+            </text>
+            <text v-if="role !== 'teacher'" class="tag">成交率 {{ formatPercent(post.author_success_rate) }}</text>
             <text v-if="post.author_is_demo" class="tag demo-tag">演示资料</text>
           </view>
 
@@ -139,17 +147,20 @@ const isGuest = computed(() => session.state.isGuest);
 const role = computed(() => session.state.role);
 const favoriteIds = computed(() => session.state.favoritePostIds);
 const profileHint = computed(() => (session.state.missingProfileFields || []).join("、"));
+const isTeacherFrozen = computed(
+  () => role.value === "teacher" && session.state.isTemporarilyFrozen
+);
 
-const pageTitle = computed(() => (role.value === "teacher" ? "我要应聘" : "我要招聘"));
+const pageTitle = computed(() => (role.value === "teacher" ? "找家教信息" : "找老师信息"));
 const pageSubtitle = computed(() =>
   role.value === "teacher"
-    ? "浏览雇主方需求，投递到候选池，再进入订单流程。"
-    : "浏览老师信息，选择竞选者，再进入双押金订单流程。"
+    ? "浏览家教需求，发起联系后进入合作确认流程。"
+    : "浏览老师信息，发起联系后进入合作确认流程。"
 );
-const guestSubtitle = "未登录时可以先了解平台，但不能查看真实帖子或搜索结果。";
+const guestSubtitle = "未登录时可以先了解平台，但不能查看真实信息或搜索结果。";
 const emptyText = computed(() =>
   role.value === "teacher"
-    ? "等待新的雇主需求发布后，这里会展示最新内容。"
+    ? "等待新的家教需求发布后，这里会展示最新内容。"
     : "等待新的老师帖子发布后，这里会展示最新内容。"
 );
 
@@ -208,14 +219,28 @@ const formatDate = (value) => {
   return date.toLocaleDateString("zh-CN");
 };
 
+const formatFreezeDeadline = (value) => {
+  if (!value) return "未知时间";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "未知时间";
+  return date.toLocaleString("zh-CN");
+};
+
+const formatPostType = (post) => {
+  if (post?.post_type === "parent") return "找老师信息";
+  if (post?.post_type === "student") return "老师信息";
+  return "信息";
+};
+
 const isFavorited = (postId) => favoriteIds.value.includes(postId);
 
 const primaryButtonText = (post) => {
   if (post.author_is_demo) return "仅供浏览";
-  if (post.viewer_intent_status === "pending") return "已进入候选池";
-  if (post.viewer_intent_status === "frozen") return "等待当前订单结束";
-  if (post.viewer_intent_status === "selected") return "已进入订单";
-  return role.value === "teacher" ? "我要应聘" : "我要招聘";
+  if (post.viewer_intent_status === "pending") return "已发起联系";
+  if (post.viewer_intent_status === "frozen") return "等待当前合作结束";
+  if (post.viewer_intent_status === "selected") return "已进入合作流程";
+  if (isTeacherFrozen.value) return "账号冻结中";
+  return "发起联系";
 };
 
 const canSubmitIntent = (post) => !post.author_is_demo && !post.viewer_intent_status;
@@ -262,6 +287,14 @@ const toggleFavorite = async (postId) => {
 const submitIntent = async (post) => {
   if (!ensureAuthed("请先登录后再申请")) return;
   if (!ensureCompleteProfile()) return;
+  if (isTeacherFrozen.value) {
+    uni.showToast({
+      title: `冻结至 ${formatFreezeDeadline(session.state.freezeUntil)}，${session.state.freezeReason || "暂时无法发起新的联系"}`,
+      icon: "none",
+      duration: 3000,
+    });
+    return;
+  }
   if (!canSubmitIntent(post)) {
     uni.showToast({ title: primaryButtonText(post), icon: "none" });
     return;
@@ -269,7 +302,7 @@ const submitIntent = async (post) => {
 
   try {
     await createHireIntent(post.id);
-    uni.showToast({ title: "已加入候选池", icon: "success" });
+    uni.showToast({ title: "已发起联系", icon: "success" });
     await loadPosts();
   } catch (error) {
     uni.showToast({ title: error.message || "申请失败，请稍后重试", icon: "none" });
@@ -498,7 +531,8 @@ const goLogin = () => {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8rpx;
+  gap: 6rpx;
+  flex-shrink: 0;
 }
 
 .price-label {
@@ -507,40 +541,59 @@ const goLogin = () => {
 }
 
 .price-value {
-  font-size: 34rpx;
-  font-weight: 700;
+  font-size: 38rpx;
+  font-weight: 800;
   color: #6d28d9;
 }
 
 .title-row {
   margin-top: 20rpx;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+
+.title-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.title-price-wrap {
+  padding: 14rpx 18rpx;
+  border-radius: 20rpx;
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.1), rgba(167, 139, 250, 0.18));
+  box-shadow: inset 0 0 0 1rpx rgba(124, 58, 237, 0.08);
 }
 
 .post-title {
   display: block;
-  font-size: 32rpx;
-  line-height: 1.45;
-  font-weight: 700;
+  font-size: 34rpx;
+  line-height: 1.4;
+  font-weight: 800;
   color: #24104f;
 }
 
 .tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 12rpx;
+  gap: 14rpx;
   margin-top: 18rpx;
 }
 
 .tag {
-  padding: 10rpx 18rpx;
+  padding: 10rpx 20rpx;
   border-radius: 9999rpx;
-  background: rgba(124, 58, 237, 0.1);
+  background: rgba(124, 58, 237, 0.08);
+  border: 1rpx solid rgba(124, 58, 237, 0.08);
   color: #6d28d9;
   font-size: 22rpx;
+  font-weight: 600;
 }
 
 .demo-tag {
   background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.08);
   color: #b45309;
 }
 

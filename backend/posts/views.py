@@ -45,7 +45,11 @@ class PostViewSet(viewsets.ModelViewSet):
         if search:
             queryset = queryset.filter(Q(subject__icontains=search) | Q(content__icontains=search))
 
-        return queryset.order_by('-author__exposure_score', '-author__completed_order_count', '-created_at')
+        if mine == '1':
+            return queryset.order_by('-created_at')
+        if self.request.user.role == CustomUser.Role.TEACHER:
+            return queryset.order_by('-created_at')
+        return queryset.order_by('-author__total_score', '-author__completed_order_count', '-created_at')
 
     def _get_role_post_type(self):
         if self.request.user.role == CustomUser.Role.TEACHER:
