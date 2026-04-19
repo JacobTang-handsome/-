@@ -2,12 +2,21 @@ from django.utils import timezone
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from interactions.services import create_system_message
+from posts.models import Post
+from posts.serializers import PostSerializer
 from users.models import CustomUser
 
 from .models import Resume, UserProfile
-from .serializers import ResumeSerializer, UserProfileSerializer
+from .serializers import (
+    PublicProfileSerializer,
+    PublicResumeSerializer,
+    PublicUserSummarySerializer,
+    ResumeSerializer,
+    UserProfileSerializer,
+)
 from .services import verify_chsi_identity
 
 
@@ -108,5 +117,63 @@ class ResumeViewSet(viewsets.ModelViewSet):
                 'status': result['status'],
                 'note': result['note'],
                 'resume': self.get_serializer(resume).data,
+            }
+        )
+
+
+class PublicProfileDetailView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def _visible_posts_queryset(self, viewer, target_user):
+        queryset = Post.objects.select_related('author').filter(
+            author=target_user,
+            is_active=True,
+            review_status=Post.ReviewStatus.APPROVED,
+            author__is_blacklisted=False,
+        )
+
+        if viewer.id == target_user.id:
+            return queryset.order_by('-created_at')
+
+        if viewer.role == CustomUser.Role.TEACHER:
+            return queryset.filter(
+                author__role=CustomUser.Role.EMPLOYER,
+                post_type=Post.PostType.PARENT,
+            ).order_by('-created_at')
+
+        return queryset.filter(
+            author__role=CustomUser.Role.TEACHER,
+            post_type=Post.PostType.STUDENT,
+        ).order_by('-created_at')
+
+    def _safe_related(self, user, attr_name):
+        try:
+            return getattr(user, attr_name)
+        except Exception:
+            return None
+
+    def get(self, request, user_id):
+        target_user = CustomUser.objects.filter(id=user_id, is_blacklisted=False).first()
+        if not target_user:
+            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        profile = self._safe_related(target_user, 'profile')
+        resume = self._safe_related(target_user, 'resume')
+        active_posts = self._visible_posts_queryset(request.user, target_user)
+
+        return Response(
+            {
+                'user_summary': PublicUserSummarySerializer(target_user).data,
+                'profile': PublicProfileSerializer(profile).data if profile else None,
+                'resume': (
+                    PublicResumeSerializer(resume).data
+                    if target_user.role == CustomUser.Role.TEACHER and resume
+                    else None
+                ),
+                'active_posts': PostSerializer(
+                    active_posts,
+                    many=True,
+                    context={'request': request},
+                ).data,
             }
         )

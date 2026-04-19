@@ -7,8 +7,8 @@ from rest_framework.response import Response
 
 from wallet.models import Wallet
 
-from .models import Favorite, UnlockRecord, UserMessage
-from .serializers import FavoriteSerializer, UnlockRecordSerializer, UserMessageSerializer
+from .models import Favorite, UnlockRecord, UserFeedback, UserMessage
+from .serializers import FavoriteSerializer, UnlockRecordSerializer, UserFeedbackSerializer, UserMessageSerializer
 from .services import create_system_message
 
 
@@ -122,3 +122,18 @@ class UserMessageViewSet(viewsets.ModelViewSet):
                 'user': qs.filter(message_type=UserMessage.MessageType.USER).count(),
             }
         )
+
+
+class UserFeedbackViewSet(viewsets.ModelViewSet):
+    serializer_class = UserFeedbackSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    http_method_names = ['get', 'post', 'head', 'options']
+
+    def get_queryset(self):
+        queryset = UserFeedback.objects.select_related('user', 'processed_by')
+        if self.request.user.is_staff:
+            return queryset.order_by('status', '-created_at')
+        return queryset.filter(user=self.request.user).order_by('-created_at')
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)

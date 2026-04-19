@@ -1,11 +1,11 @@
 <template>
   <view class="page">
-    <view class="hero-card">
+    <view class="hero-card feedback-card">
       <text class="hero-title">合作进度</text>
       <text class="hero-subtitle">统一处理联系记录、合作流程、评价反馈与异常申诉。</text>
     </view>
 
-    <view v-if="showFreezeBanner" class="freeze-banner">
+    <view v-if="showFreezeBanner" class="freeze-banner feedback-card">
       <text class="freeze-title">老师账号冻结中</text>
       <text class="freeze-text">
         冻结至 {{ freezeUntilText }}。当前不能发起新的联系，但已有合作流程仍可继续处理。
@@ -16,26 +16,31 @@
       <button
         v-for="tab in tabs"
         :key="tab.value"
-        class="tab-btn"
-        :class="{ active: activeTab === tab.value }"
-        @click="activeTab = tab.value"
+        class="tab-btn feedback-button"
+        :class="{ active: activeTab === tab.value, 'is-pending': switchingTab === tab.value }"
+        @click="switchTab(tab.value)"
       >
         {{ tab.label }}
       </button>
     </view>
 
-    <view v-if="loading" class="state-box">
-      <text class="state-title">正在加载合作数据...</text>
+    <view v-if="loading" class="list-wrap">
+      <view v-for="n in 3" :key="n" class="card feedback-card feedback-skeleton">
+        <view class="skeleton-line title-line feedback-skeleton-block"></view>
+        <view class="skeleton-line subtitle-line feedback-skeleton-block"></view>
+        <view class="skeleton-line content-line feedback-skeleton-block"></view>
+        <view class="skeleton-line content-line short feedback-skeleton-block"></view>
+      </view>
     </view>
 
     <template v-else>
       <view v-if="activeTab === 'received'" class="list-wrap">
-        <view v-if="receivedIntents.length === 0" class="state-box">
+        <view v-if="receivedIntents.length === 0" class="state-box feedback-card">
           <text class="state-title">暂时还没有收到联系</text>
           <text class="state-subtitle">信息被浏览并提交后，这里会显示联系记录。</text>
         </view>
 
-        <view v-for="intent in receivedIntents" :key="intent.id" class="card">
+        <view v-for="intent in receivedIntents" :key="intent.id" class="card feedback-card">
           <view class="row-between">
             <view>
               <text class="card-title">{{ intent.post_detail?.subject || "未命名帖子" }}</text>
@@ -47,8 +52,22 @@
           <text class="meta-text">当前方向：{{ intent.post_detail?.post_type_display || "帖子" }}</text>
 
           <view v-if="intent.status === 'pending'" class="action-row">
-            <button class="primary-btn small" @click="handleIntent(intent, 'select')">确认并进入合作</button>
-            <button class="ghost-btn small" @click="handleIntent(intent, 'reject')">拒绝</button>
+            <button
+              class="primary-btn small feedback-button"
+              :class="{ 'is-pending': pendingIntentIds.includes(intent.id), 'is-disabled': pendingIntentIds.includes(intent.id) }"
+              :disabled="pendingIntentIds.includes(intent.id)"
+              @click="handleIntent(intent, 'select')"
+            >
+              {{ pendingIntentIds.includes(intent.id) ? "处理中..." : "确认并进入合作" }}
+            </button>
+            <button
+              class="ghost-btn small feedback-button"
+              :class="{ 'is-disabled': pendingIntentIds.includes(intent.id) }"
+              :disabled="pendingIntentIds.includes(intent.id)"
+              @click="handleIntent(intent, 'reject')"
+            >
+              拒绝
+            </button>
           </view>
 
           <view v-else-if="intent.status === 'frozen'" class="inline-note">
@@ -58,14 +77,12 @@
       </view>
 
       <view v-else-if="activeTab === 'sent'" class="list-wrap">
-        <view v-if="sentIntents.length === 0" class="state-box">
+        <view v-if="sentIntents.length === 0" class="state-box feedback-card">
           <text class="state-title">你还没有发起联系</text>
-          <text class="state-subtitle">
-            {{ role === "teacher" ? "可以从首页或搜索页点击“发起联系”。" : "可以从首页或搜索页点击“发起联系”。" }}
-          </text>
+          <text class="state-subtitle">可以从首页或搜索页点击“发起联系”。</text>
         </view>
 
-        <view v-for="intent in sentIntents" :key="intent.id" class="card">
+        <view v-for="intent in sentIntents" :key="intent.id" class="card feedback-card">
           <view class="row-between">
             <view>
               <text class="card-title">{{ intent.post_detail?.subject || "未命名帖子" }}</text>
@@ -76,18 +93,25 @@
           <text class="meta-text">提交时间：{{ formatDateTime(intent.created_at) }}</text>
 
           <view v-if="['pending', 'frozen'].includes(intent.status)" class="action-row">
-            <button class="ghost-btn small" @click="handleIntent(intent, 'withdraw')">撤回</button>
+            <button
+              class="ghost-btn small feedback-button"
+              :class="{ 'is-pending': pendingIntentIds.includes(intent.id), 'is-disabled': pendingIntentIds.includes(intent.id) }"
+              :disabled="pendingIntentIds.includes(intent.id)"
+              @click="handleIntent(intent, 'withdraw')"
+            >
+              {{ pendingIntentIds.includes(intent.id) ? "处理中..." : "撤回" }}
+            </button>
           </view>
         </view>
       </view>
 
       <view v-else-if="activeTab === 'orders'" class="list-wrap">
-        <view v-if="orders.length === 0" class="state-box">
+        <view v-if="orders.length === 0" class="state-box feedback-card">
           <text class="state-title">你还没有合作记录</text>
           <text class="state-subtitle">双方确认联系后，系统会自动创建合作流程。</text>
         </view>
 
-        <view v-for="order in orders" :key="order.id" class="card">
+        <view v-for="order in orders" :key="order.id" class="card feedback-card">
           <view class="row-between">
             <view>
               <text class="card-title">{{ order.post_detail?.subject || "未命名帖子" }}</text>
@@ -98,10 +122,10 @@
 
           <view class="info-grid">
             <text class="meta-text">对方：{{ counterpartyName(order) }}</text>
-            <text class="meta-text">发布方保障金：¥{{ formatMoney(order.publisher_deposit_amount) }}</text>
-            <text class="meta-text">联系方保障金：¥{{ formatMoney(order.candidate_deposit_amount) }}</text>
+            <text class="meta-text">发布方保证金：¥{{ formatMoney(order.publisher_deposit_amount) }}</text>
+            <text class="meta-text">联系方保证金：¥{{ formatMoney(order.candidate_deposit_amount) }}</text>
             <text class="meta-text">
-              冷却截止：{{ order.cooling_off_until ? formatDateTime(order.cooling_off_until) : "暂无" }}
+              冷静截止：{{ order.cooling_off_until ? formatDateTime(order.cooling_off_until) : "暂无" }}
             </text>
           </view>
 
@@ -111,35 +135,55 @@
           </view>
 
           <view class="action-row wrap">
-            <button v-if="canPayPublisherDeposit(order)" class="primary-btn small" @click="handleOrderAction(order, 'payPublisherDeposit')">
-              支付发布方保障金
+            <button
+              v-if="canPayPublisherDeposit(order)"
+              class="primary-btn small feedback-button"
+              :class="{ 'is-pending': pendingOrderIds.includes(order.id), 'is-disabled': pendingOrderIds.includes(order.id) }"
+              :disabled="pendingOrderIds.includes(order.id)"
+              @click="handleOrderAction(order, 'payPublisherDeposit')"
+            >
+              {{ pendingOrderIds.includes(order.id) ? "处理中..." : "支付发布方保证金" }}
             </button>
-            <button v-if="canPayCandidateDeposit(order)" class="primary-btn small" @click="handleOrderAction(order, 'payCandidateDeposit')">
-              支付联系方保障金
+            <button
+              v-if="canPayCandidateDeposit(order)"
+              class="primary-btn small feedback-button"
+              :class="{ 'is-pending': pendingOrderIds.includes(order.id), 'is-disabled': pendingOrderIds.includes(order.id) }"
+              :disabled="pendingOrderIds.includes(order.id)"
+              @click="handleOrderAction(order, 'payCandidateDeposit')"
+            >
+              {{ pendingOrderIds.includes(order.id) ? "处理中..." : "支付联系方保证金" }}
             </button>
-            <button v-if="canConfirmSuccess(order)" class="ghost-btn small" @click="handleOrderAction(order, 'confirmSuccess')">
-              确认成交
+            <button
+              v-if="canConfirmSuccess(order)"
+              class="ghost-btn small feedback-button"
+              :class="{ 'is-pending': pendingOrderIds.includes(order.id), 'is-disabled': pendingOrderIds.includes(order.id) }"
+              :disabled="pendingOrderIds.includes(order.id)"
+              @click="handleOrderAction(order, 'confirmSuccess')"
+            >
+              {{ pendingOrderIds.includes(order.id) ? "处理中..." : "确认成交" }}
             </button>
-            <button v-if="canConfirmFail(order)" class="warn-btn small" @click="handleOrderAction(order, 'confirmFail')">
-              协商失败
+            <button
+              v-if="canConfirmFail(order)"
+              class="warn-btn small feedback-button"
+              :class="{ 'is-pending': pendingOrderIds.includes(order.id), 'is-disabled': pendingOrderIds.includes(order.id) }"
+              :disabled="pendingOrderIds.includes(order.id)"
+              @click="handleOrderAction(order, 'confirmFail')"
+            >
+              {{ pendingOrderIds.includes(order.id) ? "处理中..." : "协商失败" }}
             </button>
-            <button v-if="canReview(order)" class="ghost-btn small" @click="openReviewDialog(order)">
-              写评价
-            </button>
-            <button v-if="canReport(order)" class="danger-btn small" @click="openReportDialog(order)">
-              跳单举报
-            </button>
+            <button v-if="canReview(order)" class="ghost-btn small feedback-button" @click="openReviewDialog(order)">写评价</button>
+            <button v-if="canReport(order)" class="danger-btn small feedback-button" @click="openReportDialog(order)">跳单举报</button>
           </view>
         </view>
       </view>
 
       <view v-else class="list-wrap">
-        <view v-if="walletLedgers.length === 0" class="state-box">
+        <view v-if="walletLedgers.length === 0" class="state-box feedback-card">
           <text class="state-title">你还没有资金流水</text>
-          <text class="state-subtitle">保障金、退款、信息费和反馈奖励都会显示在这里。</text>
+          <text class="state-subtitle">保证金、退款、信息费和反馈奖励都会显示在这里。</text>
         </view>
 
-        <view v-for="ledger in walletLedgers" :key="ledger.id" class="card">
+        <view v-for="ledger in walletLedgers" :key="ledger.id" class="card feedback-card">
           <view class="row-between">
             <text class="card-title">{{ formatLedgerType(ledger.entry_type) }}</text>
             <text class="amount-text">¥{{ formatMoney(ledger.amount) }}</text>
@@ -150,7 +194,7 @@
       </view>
     </template>
 
-    <view v-if="loadError" class="error-box">
+    <view v-if="loadError && !loading" class="error-box feedback-card">
       <text class="error-text">{{ loadError }}</text>
     </view>
   </view>
@@ -176,16 +220,20 @@ import {
   withdrawHireIntent,
 } from "@/api/transactions";
 import { useSessionStore } from "@/store/session";
+import { triggerHaptic } from "@/utils/haptics";
 
 const session = useSessionStore();
 const loading = ref(true);
 const loadError = ref("");
 const activeTab = ref("received");
+const switchingTab = ref("");
 const receivedIntents = ref([]);
 const sentIntents = ref([]);
 const orders = ref([]);
 const reviews = ref([]);
 const walletLedgers = ref([]);
+const pendingIntentIds = ref([]);
+const pendingOrderIds = ref([]);
 
 const role = computed(() => session.state.role || "teacher");
 const currentUserId = computed(() => session.state.me?.id);
@@ -209,6 +257,16 @@ const tabs = [
 onShow(async () => {
   await loadAll();
 });
+
+const switchTab = async (value) => {
+  if (switchingTab.value || activeTab.value === value) return;
+  triggerHaptic("tap");
+  switchingTab.value = value;
+  activeTab.value = value;
+  setTimeout(() => {
+    switchingTab.value = "";
+  }, 180);
+};
 
 const loadAll = async () => {
   loading.value = true;
@@ -262,12 +320,12 @@ const formatIntentStatus = (status) => {
 
 const formatOrderStatus = (status) => {
   const map = {
-    awaiting_publisher_deposit: "等待发布方保障金",
-    awaiting_candidate_deposit: "等待联系方保障金",
+    awaiting_publisher_deposit: "等待发布方保证金",
+    awaiting_candidate_deposit: "等待联系方保证金",
     negotiating: "协商中",
     pending_success_confirmation: "待双方确认成交",
     pending_fail_confirmation: "待确认协商失败",
-    cooling_off: "冷却期中",
+    cooling_off: "冷静期中",
     completed: "已完成",
     failed_refunded: "失败并已退款",
     reported: "举报处理中",
@@ -278,10 +336,10 @@ const formatOrderStatus = (status) => {
 
 const formatLedgerType = (type) => {
   const map = {
-    publisher_deposit_lock: "发布方保障金冻结",
-    candidate_deposit_lock: "联系方保障金冻结",
-    publisher_deposit_refund: "发布方保障金退回",
-    candidate_deposit_refund: "联系方保障金退回",
+    publisher_deposit_lock: "发布方保证金冻结",
+    candidate_deposit_lock: "联系方保证金冻结",
+    publisher_deposit_refund: "发布方保证金退回",
+    candidate_deposit_refund: "联系方保证金退回",
     candidate_deposit_burn: "联系方信息费扣除",
     platform_info_fee_income: "平台信息费收入",
     report_bounty_reward: "举报奖励",
@@ -330,7 +388,28 @@ const canReport = (order) => {
   return Number.isFinite(deadline) && deadline > Date.now();
 };
 
+const setPendingIntent = (id, active) => {
+  if (active) {
+    if (!pendingIntentIds.value.includes(id)) {
+      pendingIntentIds.value = [...pendingIntentIds.value, id];
+    }
+    return;
+  }
+  pendingIntentIds.value = pendingIntentIds.value.filter((item) => item !== id);
+};
+
+const setPendingOrder = (id, active) => {
+  if (active) {
+    if (!pendingOrderIds.value.includes(id)) {
+      pendingOrderIds.value = [...pendingOrderIds.value, id];
+    }
+    return;
+  }
+  pendingOrderIds.value = pendingOrderIds.value.filter((item) => item !== id);
+};
+
 const handleIntent = async (intent, action) => {
+  if (pendingIntentIds.value.includes(intent.id)) return;
   const actionMap = {
     select: { fn: selectHireIntent, success: "已进入合作流程" },
     reject: { fn: rejectHireIntent, success: "已拒绝" },
@@ -339,36 +418,50 @@ const handleIntent = async (intent, action) => {
   const current = actionMap[action];
   if (!current) return;
 
+  triggerHaptic("tap");
+  setPendingIntent(intent.id, true);
   try {
     await current.fn(intent.id);
+    triggerHaptic("success");
     uni.showToast({ title: current.success, icon: "success" });
     await loadAll();
   } catch (error) {
+    triggerHaptic("error");
     uni.showToast({ title: error.message || "操作失败", icon: "none" });
+  } finally {
+    setPendingIntent(intent.id, false);
   }
 };
 
 const handleOrderAction = async (order, action) => {
+  if (pendingOrderIds.value.includes(order.id)) return;
   const actionMap = {
-    payPublisherDeposit: { fn: payPublisherDeposit, success: "已支付发布方保障金" },
-    payCandidateDeposit: { fn: payCandidateDeposit, success: "已支付联系方保障金" },
+    payPublisherDeposit: { fn: payPublisherDeposit, success: "已支付发布方保证金" },
+    payCandidateDeposit: { fn: payCandidateDeposit, success: "已支付联系方保证金" },
     confirmSuccess: { fn: confirmOrderSuccess, success: "已确认成交" },
     confirmFail: { fn: confirmOrderFail, success: "已提交协商失败" },
   };
   const current = actionMap[action];
   if (!current) return;
 
+  triggerHaptic("tap");
+  setPendingOrder(order.id, true);
   try {
     await current.fn(order.id);
+    triggerHaptic("success");
     uni.showToast({ title: current.success, icon: "success" });
     await loadAll();
     await session.refreshMe(true);
   } catch (error) {
+    triggerHaptic("error");
     uni.showToast({ title: error.message || "操作失败", icon: "none" });
+  } finally {
+    setPendingOrder(order.id, false);
   }
 };
 
 const openReviewDialog = (order) => {
+  triggerHaptic("tap");
   uni.showActionSheet({
     itemList: ["五星好评", "四星评价", "三星评价"],
     success: async (res) => {
@@ -387,10 +480,12 @@ const openReviewDialog = (order) => {
               ? "本次合作沟通顺畅，平台订单流程清晰。"
               : "本次合作整体一般，后续还可以继续磨合。",
         });
+        triggerHaptic("success");
         uni.showToast({ title: "评价已提交", icon: "success" });
         await loadAll();
         await session.refreshMe(true);
       } catch (error) {
+        triggerHaptic("error");
         uni.showToast({ title: error.message || "评价失败", icon: "none" });
       }
     },
@@ -398,6 +493,7 @@ const openReviewDialog = (order) => {
 };
 
 const openReportDialog = (order) => {
+  triggerHaptic("tap");
   const reportedUser =
     order.viewer_side === "publisher" ? order.candidate_user : order.publisher_user;
   uni.showActionSheet({
@@ -410,9 +506,11 @@ const openReportDialog = (order) => {
           reason_type: reasons[res.tapIndex] || "bypass_trade",
           evidence_urls: [],
         });
+        triggerHaptic("success");
         uni.showToast({ title: "举报已提交", icon: "success" });
         await loadAll();
       } catch (error) {
+        triggerHaptic("error");
         uni.showToast({ title: error.message || "举报失败", icon: "none" });
       }
     },
@@ -435,7 +533,6 @@ const openReportDialog = (order) => {
   padding: 28rpx;
   border-radius: 24rpx;
   background: #ffffff;
-  box-shadow: 0 10rpx 28rpx rgba(91, 33, 182, 0.08);
 }
 
 .freeze-banner {
@@ -443,7 +540,6 @@ const openReportDialog = (order) => {
   padding: 24rpx 28rpx;
   border-radius: 24rpx;
   background: #fff7ed;
-  box-shadow: 0 10rpx 28rpx rgba(234, 88, 12, 0.08);
 }
 
 .hero-title,
@@ -607,4 +703,10 @@ const openReportDialog = (order) => {
 .error-box {
   margin-top: 20rpx;
 }
+
+.skeleton-line { border-radius: 18rpx; }
+.title-line { width: 48%; height: 40rpx; }
+.subtitle-line { width: 30%; height: 28rpx; margin-top: 16rpx; }
+.content-line { margin-top: 18rpx; height: 30rpx; }
+.content-line.short { width: 72%; }
 </style>

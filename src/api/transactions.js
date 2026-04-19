@@ -118,6 +118,14 @@ export async function createReport(payload) {
   });
 }
 
+export async function createFeedback(payload) {
+  return request({
+    url: '/api/v1/feedbacks/',
+    method: 'POST',
+    data: payload,
+  });
+}
+
 export async function listWalletLedgers() {
   return request({
     url: '/api/v1/wallet-ledgers/',

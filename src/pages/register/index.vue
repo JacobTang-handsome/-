@@ -1,6 +1,6 @@
 <template>
   <view class="page">
-    <view class="card">
+    <view class="card feedback-card">
       <text class="title">注册说明</text>
       <text class="subtitle">当前版本使用微信登录模拟链路，首次登录时会根据你选择的身份创建账号。</text>
 
@@ -19,33 +19,36 @@
         <text class="step-item">3. 未登录只能看游客页，不能查看帖子、搜索、收藏或下单。</text>
       </view>
 
-      <button class="primary-btn" @click="goLogin">返回登录并继续</button>
+      <button class="primary-btn feedback-button" @click="goLogin">返回登录并继续</button>
     </view>
   </view>
 </template>
 
 <script>
+import { triggerHaptic } from "../../utils/haptics";
+
 export default {
   data() {
     return {
-      role: 'teacher',
+      role: "teacher",
     };
   },
   computed: {
     roleLabel() {
-      return this.role === 'teacher' ? '老师' : '家长/学生';
+      return this.role === "teacher" ? "老师" : "家长/学生";
     },
     roleTip() {
-      return this.role === 'teacher'
-        ? '需要完善基础资料、老师简历和学历认证后才能发布'
-        : '需要完善基础资料和需求资料后才能发布';
+      return this.role === "teacher"
+        ? "需要完成基础资料、老师简历和学历认证后才能发布。"
+        : "需要完成基础资料和需求资料后才能发布。";
     },
   },
   onLoad(query) {
-    this.role = query?.role || 'teacher';
+    this.role = query?.role || "teacher";
   },
   methods: {
     goLogin() {
+      triggerHaptic("tap");
       uni.navigateBack({ delta: 1 });
     },
   },
@@ -65,7 +68,6 @@ export default {
   padding: 36rpx 32rpx;
   border-radius: 28rpx;
   background: #ffffff;
-  box-shadow: 0 16rpx 48rpx rgba(91, 33, 182, 0.08);
 }
 
 .title {

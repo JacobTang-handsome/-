@@ -2,6 +2,7 @@ import { reactive, readonly } from 'vue';
 
 import { listFavorites } from '../api/interactions';
 import { getMe } from '../api/user';
+import { getHapticsEnabled, setHapticsEnabled as persistHapticsEnabled } from '../utils/haptics';
 import { clearTokens, getAccessToken, setTokens } from '../utils/token';
 
 const state = reactive({
@@ -20,6 +21,7 @@ const state = reactive({
   meLoading: false,
   favoritePostIds: [],
   favoritesLoading: false,
+  hapticsEnabled: true,
 });
 
 let mePromise = null;
@@ -123,6 +125,16 @@ function removeFavoritePostId(postId) {
   state.favoritePostIds = state.favoritePostIds.filter((id) => id !== postId);
 }
 
+function loadHapticsPreference() {
+  state.hapticsEnabled = getHapticsEnabled();
+  return state.hapticsEnabled;
+}
+
+function setHapticsEnabled(enabled) {
+  state.hapticsEnabled = persistHapticsEnabled(enabled);
+  return state.hapticsEnabled;
+}
+
 async function loginWithTokens(tokens, user = null) {
   setTokens(tokens);
   syncAuthFlag();
@@ -145,11 +157,13 @@ function logout() {
   state.freezeReason = '';
   state.teacherFailureStreak = 0;
   state.favoritePostIds = [];
+  state.hapticsEnabled = getHapticsEnabled();
 }
 
 async function initSession() {
   if (state.initialized) return;
 
+  loadHapticsPreference();
   syncAuthFlag();
   if (state.isAuthenticated) {
     await Promise.allSettled([refreshMe(), loadFavoritePostIds()]);
@@ -168,6 +182,8 @@ export function useSessionStore() {
     patchMe,
     refreshMe,
     removeFavoritePostId,
+    loadHapticsPreference,
+    setHapticsEnabled,
     syncAuthFlag,
   };
 }

@@ -5,23 +5,39 @@ from django.db import models
 
 class Post(models.Model):
     class PostType(models.TextChoices):
-        PARENT = 'parent', '雇主方找老师'
-        STUDENT = 'student', '老师找雇主方'
+        PARENT = 'parent', '家长/学生找老师'
+        STUDENT = 'student', '老师找家长/学生'
+
+    class ReviewStatus(models.TextChoices):
+        PENDING_REVIEW = 'pending_review', '待审核'
+        APPROVED = 'approved', '已通过'
+        REJECTED = 'rejected', '已驳回'
+        REMOVED = 'removed', '已下架'
 
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name='posts',
         db_index=True,
+        verbose_name='作者',
     )
-    post_type = models.CharField(max_length=20, choices=PostType.choices, db_index=True)
-    subject = models.CharField(max_length=50, db_index=True)
-    content = models.TextField()
-    location = gis_models.PointField(geography=True, null=True, blank=True, db_index=True)
-    unlock_fee = models.DecimalField(max_digits=6, decimal_places=2)
-    is_active = models.BooleanField(default=True, db_index=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    post_type = models.CharField(max_length=20, choices=PostType.choices, db_index=True, verbose_name='帖子类型')
+    subject = models.CharField(max_length=50, db_index=True, verbose_name='标题')
+    content = models.TextField(verbose_name='内容')
+    location = gis_models.PointField(geography=True, null=True, blank=True, db_index=True, verbose_name='位置')
+    unlock_fee = models.DecimalField(max_digits=6, decimal_places=2, verbose_name='信息费')
+    review_status = models.CharField(
+        max_length=20,
+        choices=ReviewStatus.choices,
+        default=ReviewStatus.PENDING_REVIEW,
+        db_index=True,
+        verbose_name='审核状态',
+    )
+    review_note = models.CharField(max_length=255, blank=True, default='', verbose_name='审核备注')
+    reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name='审核时间')
+    is_active = models.BooleanField(default=True, db_index=True, verbose_name='是否启用')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
 
     class Meta:
         db_table = 'post'
@@ -29,6 +45,8 @@ class Post(models.Model):
             models.Index(fields=['post_type', 'is_active']),
         ]
         ordering = ['-created_at']
+        verbose_name = '帖子'
+        verbose_name_plural = '帖子'
 
     def __str__(self):
-        return f'post:{self.id} {self.post_type} {self.subject}'
+        return f'帖子#{self.id} {self.subject}'

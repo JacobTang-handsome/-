@@ -5,43 +5,75 @@
       <text class="subtitle">{{ publishSubtitle }}</text>
     </view>
 
-    <view v-if="!isProfileComplete" class="state-box">
+    <view v-if="!isProfileComplete" class="state-box feedback-card">
       <text class="state-title">请先完善资料再发布</text>
       <text class="state-subtitle">当前缺少：{{ missingFieldsText }}</text>
-      <button class="ghost-btn" @click="goProfile">去完善资料</button>
+      <button class="ghost-btn feedback-button" @click="goProfile">去完善资料</button>
     </view>
 
-    <view v-else-if="loading" class="state-box">
+    <view v-else-if="loading" class="state-box feedback-card">
       <text class="state-title">正在加载帖子...</text>
     </view>
 
-    <view v-else class="form-card">
-      <view class="field">
-        <text class="label">当前发帖方向</text>
-        <view class="readonly-tag">{{ role === "teacher" ? "老师信息" : "找老师信息" }}</view>
+    <template v-else>
+      <view class="form-card feedback-card">
+        <view class="field">
+          <text class="label">当前发帖方向</text>
+          <view class="readonly-tag">{{ role === "teacher" ? "老师信息" : "找老师信息" }}</view>
+        </view>
+
+        <view class="field">
+          <text class="label">标题</text>
+          <input
+            v-model="form.subject"
+            class="input-field"
+            placeholder="请输入帖子标题"
+            maxlength="100"
+            placeholder-style="color:#94a3b8;"
+            :cursor-spacing="32"
+            :adjust-position="true"
+          />
+        </view>
+
+        <view class="field">
+          <text class="label">正文</text>
+          <textarea
+            v-model="form.content"
+            class="textarea-field"
+            placeholder="请输入详细内容"
+            maxlength="1000"
+            placeholder-style="color:#94a3b8;"
+            :cursor-spacing="40"
+            :adjust-position="true"
+          />
+        </view>
+
+        <view class="field">
+          <text class="label">课时费 / 信息费</text>
+          <input
+            v-model="form.unlock_fee"
+            type="number"
+            class="input-field"
+            placeholder="请输入金额"
+            placeholder-style="color:#94a3b8;"
+            :cursor-spacing="32"
+            :adjust-position="true"
+          />
+        </view>
+
+        <button
+          class="primary-btn feedback-button"
+          :class="{ 'is-pending': submitting, 'is-disabled': submitting }"
+          :disabled="submitting"
+          @click="submitForm"
+        >
+          {{ submitting ? "提交中..." : isEdit ? "保存修改" : "确认发布" }}
+        </button>
+        <button v-if="isEdit" class="danger-btn feedback-button" @click="deleteCurrentPost">删除帖子</button>
+        <button class="ghost-btn feedback-button" @click="goBack">返回</button>
       </view>
 
-      <view class="field">
-        <text class="label">标题</text>
-        <input v-model="form.subject" class="input-field" placeholder="请输入帖子标题" maxlength="100" />
-      </view>
-
-      <view class="field">
-        <text class="label">正文</text>
-        <textarea v-model="form.content" class="textarea-field" placeholder="请输入详细内容" maxlength="1000" />
-      </view>
-
-      <view class="field">
-        <text class="label">课时价 / 信息费</text>
-        <input v-model="form.unlock_fee" type="number" class="input-field" placeholder="请输入金额" />
-      </view>
-
-      <button class="primary-btn" :disabled="submitting" @click="submitForm">
-        {{ submitting ? "提交中..." : isEdit ? "保存修改" : "确认发布" }}
-      </button>
-      <button v-if="isEdit" class="danger-btn" @click="deleteCurrentPost">删除帖子</button>
-      <button class="ghost-btn" @click="goBack">返回</button>
-    </view>
+    </template>
   </view>
 </template>
 
@@ -50,6 +82,7 @@ import { computed, onMounted, ref } from "vue";
 
 import { createPost, deactivatePost, getPost, updatePost } from "@/api/posts";
 import { useSessionStore } from "@/store/session";
+import { triggerHaptic } from "@/utils/haptics";
 
 const session = useSessionStore();
 const role = computed(() => session.state.role);
@@ -59,7 +92,7 @@ const publishTitle = computed(() => (role.value === "teacher" ? "发布老师信
 const publishSubtitle = computed(() =>
   role.value === "teacher"
     ? "老师身份会发布老师介绍与可合作信息。"
-    : "家长/学生身份会发布找老师的信息说明。",
+    : "家长/学生身份会发布找老师的需求说明。"
 );
 
 const isEdit = ref(false);
@@ -102,18 +135,22 @@ const loadPost = async () => {
 
 const submitForm = async () => {
   if (!form.value.subject.trim()) {
+    triggerHaptic("error");
     uni.showToast({ title: "请输入标题", icon: "none" });
     return;
   }
   if (!form.value.content.trim()) {
+    triggerHaptic("error");
     uni.showToast({ title: "请输入正文", icon: "none" });
     return;
   }
   if (!form.value.unlock_fee || Number(form.value.unlock_fee) <= 0) {
+    triggerHaptic("error");
     uni.showToast({ title: "请输入有效金额", icon: "none" });
     return;
   }
 
+  triggerHaptic("tap");
   submitting.value = true;
   try {
     const payload = {
@@ -124,9 +161,11 @@ const submitForm = async () => {
 
     if (isEdit.value) {
       await updatePost(postId.value, payload);
+      triggerHaptic("success");
       uni.showToast({ title: "帖子已更新", icon: "success" });
     } else {
       await createPost(payload);
+      triggerHaptic("success");
       uni.showToast({ title: "帖子已发布", icon: "success" });
     }
 
@@ -134,6 +173,7 @@ const submitForm = async () => {
       uni.navigateBack({ delta: 1 });
     }, 400);
   } catch (error) {
+    triggerHaptic("error");
     uni.showToast({ title: error.message || "提交失败", icon: "none" });
   } finally {
     submitting.value = false;
@@ -147,12 +187,15 @@ const deleteCurrentPost = () => {
     success: async (res) => {
       if (!res.confirm) return;
       try {
+        triggerHaptic("tap");
         await deactivatePost(postId.value);
+        triggerHaptic("success");
         uni.showToast({ title: "帖子已删除", icon: "success" });
         setTimeout(() => {
           uni.navigateBack({ delta: 1 });
         }, 400);
       } catch (error) {
+        triggerHaptic("error");
         uni.showToast({ title: "删除失败", icon: "none" });
       }
     },
@@ -160,10 +203,12 @@ const deleteCurrentPost = () => {
 };
 
 const goProfile = () => {
+  triggerHaptic("tap");
   uni.switchTab({ url: "/pages/profile/index" });
 };
 
 const goBack = () => {
+  triggerHaptic("tap");
   uni.navigateBack({ delta: 1 });
 };
 </script>
@@ -199,7 +244,6 @@ const goBack = () => {
   padding: 28rpx;
   border-radius: 24rpx;
   background: #ffffff;
-  box-shadow: 0 10rpx 28rpx rgba(91, 33, 182, 0.08);
 }
 
 .state-title {
@@ -237,18 +281,23 @@ const goBack = () => {
 
 .input-field,
 .textarea-field {
+  display: block;
   width: 100%;
+  min-height: 88rpx;
   box-sizing: border-box;
   padding: 22rpx 24rpx;
   border: 2rpx solid #e9d5ff;
   border-radius: 18rpx;
   background: #faf5ff;
   font-size: 28rpx;
-  color: #3b0764;
+  line-height: 40rpx;
+  text-align: left;
+  color: #1f2937;
 }
 
 .textarea-field {
   min-height: 220rpx;
+  padding-top: 24rpx;
 }
 
 .primary-btn,

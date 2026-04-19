@@ -1,6 +1,12 @@
 <template>
-  <view class="page">
-    <view class="hero">
+  <AppLoadingScreen
+    v-if="!sessionReady"
+    message="加载中...."
+    subtitle="把温暖先唱给你听"
+  />
+
+  <view v-else class="page">
+    <view class="hero feedback-card">
       <view class="avatar">{{ userName.slice(0, 1) }}</view>
       <view class="hero-copy">
         <text class="username">{{ userName }}</text>
@@ -8,42 +14,89 @@
       </view>
     </view>
 
-    <view v-if="!isAuthenticated" class="card">
+    <view v-if="!isAuthenticated" class="card feedback-card">
       <text class="card-title">游客视角</text>
       <text class="hint-text">
         未登录时可以查看平台说明，但不能查看真实信息、搜索结果、收藏、合作记录或消息。
       </text>
-      <button class="primary-btn" @click="goLogin">选择身份并登录</button>
+      <button class="primary-btn feedback-button" @click="goLogin">选择身份并登录</button>
     </view>
 
     <template v-else>
-      <view class="card">
-        <text class="card-title">{{ role === "teacher" ? "老师基础资料" : "家长/学生基础资料" }}</text>
+      <view
+        class="card profile-card feedback-card"
+        :class="{ 'is-pending': saving || profileRefreshing, 'is-disabled': saving }"
+      >
+        <view class="card-head">
+          <text class="card-title">{{ role === "teacher" ? "老师基础资料" : "家长/学生基础资料" }}</text>
+          <text v-if="saving" class="save-status">资料保存中...</text>
+          <text v-else-if="profileRefreshing" class="save-status subtle">正在同步最新资料...</text>
+        </view>
 
         <view class="field">
           <text class="label">真实姓名</text>
-          <input v-model="editForm.real_name" class="input" placeholder="请输入真实姓名" />
+          <input
+            v-model="editForm.real_name"
+            class="input"
+            :disabled="saving"
+            placeholder="请输入真实姓名"
+            placeholder-style="color:#94a3b8;"
+            :cursor-spacing="32"
+            :adjust-position="true"
+          />
         </view>
 
         <view class="field">
           <text class="label">所在地区</text>
-          <input v-model="editForm.location_text" class="input" placeholder="请输入城市或地区" />
+          <input
+            v-model="editForm.location_text"
+            class="input"
+            :disabled="saving"
+            placeholder="请输入城市或地区"
+            placeholder-style="color:#94a3b8;"
+            :cursor-spacing="32"
+            :adjust-position="true"
+          />
         </view>
 
         <template v-if="role === 'employer'">
           <view class="field">
             <text class="label">学生年级</text>
-            <input v-model="editForm.employer_student_grade" class="input" placeholder="例如：初二 / 大一" />
+            <input
+              v-model="editForm.employer_student_grade"
+              class="input"
+              :disabled="saving"
+              placeholder="例如：初二 / 大一"
+              placeholder-style="color:#94a3b8;"
+              :cursor-spacing="32"
+              :adjust-position="true"
+            />
           </view>
 
           <view class="field">
             <text class="label">目标学科</text>
-            <input v-model="editForm.employer_target_subject" class="input" placeholder="例如：数学、英语" />
+            <input
+              v-model="editForm.employer_target_subject"
+              class="input"
+              :disabled="saving"
+              placeholder="例如：数学、英语"
+              placeholder-style="color:#94a3b8;"
+              :cursor-spacing="32"
+              :adjust-position="true"
+            />
           </view>
 
           <view class="field">
             <text class="label">预算说明</text>
-            <input v-model="editForm.employer_budget_note" class="input" placeholder="例如：每小时 150 元" />
+            <input
+              v-model="editForm.employer_budget_note"
+              class="input"
+              :disabled="saving"
+              placeholder="例如：每小时 150 元"
+              placeholder-style="color:#94a3b8;"
+              :cursor-spacing="32"
+              :adjust-position="true"
+            />
           </view>
 
           <view class="field">
@@ -51,62 +104,79 @@
             <textarea
               v-model="editForm.employer_requirements"
               class="input textarea"
+              :disabled="saving"
               placeholder="请补充目标、时间安排、上课方式等"
+              placeholder-style="color:#94a3b8;"
+              :cursor-spacing="40"
+              :adjust-position="true"
             />
           </view>
         </template>
 
-        <button class="primary-btn" :disabled="saving" @click="saveProfile">
+        <button
+          class="primary-btn feedback-button save-btn"
+          :class="{ 'is-pending': saving, 'is-disabled': saving }"
+          :disabled="saving"
+          @click="saveProfile"
+        >
           {{ saving ? "保存中..." : "保存资料" }}
         </button>
       </view>
 
-      <view class="summary-grid">
-        <view class="summary-card">
+      <view v-if="summaryLoading" class="summary-grid">
+        <view v-for="n in 6" :key="`summary-${n}`" class="summary-card feedback-card feedback-skeleton">
+          <view class="summary-skeleton-value feedback-skeleton-block"></view>
+          <view class="summary-skeleton-label feedback-skeleton-block"></view>
+        </view>
+      </view>
+
+      <view v-else class="summary-grid">
+        <view class="summary-card feedback-card">
           <text class="summary-value">{{ summary.posts }}</text>
           <text class="summary-label">我的帖子</text>
         </view>
-        <view class="summary-card">
+        <view class="summary-card feedback-card">
           <text class="summary-value">{{ summary.favorites }}</text>
           <text class="summary-label">我的收藏</text>
         </view>
-        <view class="summary-card">
+        <view class="summary-card feedback-card">
           <text class="summary-value">{{ me.completed_order_count || 0 }}</text>
           <text class="summary-label">完成订单</text>
         </view>
-        <view class="summary-card">
+        <view class="summary-card feedback-card">
           <text class="summary-value">{{ me.cancel_or_fail_count || 0 }}</text>
           <text class="summary-label">失败订单</text>
         </view>
-        <view class="summary-card">
+        <view class="summary-card feedback-card">
           <text class="summary-value small">{{ successRateText }}</text>
           <text class="summary-label">成交率</text>
         </view>
-        <view class="summary-card">
+        <view class="summary-card feedback-card">
           <text class="summary-value small">{{ completionStatusText }}</text>
           <text class="summary-label">资料完成度</text>
         </view>
       </view>
 
-      <view v-if="missingFieldsText" class="hint-card">
+      <view v-if="missingFieldsText" class="hint-card feedback-card">
         <text class="hint-title">发布前还需要完善资料</text>
         <text class="hint-text">{{ missingFieldsText }}</text>
       </view>
 
-      <view v-if="showFreezeCard" class="risk-card">
+      <view v-if="showFreezeCard" class="risk-card feedback-card">
         <text class="risk-title">{{ isTemporarilyFrozen ? "老师账号冻结中" : "老师风控提醒" }}</text>
         <text class="risk-text">当前连续失败次数：{{ teacherFailureStreak }} 次</text>
-        <text v-if="isTemporarilyFrozen" class="risk-text">
-          冻结截止时间：{{ freezeUntilText }}
-        </text>
-        <text class="risk-text">
-          {{ freezeReasonText }}
-        </text>
+        <text v-if="isTemporarilyFrozen" class="risk-text">冻结截止时间：{{ freezeUntilText }}</text>
+        <text class="risk-text">{{ freezeReasonText }}</text>
         <text class="risk-text">完成一单即可清零，不影响你继续处理已有订单。</text>
       </view>
 
-      <view class="card menu-card">
-        <button v-for="item in menuItems" :key="item.label" class="menu-item" @click="onMenu(item.url)">
+      <view class="card menu-card feedback-card">
+        <button
+          v-for="item in menuItems"
+          :key="item.label"
+          class="menu-item feedback-button"
+          @click="onMenu(item.url)"
+        >
           <view>
             <text class="menu-label">{{ item.label }}</text>
             <text class="menu-desc">{{ item.desc }}</text>
@@ -115,24 +185,45 @@
         </button>
       </view>
 
-      <button class="danger-btn" @click="logout">退出登录</button>
+      <view class="card settings-card feedback-card">
+        <view class="setting-row">
+          <view class="setting-copy">
+            <text class="setting-title">微信振动反馈</text>
+            <text class="setting-desc">仅在微信小程序的明确交互中触发，可随时关闭。</text>
+          </view>
+          <switch
+            color="#7c3aed"
+            :checked="hapticsEnabled"
+            @change="onHapticsChange"
+          />
+        </view>
+      </view>
+
+      <button class="danger-btn feedback-button" @click="logout">退出登录</button>
     </template>
   </view>
 </template>
 
 <script>
+import AppLoadingScreen from "../../components/AppLoadingScreen.vue";
 import { listFavorites, getMessageStats } from "../../api/interactions";
 import { listMyPosts } from "../../api/posts";
 import { getMyProfile, getMyResume, upsertMyProfile } from "../../api/profiles";
 import { listMatchOrders } from "../../api/transactions";
 import { useSessionStore } from "../../store/session";
+import { triggerHaptic } from "../../utils/haptics";
 
 const session = useSessionStore();
 
 export default {
+  components: {
+    AppLoadingScreen,
+  },
   data() {
     return {
       saving: false,
+      profileRefreshing: false,
+      summaryLoading: false,
       editForm: {
         real_name: "",
         location_text: "",
@@ -150,6 +241,9 @@ export default {
     };
   },
   computed: {
+    sessionReady() {
+      return session.state.initialized;
+    },
     isAuthenticated() {
       return session.state.isAuthenticated;
     },
@@ -189,6 +283,9 @@ export default {
     freezeReasonText() {
       return session.state.freezeReason || "连续两次解锁联系方式后协商失败，会触发 7 天冻结。";
     },
+    hapticsEnabled() {
+      return session.state.hapticsEnabled;
+    },
     showFreezeCard() {
       return this.role === "teacher" && (this.teacherFailureStreak > 0 || this.isTemporarilyFrozen);
     },
@@ -205,7 +302,15 @@ export default {
       return common;
     },
   },
+  watch: {
+    sessionReady(value) {
+      if (value) {
+        this.loadData();
+      }
+    },
+  },
   onShow() {
+    if (!this.sessionReady) return;
     this.loadData();
   },
   methods: {
@@ -218,6 +323,7 @@ export default {
       this.editForm.employer_requirements = this.me.employer_requirements || "";
     },
     async loadSummary() {
+      this.summaryLoading = true;
       try {
         const tasks = [listMyPosts(), listFavorites(), getMessageStats(), listMatchOrders()];
         if (this.role === "teacher") {
@@ -237,12 +343,15 @@ export default {
         };
       } catch (error) {
         // Keep the page usable even if one of the requests fails.
+      } finally {
+        this.summaryLoading = false;
       }
     },
     async loadData() {
       this.syncFormFromSession();
       if (!this.isAuthenticated) return;
 
+      this.profileRefreshing = true;
       try {
         await session.refreshMe(true);
         const profileRes = await getMyProfile();
@@ -254,6 +363,7 @@ export default {
         // Ignore and keep the last known profile state.
       } finally {
         this.syncFormFromSession();
+        this.profileRefreshing = false;
       }
 
       await this.loadSummary();
@@ -263,6 +373,7 @@ export default {
         uni.showToast({ title: "请先登录", icon: "none" });
         return;
       }
+      if (this.saving) return;
 
       this.saving = true;
       try {
@@ -276,20 +387,37 @@ export default {
         });
         session.patchMe(result);
         await session.refreshMe(true);
+        this.syncFormFromSession();
+        triggerHaptic("success");
         uni.showToast({ title: "保存成功", icon: "success" });
       } catch (error) {
+        triggerHaptic("error");
         uni.showToast({ title: "保存失败", icon: "none" });
       } finally {
         this.saving = false;
       }
     },
     onMenu(url) {
+      triggerHaptic("tap");
       uni.navigateTo({ url });
     },
+    onHapticsChange(event) {
+      const enabled = !!event?.detail?.value;
+      session.setHapticsEnabled(enabled);
+      if (enabled) {
+        triggerHaptic("success");
+      }
+      uni.showToast({
+        title: enabled ? "已开启振动反馈" : "已关闭振动反馈",
+        icon: "none",
+      });
+    },
     goLogin() {
+      triggerHaptic("tap");
       uni.navigateTo({ url: "/pages/login/index" });
     },
     logout() {
+      triggerHaptic("tap");
       session.logout();
       this.syncFormFromSession();
       uni.switchTab({ url: "/pages/index/index" });
@@ -350,7 +478,32 @@ export default {
   padding: 28rpx;
   border-radius: 24rpx;
   background: #ffffff;
-  box-shadow: 0 8rpx 24rpx rgba(91, 33, 182, 0.08);
+}
+
+.profile-card {
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-bottom: 16rpx;
+}
+
+.save-status {
+  padding: 10rpx 16rpx;
+  border-radius: 9999rpx;
+  background: rgba(124, 58, 237, 0.1);
+  color: #6d28d9;
+  font-size: 22rpx;
+  font-weight: 600;
+}
+
+.save-status.subtle {
+  background: rgba(124, 58, 237, 0.06);
+  color: #8a7ca5;
 }
 
 .risk-card {
@@ -358,12 +511,10 @@ export default {
   padding: 28rpx;
   border-radius: 24rpx;
   background: #fff7ed;
-  box-shadow: 0 8rpx 24rpx rgba(234, 88, 12, 0.08);
 }
 
 .card-title {
   display: block;
-  margin-bottom: 16rpx;
   font-size: 30rpx;
   font-weight: 600;
   color: #2e1065;
@@ -381,18 +532,27 @@ export default {
 }
 
 .input {
+  display: block;
   width: 100%;
+  min-height: 88rpx;
   box-sizing: border-box;
   padding: 22rpx 24rpx;
   border: 2rpx solid #e9d5ff;
   border-radius: 18rpx;
   background: #faf5ff;
   font-size: 28rpx;
-  color: #3b0764;
+  line-height: 40rpx;
+  text-align: left;
+  color: #1f2937;
 }
 
 .textarea {
   min-height: 180rpx;
+  padding-top: 24rpx;
+}
+
+.save-btn {
+  margin-top: 12rpx;
 }
 
 .summary-grid {
@@ -406,7 +566,6 @@ export default {
   padding: 28rpx 24rpx;
   border-radius: 24rpx;
   background: #ffffff;
-  box-shadow: 0 8rpx 24rpx rgba(91, 33, 182, 0.06);
 }
 
 .summary-value {
@@ -425,6 +584,19 @@ export default {
   margin-top: 8rpx;
   font-size: 24rpx;
   color: #6b7280;
+}
+
+.summary-skeleton-value {
+  width: 48%;
+  height: 46rpx;
+  border-radius: 18rpx;
+}
+
+.summary-skeleton-label {
+  width: 64%;
+  height: 28rpx;
+  margin-top: 18rpx;
+  border-radius: 18rpx;
 }
 
 .hint-title {
@@ -461,6 +633,37 @@ export default {
   padding: 8rpx 28rpx;
 }
 
+.settings-card {
+  margin-top: 24rpx;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+
+.setting-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.setting-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #2e1065;
+}
+
+.setting-desc {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  line-height: 1.6;
+  color: #6b7280;
+}
+
 .menu-item {
   display: flex;
   align-items: center;
@@ -468,16 +671,26 @@ export default {
   width: 100%;
   padding: 24rpx 0;
   border-bottom: 1rpx solid #f3e8ff;
+  text-align: left;
 }
 
 .menu-item:last-child {
   border-bottom: none;
 }
 
+.menu-item > view:first-child {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
 .menu-label {
   display: block;
   font-size: 28rpx;
   color: #2e1065;
+  text-align: left;
 }
 
 .menu-desc {
@@ -485,9 +698,13 @@ export default {
   margin-top: 8rpx;
   font-size: 22rpx;
   color: #6b7280;
+  text-align: left;
 }
 
 .menu-arrow {
+  flex-shrink: 0;
+  width: 40rpx;
+  text-align: right;
   font-size: 34rpx;
   line-height: 1;
   color: #a78bfa;

@@ -2,9 +2,21 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
+from .views import HealthCheckView
+
+
+def _superuser_admin_permission(request):
+    return request.user.is_active and request.user.is_superuser
+
+
+admin.site.has_permission = _superuser_admin_permission
+admin.site.site_header = '家教平台后台管理系统'
+admin.site.site_title = '家教平台后台管理系统'
+admin.site.index_title = '运营与审核中心'
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('api/health/', HealthCheckView.as_view(), name='api-health'),
     path('api/', include('users.urls')),
     path('api/', include('wallet.urls')),
     path('api/v1/', include('profiles.urls')),

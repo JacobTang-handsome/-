@@ -17,7 +17,11 @@ class PostViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def _visible_posts_queryset(self):
-        queryset = Post.objects.select_related('author').filter(is_active=True, author__is_blacklisted=False)
+        queryset = Post.objects.select_related('author').filter(
+            is_active=True,
+            review_status=Post.ReviewStatus.APPROVED,
+            author__is_blacklisted=False,
+        )
         if self.request.user.role == CustomUser.Role.TEACHER:
             return queryset.filter(
                 author__role=CustomUser.Role.EMPLOYER,
@@ -67,12 +71,19 @@ class PostViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         self._ensure_can_publish()
-        post = serializer.save(author=self.request.user, post_type=self._get_role_post_type())
+        post = serializer.save(
+            author=self.request.user,
+            post_type=self._get_role_post_type(),
+            review_status=Post.ReviewStatus.PENDING_REVIEW,
+            review_note='',
+            reviewed_at=None,
+            is_active=False,
+        )
         touch_user_activity(self.request.user)
         create_system_message(
             recipient=self.request.user,
-            title='帖子已发布',
-            content=f'你的帖子《{post.subject}》已经发布成功。',
+            title='帖子已提交审核',
+            content=f'你的帖子《{post.subject}》已提交审核，通过后才会公开展示。',
         )
 
     def perform_update(self, serializer):
@@ -81,12 +92,18 @@ class PostViewSet(viewsets.ModelViewSet):
             raise permissions.PermissionDenied('You cannot edit another user post.')
 
         self._ensure_can_publish()
-        post = serializer.save(post_type=self._get_role_post_type())
+        post = serializer.save(
+            post_type=self._get_role_post_type(),
+            review_status=Post.ReviewStatus.PENDING_REVIEW,
+            review_note='',
+            reviewed_at=None,
+            is_active=False,
+        )
         touch_user_activity(self.request.user)
         create_system_message(
             recipient=self.request.user,
-            title='帖子已更新',
-            content=f'你的帖子《{post.subject}》已经更新。',
+            title='帖子已重新提交审核',
+            content=f'你的帖子《{post.subject}》已更新，并重新进入审核队列。',
         )
 
     def destroy(self, request, *args, **kwargs):
@@ -108,6 +125,8 @@ class PostViewSet(viewsets.ModelViewSet):
         post = self.get_object()
         if post.author_id != request.user.id:
             return Response({'detail': 'You cannot operate another user post.'}, status=status.HTTP_403_FORBIDDEN)
+        if post.review_status != Post.ReviewStatus.APPROVED:
+            return Response({'detail': 'Only approved posts can be toggled active.'}, status=status.HTTP_400_BAD_REQUEST)
 
         post.is_active = not post.is_active
         post.save(update_fields=['is_active', 'updated_at'])

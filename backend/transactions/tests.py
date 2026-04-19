@@ -68,6 +68,8 @@ class TransactionFlowTests(APITestCase):
             subject=subject,
             content='需要稳定可靠的家教服务。',
             unlock_fee=Decimal(unlock_fee),
+            review_status=Post.ReviewStatus.APPROVED,
+            reviewed_at=timezone.now(),
             is_active=True,
         )
 

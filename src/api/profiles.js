@@ -59,3 +59,10 @@ export async function verifyChsi(payload) {
     data: payload,
   });
 }
+
+export async function getPublicProfile(userId) {
+  return request({
+    url: `/api/v1/public-profiles/${userId}/`,
+    method: 'GET',
+  });
+}

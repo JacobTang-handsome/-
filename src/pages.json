@@ -1,6 +1,13 @@
 {
   "pages": [
     {
+      "path": "pages/splash/index",
+      "style": {
+        "navigationStyle": "custom",
+        "disableScroll": true
+      }
+    },
+    {
       "path": "pages/index/index",
       "style": {
         "navigationBarTitleText": "家教平台"
@@ -28,6 +35,12 @@
       "path": "pages/post/detail",
       "style": {
         "navigationBarTitleText": "帖子详情"
+      }
+    },
+    {
+      "path": "pages/profile/public",
+      "style": {
+        "navigationBarTitleText": "个人主页"
       }
     },
     {

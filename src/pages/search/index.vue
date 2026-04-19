@@ -1,16 +1,22 @@
 <template>
-  <view class="page">
+  <AppLoadingScreen
+    v-if="!sessionReady"
+    message="加载中...."
+    subtitle="音符正在飘起来"
+  />
+
+  <view v-else class="page">
     <view v-if="isGuest" class="guest-wrap">
-      <view class="panel">
+      <view class="panel feedback-card">
         <text class="panel-title">游客暂时不能使用搜索</text>
         <text class="panel-text">登录后才能搜索真实信息、查看详情、收藏和发起联系。</text>
-        <button class="primary-btn" @click="goLogin">去登录</button>
+        <button class="primary-btn feedback-button" @click="goLogin">去登录</button>
       </view>
 
-      <view class="panel intro-panel">
-        <text class="panel-title">搜索会看到什么</text>
+      <view class="panel intro-panel feedback-card">
+        <text class="panel-title">搜索结果会长什么样？</text>
         <text class="panel-text">
-          老师会看到家教需求，家长/学生会看到老师信息，双方再通过平台流程完成合作确认。
+          这里和发布页里的示例卡片使用同一个帖子组件，后续你调整视觉后，真实搜索结果会自动同步。
         </text>
       </view>
     </view>
@@ -25,87 +31,91 @@
             confirm-type="search"
             @confirm="search"
           />
-          <button v-if="searchQuery" class="clear-btn" @click="clearSearch">清空</button>
+          <button v-if="searchQuery" class="clear-btn feedback-button" @click="clearSearch">清空</button>
         </view>
+        <button
+          class="search-btn feedback-button"
+          :class="{ 'is-pending': isSearching, 'is-disabled': !queryTrim || isSearching }"
+          :disabled="!queryTrim || isSearching"
+          @click="search"
+        >
+          {{ isSearching ? "搜索中..." : "立即搜索" }}
+        </button>
       </view>
 
       <view class="content-wrap">
-        <view v-if="!queryTrim" class="panel">
+        <view v-if="!queryTrim" class="panel feedback-card">
           <text class="panel-title">热门关键词</text>
           <text class="panel-text">可以先从这些常见标签开始搜索。</text>
           <view class="tags">
-            <button v-for="tag in hotTags" :key="tag" class="tag-btn" @click="selectHotTag(tag)">
+            <button
+              v-for="tag in hotTags"
+              :key="tag"
+              class="tag-btn feedback-button"
+              :class="{ active: searchQuery === tag && isSearching }"
+              @click="selectHotTag(tag)"
+            >
               {{ tag }}
             </button>
           </view>
         </view>
 
-        <view v-else-if="!hasSearched" class="panel empty-panel">
+        <view v-else-if="!hasSearched" class="panel empty-panel feedback-card">
           <text class="panel-title">准备搜索“{{ queryTrim }}”</text>
           <text class="panel-text">点击下方按钮开始查询相关帖子。</text>
-          <button class="primary-btn" @click="search">立即搜索</button>
+          <button class="primary-btn feedback-button" @click="search">立即搜索</button>
         </view>
 
         <view v-else>
           <view class="result-head">
-            <text class="result-title">搜索结果</text>
-            <text class="result-count">共 {{ searchResults.length }} 条</text>
+            <view>
+              <text class="result-title">搜索结果</text>
+              <text class="result-count">共 {{ searchResults.length }} 条</text>
+            </view>
+            <text v-if="isSearching" class="result-status">正在更新结果...</text>
           </view>
 
-          <view v-if="searchResults.length === 0" class="panel empty-panel">
+          <view v-if="isSearching && searchResults.length === 0" class="results-list">
+            <view v-for="n in 3" :key="`search-skeleton-${n}`" class="result-card feedback-card feedback-skeleton skeleton-card">
+              <view class="skeleton-row">
+                <view class="skeleton-line title-line feedback-skeleton-block"></view>
+                <view class="skeleton-pill feedback-skeleton-block"></view>
+              </view>
+              <view class="skeleton-tags">
+                <view v-for="idx in 3" :key="idx" class="skeleton-tag feedback-skeleton-block"></view>
+              </view>
+              <view class="skeleton-line content-line feedback-skeleton-block"></view>
+              <view class="skeleton-line content-line short feedback-skeleton-block"></view>
+              <view class="skeleton-actions">
+                <view class="skeleton-btn feedback-skeleton-block"></view>
+                <view class="skeleton-btn feedback-skeleton-block"></view>
+              </view>
+            </view>
+          </view>
+
+          <view v-else-if="searchResults.length === 0" class="panel empty-panel feedback-card">
             <text class="panel-title">没有找到匹配内容</text>
             <text class="panel-text">换个关键词试试，或者稍后再回来看看。</text>
           </view>
 
-          <view v-else class="results-list">
-            <view
+          <view v-else class="results-list" :class="{ dimmed: isSearching }">
+            <PostFeedbackCard
               v-for="post in searchResults"
               :key="post.id"
-              class="result-card"
-              @click="openDetail(post.id)"
-            >
-              <view class="card-top">
-                <view class="card-title-wrap">
-                  <view class="title-line">
-                    <text class="card-title">{{ post.subject || "未命名帖子" }}</text>
-                    <view class="price-wrap title-price-wrap">
-                      <text class="price-label">课时价 / 信息费</text>
-                      <text class="price-value">¥{{ formatMoney(post.unlock_fee) }}</text>
-                    </view>
-                  </view>
-
-                  <view class="tags compact-tags">
-                    <text class="tag">{{ formatPostType(post) }}</text>
-                    <text class="tag">意向 {{ post.active_candidate_count || 0 }}</text>
-                    <text v-if="post.author_is_demo" class="tag demo-tag">演示资料</text>
-                  </view>
-                </view>
-              </view>
-
-              <text class="card-content">{{ post.content || "暂无正文内容" }}</text>
-
-              <view class="info-row">
-                <text class="info-text">发布者：{{ post.author_name || "匿名用户" }}</text>
-                <text class="info-text">成交率：{{ formatPercent(post.author_success_rate) }}</text>
-                <text class="info-text">
-                  {{ role === "teacher" ? "活跃度" : "平台推荐度" }}：
-                  {{ role === "teacher" ? formatScore(post.author_exposure_score) : formatScore(post.author_total_score) }}
-                </text>
-              </view>
-
-              <view class="action-row">
-                <button class="primary-btn compact" @click.stop="submitIntent(post)">
-                  {{ primaryButtonText(post) }}
-                </button>
-                <button
-                  class="ghost-btn compact"
-                  :class="{ active: isFavorited(post.id) }"
-                  @click.stop="toggleFavorite(post.id)"
-                >
-                  {{ isFavorited(post.id) ? "已收藏" : "收藏" }}
-                </button>
-              </view>
-            </view>
+              :post="buildDisplayPost(post)"
+              :primary-text="primaryButtonText(post)"
+              :favorited="isFavorited(post.id)"
+              :favorite-pending="isFavoritePending(post.id)"
+              :intent-pending="isIntentPending(post.id)"
+              :disabled="isActionDisabled(post.id)"
+              :active="isNavigating(post.id)"
+              :pending="isActionDisabled(post.id)"
+              compact
+              :status-text="isNavigating(post.id) ? '正在打开详情...' : ''"
+              @select="openDetail(post.id, $event)"
+              @favorite="toggleFavorite(post.id)"
+              @intent="submitIntent(post)"
+            />
           </view>
         </view>
       </view>
@@ -117,18 +127,27 @@
 import { computed, ref, watch } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 
+import AppLoadingScreen from "@/components/AppLoadingScreen.vue";
+import PostFeedbackCard from "@/components/PostFeedbackCard.vue";
 import { createFavorite, deleteFavorite, listFavorites } from "@/api/interactions";
 import { listPosts } from "@/api/posts";
 import { createHireIntent } from "@/api/transactions";
 import { useSessionStore } from "@/store/session";
+import { triggerHaptic } from "@/utils/haptics";
+import { stageSharedTransition } from "@/utils/shared-transition";
 
 const session = useSessionStore();
 const searchQuery = ref("");
 const hasSearched = ref(false);
+const isSearching = ref(false);
 const searchResults = ref([]);
+const favoritePendingIds = ref([]);
+const intentPendingIds = ref([]);
+const navigatingPostId = ref(null);
 
 const hotTags = ["数学", "英语", "初中辅导", "高中辅导", "作业辅导", "一对一"];
 
+const sessionReady = computed(() => session.state.initialized);
 const queryTrim = computed(() => (searchQuery.value || "").trim());
 const favoriteIds = computed(() => session.state.favoritePostIds);
 const isGuest = computed(() => session.state.isGuest);
@@ -138,50 +157,82 @@ const isTeacherFrozen = computed(
 );
 
 onShow(async () => {
+  if (!sessionReady.value) return;
   await refreshPage();
 });
 
-watch([isGuest, role], async () => {
+watch([sessionReady, isGuest, role], async ([ready]) => {
+  if (!ready) return;
   await refreshPage();
 });
+
+const updatePendingIds = (targetRef, id, active) => {
+  if (active) {
+    if (!targetRef.value.includes(id)) {
+      targetRef.value = [...targetRef.value, id];
+    }
+    return;
+  }
+  targetRef.value = targetRef.value.filter((item) => item !== id);
+};
+
+const isFavoritePending = (postId) => favoritePendingIds.value.includes(postId);
+const isIntentPending = (postId) => intentPendingIds.value.includes(postId);
+const isNavigating = (postId) => navigatingPostId.value === postId;
+const isActionDisabled = (postId) => isFavoritePending(postId) || isIntentPending(postId) || isNavigating(postId);
 
 const refreshPage = async () => {
+  if (!sessionReady.value) return;
+
+  favoritePendingIds.value = [];
+  intentPendingIds.value = [];
+  navigatingPostId.value = null;
+
   if (isGuest.value) {
     hasSearched.value = false;
+    isSearching.value = false;
     searchResults.value = [];
     return;
   }
 
   await session.loadFavoritePostIds();
   hasSearched.value = false;
+  isSearching.value = false;
   searchResults.value = [];
 };
 
 const search = async () => {
-  if (!queryTrim.value) return;
+  if (!queryTrim.value || isSearching.value) return;
+  triggerHaptic("tap");
   hasSearched.value = true;
+  isSearching.value = true;
 
   try {
     const result = await listPosts({ search: queryTrim.value });
     searchResults.value = Array.isArray(result) ? result : result.results || [];
   } catch (error) {
     searchResults.value = [];
+    triggerHaptic("error");
     uni.showToast({ title: "搜索失败", icon: "none" });
+  } finally {
+    isSearching.value = false;
   }
 };
 
 const clearSearch = () => {
   searchQuery.value = "";
   hasSearched.value = false;
+  isSearching.value = false;
   searchResults.value = [];
 };
 
 const selectHotTag = (tag) => {
   searchQuery.value = tag;
+  triggerHaptic("tap");
   search();
 };
 
-const formatMoney = (value) => {
+const formatScore = (value) => {
   const amount = Number(value);
   return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
 };
@@ -189,11 +240,6 @@ const formatMoney = (value) => {
 const formatPercent = (value) => {
   const amount = Number(value);
   return Number.isFinite(amount) ? `${amount.toFixed(0)}%` : "0%";
-};
-
-const formatScore = (value) => {
-  const amount = Number(value);
-  return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
 };
 
 const formatFreezeDeadline = (value) => {
@@ -204,10 +250,17 @@ const formatFreezeDeadline = (value) => {
 };
 
 const formatPostType = (post) => {
-  if (post?.post_type === "parent") return "找老师信息";
-  if (post?.post_type === "student") return "老师信息";
+  if (post?.post_type === "parent") return "家长/学生找老师";
+  if (post?.post_type === "student") return "老师找家长/学生";
   return "信息";
 };
+
+const buildDisplayPost = (post) => ({
+  ...post,
+  author_role_text: role.value === "teacher" ? "家长/学生" : "老师",
+  score_label: role.value === "teacher" ? "活跃度" : "平台推荐度",
+  score: role.value === "teacher" ? post.author_exposure_score : post.author_total_score,
+});
 
 const isFavorited = (postId) => favoriteIds.value.includes(postId);
 
@@ -222,7 +275,18 @@ const primaryButtonText = (post) => {
 
 const canSubmitIntent = (post) => !post.author_is_demo && !post.viewer_intent_status;
 
+const goProfileWithHint = () => {
+  uni.showToast({ title: "请先完善资料后再继续", icon: "none" });
+  setTimeout(() => {
+    uni.switchTab({ url: "/pages/profile/index" });
+  }, 260);
+};
+
 const toggleFavorite = async (postId) => {
+  if (isActionDisabled(postId)) return;
+
+  triggerHaptic("tap");
+  updatePendingIds(favoritePendingIds, postId, true);
   try {
     if (isFavorited(postId)) {
       const result = await listFavorites();
@@ -232,25 +296,33 @@ const toggleFavorite = async (postId) => {
         await deleteFavorite(favorite.id);
       }
       session.removeFavoritePostId(postId);
+      triggerHaptic("success");
       uni.showToast({ title: "已取消收藏", icon: "success" });
       return;
     }
 
     await createFavorite(postId);
     session.addFavoritePostId(postId);
+    triggerHaptic("success");
     uni.showToast({ title: "收藏成功", icon: "success" });
   } catch (error) {
+    triggerHaptic("error");
     uni.showToast({ title: "收藏失败", icon: "none" });
+  } finally {
+    updatePendingIds(favoritePendingIds, postId, false);
   }
 };
 
 const submitIntent = async (post) => {
+  if (isActionDisabled(post.id)) return;
+
   if (!session.state.isProfileComplete) {
-    uni.showToast({ title: "请先完善资料后再继续", icon: "none" });
-    uni.switchTab({ url: "/pages/profile/index" });
+    triggerHaptic("warning");
+    goProfileWithHint();
     return;
   }
   if (isTeacherFrozen.value) {
+    triggerHaptic("warning");
     uni.showToast({
       title: `冻结至 ${formatFreezeDeadline(session.state.freezeUntil)}，${session.state.freezeReason || "暂时无法发起新的联系"}`,
       icon: "none",
@@ -259,24 +331,54 @@ const submitIntent = async (post) => {
     return;
   }
   if (!canSubmitIntent(post)) {
+    triggerHaptic("warning");
     uni.showToast({ title: primaryButtonText(post), icon: "none" });
     return;
   }
 
+  triggerHaptic("tap");
+  updatePendingIds(intentPendingIds, post.id, true);
   try {
     await createHireIntent(post.id);
+    triggerHaptic("success");
     uni.showToast({ title: "已发起联系", icon: "success" });
     await search();
   } catch (error) {
+    triggerHaptic("error");
     uni.showToast({ title: error.message || "申请失败，请稍后重试", icon: "none" });
+  } finally {
+    updatePendingIds(intentPendingIds, post.id, false);
   }
 };
 
-const openDetail = (postId) => {
-  uni.navigateTo({ url: `/pages/post/detail?id=${postId}` });
+const openDetail = (postId, eventPayload = null) => {
+  if (isActionDisabled(postId) || isNavigating(postId)) return;
+
+  triggerHaptic("tap");
+  navigatingPostId.value = postId;
+  setTimeout(() => {
+    const transitionId = eventPayload?.transitionSource
+      ? stageSharedTransition({
+          kind: "post-to-detail",
+          route: "/pages/post/detail",
+          source: eventPayload.transitionSource,
+          meta: {
+            postId,
+          },
+        })
+      : "";
+    const query = transitionId ? `&transitionId=${encodeURIComponent(transitionId)}` : "";
+    uni.navigateTo({ url: `/pages/post/detail?id=${postId}${query}` });
+    setTimeout(() => {
+      if (navigatingPostId.value === postId) {
+        navigatingPostId.value = null;
+      }
+    }, 900);
+  }, 80);
 };
 
 const goLogin = () => {
+  triggerHaptic("tap");
   uni.navigateTo({ url: "/pages/login/index" });
 };
 </script>
@@ -319,12 +421,21 @@ const goLogin = () => {
   font-size: 24rpx;
 }
 
+.search-btn {
+  width: 100%;
+  margin-top: 16rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 18rpx;
+  background: #7c3aed;
+  color: #ffffff;
+  font-size: 28rpx;
+}
+
 .panel,
 .result-card {
   padding: 28rpx;
   border-radius: 24rpx;
   background: #ffffff;
-  box-shadow: 0 10rpx 28rpx rgba(91, 33, 182, 0.08);
 }
 
 .intro-panel {
@@ -352,6 +463,18 @@ const goLogin = () => {
   color: #6b7280;
 }
 
+.result-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10rpx 16rpx;
+  border-radius: 9999rpx;
+  background: rgba(124, 58, 237, 0.08);
+  color: #6d28d9;
+  font-size: 22rpx;
+  font-weight: 600;
+}
+
 .tags {
   display: flex;
   flex-wrap: wrap;
@@ -359,11 +482,6 @@ const goLogin = () => {
   margin-top: 20rpx;
 }
 
-.compact-tags {
-  margin-top: 14rpx;
-}
-
-.tag,
 .tag-btn {
   padding: 10rpx 20rpx;
   border-radius: 9999rpx;
@@ -374,47 +492,26 @@ const goLogin = () => {
   font-weight: 600;
 }
 
-.demo-tag {
-  background: rgba(245, 158, 11, 0.12);
-  border-color: rgba(245, 158, 11, 0.08);
-  color: #b45309;
+.tag-btn.active {
+  background: rgba(124, 58, 237, 0.16);
 }
 
-.primary-btn,
-.ghost-btn {
+.primary-btn {
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20rpx 24rpx;
   border-radius: 18rpx;
   font-size: 28rpx;
-}
-
-.primary-btn {
   background: #7c3aed;
   color: #ffffff;
-}
-
-.ghost-btn {
-  background: #f5f3ff;
-  color: #7c3aed;
-}
-
-.ghost-btn.active {
-  background: #ede9fe;
-  color: #6d28d9;
-}
-
-.compact {
-  flex: 1;
-  padding: 18rpx 20rpx;
-  font-size: 24rpx;
 }
 
 .result-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16rpx;
   margin-bottom: 16rpx;
 }
 
@@ -424,84 +521,61 @@ const goLogin = () => {
   gap: 20rpx;
 }
 
-.card-top {
-  display: block;
+.results-list.dimmed {
+  opacity: 0.82;
 }
 
-.card-title-wrap {
-  min-width: 0;
+.skeleton-card {
+  min-height: 320rpx;
 }
 
-.title-line {
+.skeleton-row {
   display: flex;
-  align-items: flex-start;
   justify-content: space-between;
   gap: 20rpx;
 }
 
-.card-title {
-  display: block;
+.title-line {
   flex: 1;
-  min-width: 0;
-  font-size: 32rpx;
-  line-height: 1.42;
-  font-weight: 800;
-  color: #24104f;
+  height: 72rpx;
 }
 
-.price-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6rpx;
-  flex-shrink: 0;
+.skeleton-pill {
+  width: 180rpx;
+  height: 96rpx;
+  border-radius: 18rpx;
 }
 
-.price-label {
-  font-size: 20rpx;
-  color: #8a7ca5;
-}
-
-.price-value {
-  font-size: 38rpx;
-  font-weight: 800;
-  color: #6d28d9;
-}
-
-.title-price-wrap {
-  padding: 14rpx 18rpx;
-  border-radius: 20rpx;
-  background: linear-gradient(135deg, rgba(124, 58, 237, 0.1), rgba(167, 139, 250, 0.18));
-  box-shadow: inset 0 0 0 1rpx rgba(124, 58, 237, 0.08);
-}
-
-.card-content {
-  display: -webkit-box;
-  margin-top: 18rpx;
-  font-size: 26rpx;
-  line-height: 1.8;
-  color: #5b5570;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-}
-
-.info-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12rpx 18rpx;
-  margin-top: 18rpx;
-}
-
-.info-text {
-  font-size: 22rpx;
-  color: #8a7ca5;
-}
-
-.action-row {
+.skeleton-tags {
   display: flex;
   gap: 12rpx;
   margin-top: 20rpx;
+}
+
+.skeleton-tag {
+  width: 132rpx;
+  height: 48rpx;
+  border-radius: 9999rpx;
+}
+
+.content-line {
+  margin-top: 20rpx;
+  height: 30rpx;
+}
+
+.content-line.short {
+  width: 72%;
+}
+
+.skeleton-actions {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 24rpx;
+}
+
+.skeleton-btn {
+  flex: 1;
+  height: 84rpx;
+  border-radius: 18rpx;
 }
 </style>

@@ -2,14 +2,15 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from posts.models import Post
 from profiles.models import Resume, UserProfile
 from transactions.models import MatchOrder, VerifiedReview
-from users.models import TeacherScoreRefreshJob
+from users.models import AdminAuditLog, TeacherScoreRefreshJob
 from users.ranking import build_teacher_score_payload, enqueue_teacher_score_refresh
 from wallet.models import Wallet
 
@@ -202,8 +203,117 @@ class TeacherRankingTests(TestCase):
         risky_teacher.total_score = Decimal('999.00')
         risky_teacher.save(update_fields=['total_score'])
 
-        Post.objects.create(author=safe_teacher, post_type=Post.PostType.STUDENT, subject='安全老师', content='A', unlock_fee=Decimal('100.00'), is_active=True)
-        Post.objects.create(author=risky_teacher, post_type=Post.PostType.STUDENT, subject='违规老师', content='B', unlock_fee=Decimal('100.00'), is_active=True)
+        Post.objects.create(
+            author=safe_teacher,
+            post_type=Post.PostType.STUDENT,
+            subject='瀹夊叏鑰佸笀',
+            content='A',
+            unlock_fee=Decimal('100.00'),
+            review_status=Post.ReviewStatus.APPROVED,
+            reviewed_at=timezone.now(),
+            is_active=True,
+        )
+        Post.objects.create(
+            author=risky_teacher,
+            post_type=Post.PostType.STUDENT,
+            subject='杩濊鑰佸笀',
+            content='B',
+            unlock_fee=Decimal('100.00'),
+            review_status=Post.ReviewStatus.APPROVED,
+            reviewed_at=timezone.now(),
+            is_active=True,
+        )
+
+        response = self.client_for(employer_viewer).get(reverse('posts-list'))
+        self.assertEqual(response.status_code, 200)
+        rows = response.data['results'] if isinstance(response.data, dict) else response.data
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['subject'], '瀹夊叏鑰佸笀')
+        self.assertEqual(rows[0]['author_total_score'], '88.00')
+
+
+class CustomUserManagerTests(TestCase):
+    def create_user(self, suffix, *, role='employer', is_staff=False):
+        user = User.objects.create_user(
+            username=f'user_{suffix}',
+            wechat_openid=f'wx_rank_{suffix}',
+            password='pass123456',
+            phone=f'1390000{suffix:04d}',
+            nickname=f'user{suffix}',
+            role=role,
+            is_staff=is_staff,
+        )
+        UserProfile.objects.create(
+            user=user,
+            real_name=f'user{suffix}',
+            location_text='shanghai',
+            employer_student_grade='grade2' if role == 'employer' else '',
+            employer_target_subject='math' if role == 'employer' else '',
+            employer_budget_note='180/hour' if role == 'employer' else '',
+            employer_requirements='careful' if role == 'employer' else '',
+            is_chsi_verified=role == 'teacher',
+        )
+        if role == 'teacher':
+            Resume.objects.create(
+                user=user,
+                education='bachelor',
+                school='demo university',
+                major='math',
+                expected_subject='math',
+                experience='2 years',
+                intro='responsible',
+                chsi_verification_status='verified',
+            )
+        return user
+
+    def client_for(self, user):
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    def test_create_superuser_uses_wechat_openid_as_username_field(self):
+        user = User.objects.create_superuser(
+            wechat_openid='wx_admin_test',
+            password='StrongPass123!',
+            nickname='Admin',
+        )
+
+        self.assertEqual(user.wechat_openid, 'wx_admin_test')
+        self.assertTrue(user.is_staff)
+        self.assertTrue(user.is_superuser)
+
+    def test_blacklisted_teacher_is_filtered_out_of_employer_posts(self):
+        employer_viewer = self.create_user(110, role='employer')
+        safe_teacher = self.create_user(111, role='teacher')
+        risky_teacher = self.create_user(112, role='teacher')
+        risky_teacher.is_blacklisted = True
+        risky_teacher.save(update_fields=['is_blacklisted'])
+        safe_teacher.total_score = Decimal('88.00')
+        safe_teacher.save(update_fields=['total_score'])
+        risky_teacher.total_score = Decimal('999.00')
+        risky_teacher.save(update_fields=['total_score'])
+
+        Post.objects.create(
+            author=safe_teacher,
+            post_type=Post.PostType.STUDENT,
+            subject='安全老师',
+            content='A',
+            unlock_fee=Decimal('100.00'),
+            review_status=Post.ReviewStatus.APPROVED,
+            reviewed_at=timezone.now(),
+            is_active=True,
+        )
+        Post.objects.create(
+            author=risky_teacher,
+            post_type=Post.PostType.STUDENT,
+            subject='违规老师',
+            content='B',
+            unlock_fee=Decimal('100.00'),
+            review_status=Post.ReviewStatus.APPROVED,
+            reviewed_at=timezone.now(),
+            is_active=True,
+        )
 
         response = self.client_for(employer_viewer).get(reverse('posts-list'))
         self.assertEqual(response.status_code, 200)
@@ -212,3 +322,162 @@ class TeacherRankingTests(TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['subject'], '安全老师')
         self.assertEqual(rows[0]['author_total_score'], '88.00')
+
+
+class AdminManagementTests(TestCase):
+    def create_user(self, suffix, *, role='employer', is_staff=False, is_superuser=False):
+        user = User.objects.create_user(
+            username=f'admin_user_{suffix}',
+            wechat_openid=f'wx_admin_{suffix}',
+            password='pass123456',
+            phone=f'1370000{suffix:04d}',
+            nickname=f'后台用户{suffix}',
+            role=role,
+            is_staff=is_staff,
+            is_superuser=is_superuser,
+        )
+        UserProfile.objects.create(
+            user=user,
+            real_name=f'后台测试{suffix}',
+            location_text='上海',
+            employer_student_grade='初二' if role == 'employer' else '',
+            employer_target_subject='数学' if role == 'employer' else '',
+            employer_budget_note='每小时 180' if role == 'employer' else '',
+            employer_requirements='希望认真负责' if role == 'employer' else '',
+            is_chsi_verified=role == 'teacher',
+        )
+        if role == 'teacher':
+            Resume.objects.create(
+                user=user,
+                education='本科',
+                school='示例大学',
+                major='数学',
+                expected_subject='数学',
+                experience='两年教学经验',
+                intro='认真负责',
+                chsi_verification_status='verified',
+            )
+        return user
+
+    def create_selected_order(self, *, publisher, candidate, subject='后台测试订单'):
+        post_type = Post.PostType.STUDENT if publisher.role == 'teacher' else Post.PostType.PARENT
+        post = Post.objects.create(
+            author=publisher,
+            post_type=post_type,
+            subject=subject,
+            content='后台测试帖子',
+            unlock_fee=Decimal('100.00'),
+            review_status=Post.ReviewStatus.APPROVED,
+            reviewed_at=timezone.now(),
+            is_active=True,
+        )
+        candidate_client = APIClient()
+        candidate_client.force_authenticate(candidate)
+        publisher_client = APIClient()
+        publisher_client.force_authenticate(publisher)
+        intent_resp = candidate_client.post(reverse('hire-intents-list'), {'post': post.id}, format='json')
+        self.assertEqual(intent_resp.status_code, 201)
+        select_resp = publisher_client.post(reverse('hire-intents-select', args=[intent_resp.data['id']]))
+        self.assertEqual(select_resp.status_code, 201)
+        order = MatchOrder.objects.get(pk=select_resp.data['id'])
+        Wallet.objects.update_or_create(user=publisher, defaults={'balance': Decimal('200.00')})
+        Wallet.objects.update_or_create(user=candidate, defaults={'balance': Decimal('200.00')})
+        publisher_client.post(reverse('match-orders-pay-publisher-deposit', args=[order.id]))
+        candidate_client.post(reverse('match-orders-pay-candidate-deposit', args=[order.id]))
+        return order, publisher_client, candidate_client
+
+    def test_admin_is_available_to_superuser_only(self):
+        superuser = self.create_user(201, is_staff=True, is_superuser=True)
+        staff_user = self.create_user(202, is_staff=True, is_superuser=False)
+
+        super_client = Client()
+        super_client.force_login(superuser)
+        staff_client = Client()
+        staff_client.force_login(staff_user)
+
+        super_response = super_client.get('/admin/')
+        staff_response = staff_client.get('/admin/')
+
+        self.assertEqual(super_response.status_code, 200)
+        self.assertNotEqual(staff_response.status_code, 200)
+
+    def test_admin_post_approval_makes_post_public_and_logs_audit(self):
+        superuser = self.create_user(203, is_staff=True, is_superuser=True)
+        teacher = self.create_user(204, role='teacher')
+        employer_viewer = self.create_user(205, role='employer')
+
+        post = Post.objects.create(
+            author=teacher,
+            post_type=Post.PostType.STUDENT,
+            subject='待审核帖子',
+            content='等待审核',
+            unlock_fee=Decimal('120.00'),
+            is_active=False,
+        )
+
+        admin_client = Client()
+        admin_client.force_login(superuser)
+        response = admin_client.post(
+            reverse('admin:posts_post_changelist'),
+            {
+                'action': 'approve_posts',
+                '_selected_action': [post.id],
+                'action_note': '内容合规，允许展示',
+                'index': 0,
+            },
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+
+        post.refresh_from_db()
+        self.assertEqual(post.review_status, Post.ReviewStatus.APPROVED)
+        self.assertTrue(post.is_active)
+        self.assertTrue(
+            AdminAuditLog.objects.filter(object_id=post.id, action_type='approve_post').exists()
+        )
+
+        api_client = APIClient()
+        api_client.force_authenticate(employer_viewer)
+        list_response = api_client.get(reverse('posts-list'))
+        rows = list_response.data['results'] if isinstance(list_response.data, dict) else list_response.data
+        self.assertEqual(rows[0]['subject'], '待审核帖子')
+
+    def test_admin_report_approval_uses_business_logic_and_logs_audit(self):
+        superuser = self.create_user(206, is_staff=True, is_superuser=True)
+        employer = self.create_user(207, role='employer')
+        teacher = self.create_user(208, role='teacher')
+
+        order, publisher_client, candidate_client = self.create_selected_order(publisher=employer, candidate=teacher)
+        publisher_client.post(reverse('match-orders-confirm-fail', args=[order.id]))
+        report_resp = publisher_client.post(
+            reverse('match-orders-report', args=[order.id]),
+            {
+                'reported_user': teacher.id,
+                'reason_type': 'bypass_trade',
+                'evidence_urls': ['https://example.com/evidence.png'],
+            },
+            format='json',
+        )
+        self.assertEqual(report_resp.status_code, 201)
+
+        admin_client = Client()
+        admin_client.force_login(superuser)
+        response = admin_client.post(
+            reverse('admin:transactions_orderreport_changelist'),
+            {
+                'action': 'approve_reports',
+                '_selected_action': [report_resp.data['id']],
+                'action_note': '后台核实举报成立',
+                'index': 0,
+            },
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+
+        order.refresh_from_db()
+        teacher.refresh_from_db()
+        self.assertEqual(order.status, MatchOrder.Status.CLOSED)
+        self.assertTrue(teacher.is_blacklisted)
+        self.assertTrue(
+            AdminAuditLog.objects.filter(object_id=report_resp.data['id'], action_type='approve_report').exists()
+        )
