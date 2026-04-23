@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.utils import timezone
 
 from profiles.completion import build_profile_completion
+from users.platform import get_public_platform_settings_summary
 
 from .models import CustomUser
 
@@ -17,6 +18,7 @@ class UserSerializer(serializers.ModelSerializer):
     freeze_until = serializers.SerializerMethodField()
     freeze_reason = serializers.SerializerMethodField()
     teacher_failure_streak = serializers.SerializerMethodField()
+    platform_settings = serializers.SerializerMethodField()
 
     class Meta:
         model = CustomUser
@@ -52,11 +54,16 @@ class UserSerializer(serializers.ModelSerializer):
             'is_profile_complete',
             'missing_profile_fields',
             'profile_completion_context',
+            'platform_settings',
         )
         read_only_fields = fields
 
     def _completion(self, obj):
-        return build_profile_completion(obj)
+        cached = getattr(obj, '_profile_completion_payload', None)
+        if cached is None:
+            cached = build_profile_completion(obj, create_missing=False)
+            obj._profile_completion_payload = cached
+        return cached
 
     def get_is_profile_complete(self, obj):
         return self._completion(obj)['is_complete']
@@ -79,21 +86,36 @@ class UserSerializer(serializers.ModelSerializer):
         return int(obj.completed_order_count or 0) + int(obj.cancel_or_fail_count or 0)
 
     def get_is_temporarily_frozen(self, obj):
+        platform_settings = get_public_platform_settings_summary()
+        if not platform_settings['enable_teacher_freeze_rule']:
+            return False
         if obj.role != CustomUser.Role.TEACHER or not obj.teacher_freeze_until:
             return False
         return timezone.now() < obj.teacher_freeze_until
 
     def get_freeze_until(self, obj):
+        platform_settings = get_public_platform_settings_summary()
+        if not platform_settings['enable_teacher_freeze_rule']:
+            return None
         if obj.role != CustomUser.Role.TEACHER:
             return None
         return obj.teacher_freeze_until
 
     def get_freeze_reason(self, obj):
+        platform_settings = get_public_platform_settings_summary()
+        if not platform_settings['enable_teacher_freeze_rule']:
+            return ''
         if obj.role != CustomUser.Role.TEACHER:
             return ''
         return obj.teacher_freeze_reason or ''
 
     def get_teacher_failure_streak(self, obj):
+        platform_settings = get_public_platform_settings_summary()
+        if not platform_settings['enable_teacher_freeze_rule']:
+            return 0
         if obj.role != CustomUser.Role.TEACHER:
             return 0
         return int(obj.teacher_failure_streak or 0)
+
+    def get_platform_settings(self, obj):
+        return get_public_platform_settings_summary()

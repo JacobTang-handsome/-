@@ -1,4 +1,6 @@
 from django.conf import settings
+from django.core.cache import cache
+from django.db import connections
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -9,9 +11,29 @@ class HealthCheckView(APIView):
     authentication_classes = []
 
     def get(self, request):
+        database_ok = True
+        cache_ok = True
+
+        try:
+            with connections["default"].cursor() as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+        except Exception:
+            database_ok = False
+
+        try:
+            cache.set("healthcheck", "ok", 5)
+            cache_ok = cache.get("healthcheck") == "ok"
+        except Exception:
+            cache_ok = False
+
         return Response(
             {
-                "status": "ok",
+                "status": "ok" if database_ok and cache_ok else "degraded",
                 "debug": settings.DEBUG,
+                "async_tasks_enabled": settings.ASYNC_TASKS_ENABLED,
+                "celery_task_always_eager": settings.CELERY_TASK_ALWAYS_EAGER,
+                "database": "ok" if database_ok else "error",
+                "cache": "ok" if cache_ok else "error",
             }
         )

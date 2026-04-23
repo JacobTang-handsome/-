@@ -71,13 +71,13 @@
 
           <view class="price-wrap detail-body" :class="{ revealed: contentVisible }">
             <text class="price-label">课时费 / 信息费</text>
-            <text class="price-value">￥{{ formatMoney(post.unlock_fee) }}</text>
+            <text class="price-value">¥{{ formatMoney(post.unlock_fee) }}</text>
           </view>
         </view>
 
         <view class="publisher-card detail-body" :class="{ revealed: contentVisible }">
           <button
-            class="avatar-button feedback-button"
+            class="avatar-button"
             :class="{ 'is-disabled': !canOpenAuthorProfile }"
             :disabled="!canOpenAuthorProfile"
             @click="openAuthorProfile"
@@ -99,26 +99,56 @@
           <view class="publisher-copy">
             <text class="publisher-name">{{ post.author_name || "匿名用户" }}</text>
             <text class="publisher-meta">
-              {{ post.author_role === "teacher" ? "老师" : "家长/学生" }} · 成交 {{ post.author_completed_order_count || 0 }} 单
+              {{ post.author_role === "teacher" ? "老师" : "家长/学生" }} · 成交
+              {{ post.author_completed_order_count || 0 }} 单
             </text>
             <text class="publisher-meta">
               {{ post.author_role === "teacher" ? "平台推荐度" : "发布活跃度" }}
               {{ post.author_role === "teacher" ? formatScore(post.author_total_score) : formatScore(post.author_exposure_score) }}
             </text>
-            <text v-if="canOpenAuthorProfile" class="publisher-link">点头像查看完整公开主页</text>
+            <text v-if="canOpenAuthorProfile" class="publisher-link">点击头像查看公开主页</text>
           </view>
         </view>
 
         <view v-if="isExampleMode" class="example-banner detail-body" :class="{ revealed: contentVisible }">
           <text class="example-banner-title">案例流程调试模式</text>
           <text class="example-banner-text">
-            这里不会调用真实接口。你现在的收藏、发起联系、状态变化都会在本地模拟，方便你调试完整交互流程。
+            这里不会调用真实合作接口。收藏、发起联系和状态变化都只在本地模拟，方便调试完整交互流程。
           </text>
         </view>
 
         <view class="section detail-body" :class="{ revealed: contentVisible }">
           <text class="section-title">完整内容</text>
           <text class="content">{{ post.content || "暂无正文内容" }}</text>
+        </view>
+
+        <view v-if="hasLocationCard" class="location-panel detail-body" :class="{ revealed: contentVisible }">
+          <view class="location-panel-head">
+            <view>
+              <text class="section-title">详细位置</text>
+              <text class="location-panel-poi">{{ locationPoiTitle }}</text>
+            </view>
+            <text class="location-chip">{{ locationSourceLabel }}</text>
+          </view>
+          <text class="location-panel-text">{{ post.location_text }}</text>
+          <text class="location-panel-address">{{ locationAddressText }}</text>
+          <view class="location-map-shell">
+            <map
+              class="location-map"
+              :latitude="locationCenter.latitude"
+              :longitude="locationCenter.longitude"
+              :markers="locationMarkers"
+              :scale="15"
+              :show-location="false"
+              :enable-scroll="false"
+              :enable-zoom="false"
+              :enable-rotate="false"
+              :enable-overlooking="false"
+            />
+            <button class="location-map-overlay feedback-button" @click="openTencentLocation">
+              <text class="location-map-overlay-text">点击查看腾讯地图详细地址</text>
+            </button>
+          </view>
         </view>
 
         <view class="section detail-body" :class="{ revealed: contentVisible }">
@@ -162,9 +192,9 @@ import { onLoad, onReady } from "@dcloudio/uni-app";
 
 import SharedTransitionOverlay from "@/components/SharedTransitionOverlay.vue";
 import { createFavorite, deleteFavorite, listFavorites } from "@/api/interactions";
-import { getExamplePostById } from "@/constants/post-examples";
 import { getPost } from "@/api/posts";
 import { createHireIntent } from "@/api/transactions";
+import { getExamplePostById } from "@/constants/post-examples";
 import { useSessionStore } from "@/store/session";
 import { triggerHaptic } from "@/utils/haptics";
 import { buildPostTags } from "@/utils/tags";
@@ -203,8 +233,11 @@ const contentRevealStarted = ref(false);
 
 let detailRevealFailSafeTimer = null;
 
+const platformSettings = computed(() => session.state.platformSettings || {});
+const exampleEnabled = computed(() => !!platformSettings.value.enable_example_mode);
+const demoAccountsReadOnly = computed(() => !!platformSettings.value.demo_accounts_read_only);
 const isTeacherFrozen = computed(
-  () => session.state.role === "teacher" && session.state.isTemporarilyFrozen
+  () => session.state.role === "teacher" && session.state.isTemporarilyFrozen,
 );
 const loadFailed = computed(() => !loading.value && !post.value);
 const isExampleMode = computed(() => !!post.value?.is_example);
@@ -213,9 +246,44 @@ const currentPostKey = computed(() => String(currentPostId.value || post.value?.
 const displayAvatarText = computed(() => (post.value?.author_name || "匿").slice(0, 1));
 const displayAvatarUrl = computed(() => post.value?.author_avatar_url || "");
 const canOpenAuthorProfile = computed(
-  () => isExampleMode.value || (!!post.value?.author && !post.value?.author_is_demo)
+  () => (exampleEnabled.value && isExampleMode.value) || !!post.value?.author,
 );
-const detailTags = computed(() => buildPostTags(post.value, { max: 4 }));
+const detailTags = computed(() => buildPostTags(post.value, { max: 5 }));
+const hasLocationCard = computed(() => {
+  const point = post.value?.location || {};
+  return Number.isFinite(Number(point.latitude)) && Number.isFinite(Number(point.longitude));
+});
+const locationCenter = computed(() => {
+  const point = post.value?.location || {};
+  return {
+    latitude: Number(point.latitude) || 0,
+    longitude: Number(point.longitude) || 0,
+  };
+});
+const locationMarkers = computed(() => {
+  if (!hasLocationCard.value) return [];
+  return [{
+    id: 1,
+    latitude: locationCenter.value.latitude,
+    longitude: locationCenter.value.longitude,
+    width: 28,
+    height: 36,
+    callout: {
+      content: post.value?.location_poi_name || post.value?.location_text || "位置",
+      display: "BYCLICK",
+      color: "#24104f",
+      fontSize: 12,
+      borderRadius: 999,
+      bgColor: "#ffffff",
+      padding: 8,
+    },
+  }];
+});
+const locationPoiTitle = computed(() => post.value?.location_poi_name || "位置已确认");
+const locationAddressText = computed(() => post.value?.location_address || post.value?.location_text || "");
+const locationSourceLabel = computed(() => (
+  post.value?.location_source === "current" ? "当前位置" : "搜索地点"
+));
 
 onLoad(async (options) => {
   if (!options?.id) {
@@ -242,7 +310,7 @@ const primaryButtonText = computed(() => {
     if (exampleIntentStatus.value === "selected") return "已模拟进入合作流程";
     return "模拟发起联系";
   }
-  if (post.value.author_is_demo) return "仅供浏览";
+  if (demoAccountsReadOnly.value && post.value.author_is_demo) return "仅供浏览";
   if (post.value.viewer_intent_status === "pending") return "已发起联系";
   if (post.value.viewer_intent_status === "frozen") return "等待当前合作结束";
   if (post.value.viewer_intent_status === "selected") return "已进入合作流程";
@@ -257,12 +325,12 @@ const currentStatusText = computed(() => {
       return "你已经把案例推进到了“合作进行中”状态，可以继续调试按钮文案、状态提示和页面结构。";
     }
     if (exampleIntentStatus.value === "pending") {
-      return "你已经在案例模式里发起联系。再次点击主按钮会推进到“合作进行中”，适合调试后续流程反馈。";
+      return "你已经在案例模式里发起联系，再点一次主按钮会进入“合作进行中”，适合调试后续流程反馈。";
     }
-    return "这是对端案例帖子。这里的收藏、联系和状态变化都是本地模拟，用来调试完整操作链路，不影响真实数据。";
+    return "这是一个对端案例帖子，所有联系与收藏行为都只在本地模拟，不影响真实数据。";
   }
-  if (post.value.author_is_demo) {
-    return "这是演示资料，只用于测试展示，不会进入正式合作流程。";
+  if (demoAccountsReadOnly.value && post.value.author_is_demo) {
+    return "这是演示资料，只用于浏览展示，不会进入正式合作流程。";
   }
   if (post.value.viewer_intent_status === "selected") {
     return "你已经进入合作流程，接下来请去合作进度页继续处理。";
@@ -274,10 +342,10 @@ const currentStatusText = computed(() => {
     return "你已经发起联系，等待对方确认。";
   }
   if (isTeacherFrozen.value) {
-    return `老师账号当前处于冻结期，冻结至 ${formatFreezeDeadline(session.state.freezeUntil)}。${session.state.freezeReason || "完成一单即可清零。"}`;
+    return `老师账号当前处于冻结期，冻结至 ${formatFreezeDeadline(session.state.freezeUntil)}。${session.state.freezeReason || "完成一单后会自动恢复。"}`
   }
   if (post.value.has_active_order) {
-    return "当前信息已有进行中的合作流程，你现在发起联系会先进入等待状态。";
+    return "当前信息已有进行中的合作流程，现在发起联系会先进入等待状态。";
   }
   return "当前信息可以立即发起联系。";
 });
@@ -295,6 +363,9 @@ const loadPost = async (id) => {
   try {
     const examplePost = getExamplePostById(id);
     if (examplePost) {
+      if (!exampleEnabled.value) {
+        throw new Error("案例模式暂未开放");
+      }
       post.value = examplePost;
       return;
     }
@@ -456,11 +527,6 @@ const formatMoney = (value) => {
   return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
 };
 
-const formatPercent = (value) => {
-  const amount = Number(value);
-  return Number.isFinite(amount) ? `${amount.toFixed(0)}%` : "0%";
-};
-
 const formatScore = (value) => {
   const amount = Number(value);
   return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
@@ -543,7 +609,7 @@ const submitIntent = async () => {
     return;
   }
 
-  if (post.value.author_is_demo) {
+  if (demoAccountsReadOnly.value && post.value.author_is_demo) {
     triggerHaptic("warning");
     uni.showToast({ title: "演示资料仅供浏览", icon: "none" });
     return;
@@ -604,12 +670,28 @@ const openAuthorProfile = async () => {
       })
     : "";
   const query = transitionId ? `&transitionId=${encodeURIComponent(transitionId)}` : "";
-  const idQuery = isExampleMode.value
-    ? `exampleId=${encodeURIComponent(currentPostId.value)}`
-    : `id=${post.value.author}`;
+
+  if (isExampleMode.value && exampleEnabled.value) {
+    uni.navigateTo({
+      url: `/pages/profile/public?exampleId=${encodeURIComponent(currentPostId.value)}${query}`,
+    });
+    return;
+  }
 
   uni.navigateTo({
-    url: `/pages/profile/public?${idQuery}${query}`,
+    url: `/pages/profile/public?id=${post.value.author}${query}`,
+  });
+};
+
+const openTencentLocation = () => {
+  if (!hasLocationCard.value) return;
+  triggerHaptic("tap");
+  uni.openLocation({
+    latitude: locationCenter.value.latitude,
+    longitude: locationCenter.value.longitude,
+    name: locationPoiTitle.value,
+    address: locationAddressText.value,
+    scale: 18,
   });
 };
 </script>
@@ -617,14 +699,14 @@ const openAuthorProfile = async () => {
 <style scoped>
 .page {
   min-height: 100vh;
-  padding: 24rpx;
+  padding: 32rpx 24rpx 48rpx;
   box-sizing: border-box;
-  background: linear-gradient(180deg, #faf5ff 0%, #ffffff 40%);
+  background: linear-gradient(180deg, var(--brand-surface-soft) 0%, #ffffff 40%, var(--brand-page-end-soft) 100%);
 }
 
 .detail-card,
 .state-box {
-  padding: 28rpx;
+  padding: 32rpx;
   border-radius: 28rpx;
   background: #ffffff;
   transition: opacity 180ms ease, transform 180ms ease;
@@ -647,7 +729,7 @@ const openAuthorProfile = async () => {
 .content,
 .status-text {
   display: block;
-  margin-top: 12rpx;
+  margin-top: 16rpx;
   font-size: 26rpx;
   line-height: 1.8;
   color: #5b5570;
@@ -656,14 +738,14 @@ const openAuthorProfile = async () => {
 .state-actions {
   display: flex;
   gap: 12rpx;
-  margin-top: 28rpx;
+  margin-top: 32rpx;
 }
 
 .top-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 20rpx;
+  gap: 24rpx;
 }
 
 .title-wrap {
@@ -696,51 +778,28 @@ const openAuthorProfile = async () => {
 .tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 12rpx;
-  margin-top: 18rpx;
+  gap: 14rpx;
+  margin-top: 22rpx;
 }
 
 .tag {
   padding: 10rpx 18rpx;
   border-radius: 9999rpx;
-  border: 1rpx solid transparent;
+  border: 1rpx solid #e5e7eb;
+  background: #f3f4f6;
+  color: #374151;
   font-size: 22rpx;
 }
 
-.tag--role {
-  background: #f3e8ff;
-  border-color: #e9d5ff;
-  color: #7e22ce;
-}
-
-.tag--location {
-  background: #eaf6ff;
-  border-color: #bae6fd;
-  color: #0369a1;
-}
-
-.tag--goal {
-  background: #feecec;
-  border-color: #fecaca;
-  color: #dc2626;
-}
-
-.tag--subject {
-  background: #ecfdf3;
-  border-color: #bbf7d0;
-  color: #15803d;
-}
-
-.tag--verification {
-  background: #fff4e8;
-  border-color: #fdba74;
-  color: #c2410c;
-}
-
+.tag--role,
+.tag--location,
+.tag--goal,
+.tag--subject,
+.tag--verification,
 .tag--metric {
   background: #f3f4f6;
   border-color: #e5e7eb;
-  color: #4b5563;
+  color: #374151;
 }
 
 .price-wrap {
@@ -758,20 +817,26 @@ const openAuthorProfile = async () => {
 .price-value {
   font-size: 36rpx;
   font-weight: 700;
-  color: #6d28d9;
+  color: var(--brand-primary-deep);
 }
 
 .publisher-card {
   display: flex;
-  gap: 16rpx;
-  margin-top: 24rpx;
-  padding: 22rpx;
+  gap: 18rpx;
+  margin-top: 32rpx;
+  padding: 24rpx;
   border-radius: 22rpx;
-  background: #faf5ff;
+  background: var(--brand-surface-soft);
 }
 
 .avatar-button {
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 9999rpx;
+  background: transparent;
 }
 
 .avatar-button.is-disabled {
@@ -786,8 +851,8 @@ const openAuthorProfile = async () => {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: linear-gradient(135deg, #ede9fe, #ddd6fe);
-  color: #6d28d9;
+  background: linear-gradient(135deg, var(--brand-surface-strong), rgba(var(--brand-primary-rgb), 0.3));
+  color: var(--brand-primary-deep);
 }
 
 .avatar-image {
@@ -798,14 +863,14 @@ const openAuthorProfile = async () => {
 .avatar-text {
   font-size: 32rpx;
   font-weight: 700;
-  color: #6d28d9;
+  color: var(--brand-primary-deep);
 }
 
 .publisher-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 10rpx;
 }
 
 .publisher-name {
@@ -822,12 +887,12 @@ const openAuthorProfile = async () => {
 .publisher-link {
   margin-top: 6rpx;
   font-size: 22rpx;
-  color: #6d28d9;
+  color: var(--brand-primary-deep);
 }
 
 .example-banner {
-  margin-top: 22rpx;
-  padding: 22rpx 24rpx;
+  margin-top: 28rpx;
+  padding: 24rpx 26rpx;
   border-radius: 22rpx;
   background: linear-gradient(135deg, #eff6ff, #ffffff);
   border: 1rpx solid rgba(59, 130, 246, 0.16);
@@ -848,14 +913,100 @@ const openAuthorProfile = async () => {
   color: #475569;
 }
 
-.section {
-  margin-top: 24rpx;
+.section,
+.location-panel {
+  margin-top: 32rpx;
+}
+
+.location-panel {
+  padding: 28rpx;
+  border-radius: 24rpx;
+  background:
+    linear-gradient(145deg, rgba(245, 241, 253, 0.96), rgba(255, 255, 255, 0.98));
+  border: 1rpx solid rgba(var(--brand-primary-rgb), 0.34);
+}
+
+.location-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18rpx;
+}
+
+.location-panel-poi {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #24104f;
+}
+
+.location-panel-text {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: var(--brand-primary-deep);
+}
+
+.location-panel-address {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 23rpx;
+  line-height: 1.7;
+  color: #64748b;
+}
+
+.location-chip {
+  flex-shrink: 0;
+  padding: 10rpx 18rpx;
+  border-radius: 9999rpx;
+  background: #ffffff;
+  font-size: 22rpx;
+  color: var(--brand-primary-deep);
+}
+
+.location-map {
+  width: 100%;
+  height: 260rpx;
+  border-radius: 20rpx;
+}
+
+.location-map-shell {
+  position: relative;
+  margin-top: 22rpx;
+  border-radius: 20rpx;
+  overflow: hidden;
+}
+
+.location-map-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  padding: 18rpx;
+  background: linear-gradient(180deg, rgba(36, 16, 79, 0.04), rgba(36, 16, 79, 0.28));
+}
+
+.location-map-overlay::after {
+  border: none !important;
+}
+
+.location-map-overlay-text {
+  display: inline-flex;
+  align-items: center;
+  padding: 10rpx 18rpx;
+  border-radius: 9999rpx;
+  background: rgba(255, 255, 255, 0.94);
+  font-size: 22rpx;
+  color: var(--brand-primary-deep);
+  font-weight: 600;
 }
 
 .action-row {
   display: flex;
   gap: 12rpx;
-  margin-top: 28rpx;
+  margin-top: 34rpx;
 }
 
 .primary-btn,
@@ -870,22 +1021,22 @@ const openAuthorProfile = async () => {
 }
 
 .primary-btn {
-  background: #7c3aed;
+  background: var(--brand-primary-strong);
   color: #ffffff;
 }
 
 .ghost-btn {
-  background: #f5f3ff;
-  color: #7c3aed;
+  background: var(--brand-surface);
+  color: var(--brand-primary-strong);
 }
 
 .ghost-btn.active {
-  background: #ede9fe;
-  color: #6d28d9;
+  background: var(--brand-surface-strong);
+  color: var(--brand-primary-deep);
 }
 
 .loading-card {
-  background: rgba(245, 243, 255, 0.85);
+  background: rgba(245, 239, 253, 0.85);
 }
 
 .skeleton-line,

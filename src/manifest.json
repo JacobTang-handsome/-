@@ -54,6 +54,14 @@
         "setting" : {
             "urlCheck" : false
         },
+        "permission" : {
+            "scope.userLocation" : {
+                "desc" : "用于发帖时获取当前位置并展示地图位置"
+            }
+        },
+        "requiredPrivateInfos" : [
+            "getLocation"
+        ],
         "usingComponents" : true
     },
     "mp-alipay" : {

@@ -1,10 +1,21 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
 
-from .views import MeView, WeChatLoginView
+from .views import (
+    MeView,
+    PhoneLoginView,
+    PhoneRequestCodeView,
+    PlatformSettingsPublicView,
+    WeChatBindView,
+    WeChatLoginView,
+)
 
 urlpatterns = [
+    path('public/platform-settings/', PlatformSettingsPublicView.as_view(), name='public-platform-settings'),
+    path('auth/phone/request-code/', PhoneRequestCodeView.as_view(), name='auth-phone-request-code'),
+    path('auth/phone/login/', PhoneLoginView.as_view(), name='auth-phone-login'),
     path('auth/wechat/', WeChatLoginView.as_view(), name='auth-wechat'),
+    path('auth/wechat/bind/', WeChatBindView.as_view(), name='auth-wechat-bind'),
     path('auth/token/refresh/', TokenRefreshView.as_view(), name='token-refresh'),
     path('users/me/', MeView.as_view(), name='users-me'),
 ]

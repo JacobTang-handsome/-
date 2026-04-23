@@ -10,53 +10,179 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from wallet.models import Wallet
 
-from .models import CustomUser
+from .auth_services import (
+    build_wechat_bind_token,
+    ensure_wechat_binding,
+    get_or_create_user_by_phone,
+    get_user_by_phone,
+    get_user_by_wechat_openid,
+    issue_phone_verification_code,
+    parse_wechat_bind_token,
+    verify_phone_code,
+)
+from .models import CustomUser, PhoneVerificationCode
+from .platform import get_platform_settings, get_public_platform_settings_summary
 from .serializers import UserSerializer
 
 logger = logging.getLogger(__name__)
 
 
-class WeChatLoginView(APIView):
+def _validate_role(role):
+    if role not in {CustomUser.Role.TEACHER, CustomUser.Role.EMPLOYER}:
+        raise ValueError('missing or invalid role')
+    return role
+
+
+def _auth_response(user):
+    refresh = RefreshToken.for_user(user)
+    return Response(
+        {
+            'access': str(refresh.access_token),
+            'refresh': str(refresh),
+            'user': UserSerializer(user).data,
+        }
+    )
+
+
+class PlatformSettingsPublicView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        return Response(get_public_platform_settings_summary())
+
+
+class PhoneRequestCodeView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
 
     def post(self, request):
+        phone = request.data.get('phone')
+        purpose = (request.data.get('purpose') or PhoneVerificationCode.Purpose.LOGIN).strip()
+        platform_settings = get_platform_settings()
+
+        if purpose == PhoneVerificationCode.Purpose.LOGIN and not platform_settings.enable_phone_login:
+            return Response(
+                {'detail': 'Phone login is currently disabled.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if purpose == PhoneVerificationCode.Purpose.BIND:
+            bind_token = request.data.get('bind_token')
+            if not bind_token:
+                return Response({'detail': 'missing bind_token'}, status=status.HTTP_400_BAD_REQUEST)
+            if not platform_settings.enable_wechat_login:
+                return Response(
+                    {'detail': 'WeChat login is currently disabled.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            try:
+                parse_wechat_bind_token(bind_token)
+            except ValueError as exc:
+                return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        elif purpose != PhoneVerificationCode.Purpose.LOGIN:
+            return Response({'detail': 'invalid purpose'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            _, payload = issue_phone_verification_code(phone=phone, purpose=purpose)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(payload, status=status.HTTP_201_CREATED)
+
+
+class PhoneLoginView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        platform_settings = get_platform_settings()
+        if not platform_settings.enable_phone_login:
+            return Response(
+                {'detail': 'Phone login is currently disabled.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        phone = request.data.get('phone')
+        code = request.data.get('code')
+        role = request.data.get('role')
+        if not phone:
+            return Response({'detail': 'missing phone'}, status=status.HTTP_400_BAD_REQUEST)
+        if not code:
+            return Response({'detail': 'missing code'}, status=status.HTTP_400_BAD_REQUEST)
+
+        existing_user = None
+        try:
+            existing_user = get_user_by_phone(phone)
+            if existing_user is None:
+                role = _validate_role(role)
+            verify_phone_code(phone=phone, purpose=PhoneVerificationCode.Purpose.LOGIN, code=code)
+            user, _ = get_or_create_user_by_phone(
+                phone=phone,
+                role=existing_user.role if existing_user else role,
+            )
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return _auth_response(user)
+
+
+class WeChatLoginView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        platform_settings = get_platform_settings()
+        if not platform_settings.enable_wechat_login:
+            return Response(
+                {'detail': 'WeChat login is currently disabled.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         code = request.data.get('code')
         role = request.data.get('role')
         if not code:
             return Response({'detail': 'missing code'}, status=status.HTTP_400_BAD_REQUEST)
-        if role not in {CustomUser.Role.TEACHER, CustomUser.Role.EMPLOYER}:
-            return Response({'detail': 'missing or invalid role'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            role = _validate_role(role)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        if settings.WECHAT_MOCK_LOGIN or not (settings.WECHAT_MINI_APPID and settings.WECHAT_MINI_SECRET):
-            openid = f'mock_{code[:48]}'
-            logger.warning('Using mock WeChat openid because the real Mini Program config is missing.')
+        if settings.WECHAT_MOCK_LOGIN:
+            openid = f'mock_{str(code)[:48]}'
+            unionid = ''
+            logger.warning('Using mock WeChat openid because WECHAT_MOCK_LOGIN is enabled.')
         else:
-            openid = self._code_to_session(code)
-            if not openid:
+            session_payload = self._code_to_session(code)
+            if not session_payload or not session_payload.get('openid'):
                 return Response({'detail': 'wechat login failed'}, status=status.HTTP_400_BAD_REQUEST)
+            openid = session_payload['openid']
+            unionid = session_payload.get('unionid', '')
 
-        user, created = CustomUser.objects.get_or_create(
-            wechat_openid=openid,
-            defaults={'is_active': True, 'role': role},
-        )
-        if created:
-            user.nickname = '新用户'
-            user.save(update_fields=['nickname'])
+        user = get_user_by_wechat_openid(openid)
+        if user:
+            if not user.role:
+                user.role = role
+                user.save(update_fields=['role'])
+            return _auth_response(user)
 
-        if not user.role:
-            user.role = role
-            user.save(update_fields=['role'])
-
-        refresh = RefreshToken.for_user(user)
+        bind_token = build_wechat_bind_token(openid=openid, role=role, unionid=unionid)
         return Response(
             {
-                'access': str(refresh.access_token),
-                'refresh': str(refresh),
-                'user': UserSerializer(user).data,
-            }
+                'needs_phone_bind': True,
+                'bind_token': bind_token,
+                'wechat_profile_preview': {
+                    'provider': 'wechat_mp',
+                    'identifier_suffix': openid[-6:],
+                },
+            },
+            status=status.HTTP_200_OK,
         )
 
     def _code_to_session(self, code):
+        if not (settings.WECHAT_MINI_APPID and settings.WECHAT_MINI_SECRET):
+            logger.warning('WeChat login rejected because Mini Program credentials are not configured.')
+            return None
+
         url = 'https://api.weixin.qq.com/sns/jscode2session'
         params = {
             'appid': settings.WECHAT_MINI_APPID,
@@ -73,7 +199,46 @@ class WeChatLoginView(APIView):
         if data.get('errcode'):
             logger.warning('WeChat returned an error: %s', data)
             return None
-        return data.get('openid')
+        return data
+
+
+class WeChatBindView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        platform_settings = get_platform_settings()
+        if not platform_settings.enable_wechat_login:
+            return Response(
+                {'detail': 'WeChat login is currently disabled.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        bind_token = request.data.get('bind_token')
+        phone = request.data.get('phone')
+        code = request.data.get('code')
+        if not bind_token:
+            return Response({'detail': 'missing bind_token'}, status=status.HTTP_400_BAD_REQUEST)
+        if not phone:
+            return Response({'detail': 'missing phone'}, status=status.HTTP_400_BAD_REQUEST)
+        if not code:
+            return Response({'detail': 'missing code'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            payload = parse_wechat_bind_token(bind_token)
+            verify_phone_code(phone=phone, purpose=PhoneVerificationCode.Purpose.BIND, code=code)
+            existing_user = get_user_by_phone(phone)
+            role = existing_user.role if existing_user else _validate_role(payload.get('role'))
+            user, _ = get_or_create_user_by_phone(phone=phone, role=role)
+            ensure_wechat_binding(
+                user=user,
+                openid=payload['openid'],
+                unionid=payload.get('unionid', ''),
+            )
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return _auth_response(user)
 
 
 class MeView(APIView):
@@ -81,6 +246,7 @@ class MeView(APIView):
 
     def get(self, request):
         user = request.user
-        wallet, _ = Wallet.objects.get_or_create(user=user)
-        data = {**UserSerializer(user).data, 'wallet_balance': str(wallet.balance)}
+        wallet = Wallet.objects.filter(user=user).only('balance').first()
+        wallet_balance = str(wallet.balance) if wallet else '0.00'
+        data = {**UserSerializer(user).data, 'wallet_balance': wallet_balance}
         return Response(data)

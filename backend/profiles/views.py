@@ -1,11 +1,14 @@
+from django.core.files.storage import default_storage
 from django.utils import timezone
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from interactions.services import create_system_message
 from posts.models import Post
+from posts.query import annotate_post_queryset
 from posts.serializers import PostSerializer
 from users.models import CustomUser
 
@@ -17,7 +20,7 @@ from .serializers import (
     ResumeSerializer,
     UserProfileSerializer,
 )
-from .services import verify_chsi_identity
+from .services import verify_education_identity
 
 
 class UserProfileViewSet(viewsets.ModelViewSet):
@@ -61,6 +64,26 @@ class ResumeViewSet(viewsets.ModelViewSet):
             content='你的老师简历信息刚刚更新成功。',
         )
 
+    @action(detail=False, methods=['post'], parser_classes=[MultiPartParser, FormParser])
+    def upload_verification_material(self, request):
+        self._ensure_teacher()
+        upload = request.FILES.get('file')
+        if not upload:
+            return Response({'detail': '请上传认证材料图片。'}, status=status.HTTP_400_BAD_REQUEST)
+
+        content_type = (upload.content_type or '').lower()
+        if content_type and not content_type.startswith('image/'):
+            return Response({'detail': '认证材料仅支持图片文件。'}, status=status.HTTP_400_BAD_REQUEST)
+
+        suffix = upload.name.rsplit('.', 1)[-1].lower() if '.' in upload.name else 'jpg'
+        safe_suffix = suffix if suffix in {'jpg', 'jpeg', 'png', 'webp'} else 'jpg'
+        filename = f'education_verifications/user_{request.user.id}/{timezone.now():%Y%m%d%H%M%S%f}.{safe_suffix}'
+        stored_path = default_storage.save(filename, upload)
+        url = default_storage.url(stored_path)
+        if not url.startswith('http'):
+            url = request.build_absolute_uri(url)
+        return Response({'url': url, 'path': stored_path})
+
     @action(detail=False, methods=['post'])
     def verify_chsi(self, request):
         self._ensure_teacher()
@@ -68,20 +91,33 @@ class ResumeViewSet(viewsets.ModelViewSet):
         if not resume:
             return Response({'detail': '请先完善个人简历后再进行学历认证。'}, status=status.HTTP_400_BAD_REQUEST)
 
+        method = (request.data.get('method') or request.data.get('education_verification_method') or '').strip()
         verification_code = (request.data.get('verification_code') or '').strip()
-        result = verify_chsi_identity(
+        material_urls = request.data.get('material_urls') or request.data.get('education_verification_materials') or []
+        cuhksz_identifier = (request.data.get('cuhksz_identifier') or '').strip()
+
+        result = verify_education_identity(
             real_name=request.user.nickname or request.user.username,
             school=resume.school,
             graduation_year=resume.graduation_year,
+            method=method,
             verification_code=verification_code,
+            material_urls=material_urls,
+            cuhksz_identifier=cuhksz_identifier,
         )
 
+        resume.education_verification_method = method
+        resume.education_verification_materials = material_urls if isinstance(material_urls, list) else []
+        resume.cuhksz_identifier = cuhksz_identifier
         resume.chsi_verification_status = result['status']
         resume.chsi_verification_note = result['note']
         resume.chsi_last_verified_at = timezone.now()
         resume.chsi_payload = result['payload']
         resume.save(
             update_fields=[
+                'education_verification_method',
+                'education_verification_materials',
+                'cuhksz_identifier',
                 'chsi_verification_status',
                 'chsi_verification_note',
                 'chsi_last_verified_at',
@@ -133,18 +169,24 @@ class PublicProfileDetailView(APIView):
         )
 
         if viewer.id == target_user.id:
-            return queryset.order_by('-created_at')
+            return annotate_post_queryset(queryset.order_by('-created_at'), viewer=viewer)
 
         if viewer.role == CustomUser.Role.TEACHER:
-            return queryset.filter(
-                author__role=CustomUser.Role.EMPLOYER,
-                post_type=Post.PostType.PARENT,
-            ).order_by('-created_at')
+            return annotate_post_queryset(
+                queryset.filter(
+                    author__role=CustomUser.Role.EMPLOYER,
+                    post_type=Post.PostType.PARENT,
+                ).order_by('-created_at'),
+                viewer=viewer,
+            )
 
-        return queryset.filter(
-            author__role=CustomUser.Role.TEACHER,
-            post_type=Post.PostType.STUDENT,
-        ).order_by('-created_at')
+        return annotate_post_queryset(
+            queryset.filter(
+                author__role=CustomUser.Role.TEACHER,
+                post_type=Post.PostType.STUDENT,
+            ).order_by('-created_at'),
+            viewer=viewer,
+        )
 
     def _safe_related(self, user, attr_name):
         try:
@@ -153,7 +195,11 @@ class PublicProfileDetailView(APIView):
             return None
 
     def get(self, request, user_id):
-        target_user = CustomUser.objects.filter(id=user_id, is_blacklisted=False).first()
+        target_user = (
+            CustomUser.objects.select_related('profile', 'resume')
+            .filter(id=user_id, is_blacklisted=False)
+            .first()
+        )
         if not target_user:
             return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
 

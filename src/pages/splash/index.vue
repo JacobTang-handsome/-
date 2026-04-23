@@ -4,18 +4,14 @@
     <view class="glow glow-bottom"></view>
 
     <view class="content" :class="{ 'is-leaving': isLeaving }">
-      <view class="bird-frame">
-        <image class="bird-image" src="/static/student-role-bird.png" mode="aspectFit" />
-      </view>
+      <image class="hero-image" :src="birdSrc" mode="aspectFit" @load="handleBirdLoad" @error="handleBirdError" />
 
-      <view class="copy">
-        <text class="title">欢迎来到家教平台</text>
-        <text class="subtitle">优质老师与家长需求，马上开始匹配</text>
-      </view>
+      <text class="title">{{ titleText }}</text>
+      <text class="subtitle">{{ subtitleText }}</text>
 
-      <view class="brand-pill">
-        <view class="brand-dot"></view>
-        <text class="brand-text">正在进入首页</text>
+      <view class="status-pill">
+        <view class="status-dot"></view>
+        <text class="status-text">{{ statusText }}</text>
       </view>
     </view>
   </view>
@@ -25,14 +21,28 @@
 import { ref } from "vue";
 import { onLoad, onUnload } from "@dcloudio/uni-app";
 
+import { splashBirdSrc, teacherRoleBirdSrc } from "@/constants/static-images";
 import { useSessionStore } from "@/store/session";
 
 const session = useSessionStore();
 const isLeaving = ref(false);
+const birdSrc = ref(splashBirdSrc);
+const titleText = "\u6b22\u8fce\u6765\u5230\u5bb6\u6559\u4fe1\u606f\u5e73\u53f0";
+const subtitleText = "\u4f18\u8d28\u8001\u5e08\u4e0e\u5bb6\u957f\u9700\u6c42\uff0c\u9a6c\u4e0a\u5f00\u59cb\u5339\u914d";
+const statusText = "\u6b63\u5728\u8fdb\u5165\u9996\u9875";
+
+const MIN_SPLASH_STAY = 1800;
+const EXIT_DURATION = 320;
+const IMAGE_READY_TIMEOUT = 1200;
+
+const isImageReady = ref(false);
+const hasMinStayElapsed = ref(false);
 
 let revealTimer = null;
 let leaveTimer = null;
+let imageReadyTimer = null;
 let destroyed = false;
+let leaveStarted = false;
 
 const enterHome = () => {
   if (destroyed) return;
@@ -47,40 +57,68 @@ const enterHome = () => {
   });
 };
 
+const startLeave = () => {
+  if (destroyed || leaveStarted || !hasMinStayElapsed.value || !isImageReady.value) return;
+
+  leaveStarted = true;
+  isLeaving.value = true;
+  leaveTimer = setTimeout(() => {
+    enterHome();
+  }, EXIT_DURATION);
+};
+
+const handleBirdLoad = () => {
+  isImageReady.value = true;
+  startLeave();
+};
+
+const handleBirdError = (event) => {
+  console.warn("Splash image failed to load", event);
+  if (birdSrc.value !== teacherRoleBirdSrc) {
+    birdSrc.value = teacherRoleBirdSrc;
+    return;
+  }
+  isImageReady.value = true;
+  startLeave();
+};
+
 onLoad(() => {
   session.initSession().catch((error) => {
     console.error("Session init failed in splash page", error);
   });
 
   revealTimer = setTimeout(() => {
-    isLeaving.value = true;
+    hasMinStayElapsed.value = true;
+    startLeave();
+  }, MIN_SPLASH_STAY);
 
-    leaveTimer = setTimeout(() => {
-      enterHome();
-    }, 320);
-  }, 1000);
+  imageReadyTimer = setTimeout(() => {
+    isImageReady.value = true;
+    startLeave();
+  }, IMAGE_READY_TIMEOUT);
 });
 
 onUnload(() => {
   destroyed = true;
   if (revealTimer) clearTimeout(revealTimer);
   if (leaveTimer) clearTimeout(leaveTimer);
+  if (imageReadyTimer) clearTimeout(imageReadyTimer);
   revealTimer = null;
   leaveTimer = null;
+  imageReadyTimer = null;
 });
 </script>
 
 <style scoped>
 .splash-page {
   position: relative;
-  height: 100vh;
   min-height: 100vh;
   overflow: hidden;
-  opacity: 1;
   background:
-    radial-gradient(circle at 50% 18%, rgba(210, 179, 255, 0.4), rgba(210, 179, 255, 0) 28%),
-    radial-gradient(circle at 20% 82%, rgba(237, 215, 255, 0.52), rgba(237, 215, 255, 0) 26%),
-    linear-gradient(180deg, #fffdfd 0%, #fdf8ff 52%, #ffffff 100%);
+    radial-gradient(circle at 18% 20%, rgba(215, 192, 255, 0.45), rgba(215, 192, 255, 0) 24%),
+    radial-gradient(circle at 82% 78%, rgba(255, 221, 231, 0.4), rgba(255, 221, 231, 0) 24%),
+    linear-gradient(180deg, #fffefe 0%, #fdf9ff 54%, #fffefe 100%);
+  opacity: 1;
   transition: opacity 320ms ease;
 }
 
@@ -88,121 +126,97 @@ onUnload(() => {
   opacity: 0;
 }
 
+.glow {
+  position: absolute;
+  border-radius: 9999rpx;
+  filter: blur(18rpx);
+}
+
+.glow-top {
+  top: 120rpx;
+  left: -80rpx;
+  width: 300rpx;
+  height: 300rpx;
+  background: radial-gradient(circle, rgba(198, 156, 255, 0.34), rgba(198, 156, 255, 0));
+}
+
+.glow-bottom {
+  right: -90rpx;
+  bottom: 180rpx;
+  width: 340rpx;
+  height: 340rpx;
+  background: radial-gradient(circle, rgba(243, 205, 255, 0.34), rgba(243, 205, 255, 0));
+}
+
 .content {
   position: relative;
   z-index: 2;
-  height: 100%;
   min-height: 100vh;
-  padding: 120rpx 48rpx 110rpx;
+  padding: 88rpx 40rpx 112rpx;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  transform: scale(1);
-  transition:
-    opacity 320ms ease,
-    transform 320ms ease;
+  transition: opacity 320ms ease, transform 320ms ease;
 }
 
 .content.is-leaving {
   opacity: 0;
-  transform: scale(1.04);
+  transform: scale(1.03);
 }
 
-.glow {
-  position: absolute;
-  border-radius: 9999rpx;
-  filter: blur(18rpx);
-  opacity: 0.82;
-}
-
-.glow-top {
-  top: 140rpx;
-  left: -60rpx;
-  width: 280rpx;
-  height: 280rpx;
-  background: radial-gradient(circle, rgba(194, 144, 255, 0.42), rgba(194, 144, 255, 0));
-}
-
-.glow-bottom {
-  right: -80rpx;
-  bottom: 180rpx;
-  width: 320rpx;
-  height: 320rpx;
-  background: radial-gradient(circle, rgba(242, 199, 255, 0.42), rgba(242, 199, 255, 0));
-}
-
-.bird-frame {
-  width: 430rpx;
-  height: 430rpx;
-  border-radius: 9999rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(248, 240, 255, 0.92));
-  box-shadow:
-    0 28rpx 72rpx rgba(118, 77, 179, 0.14),
-    inset 0 0 0 2rpx rgba(255, 255, 255, 0.78);
-  animation: birdFloat 1.4s ease-in-out infinite;
-}
-
-.bird-image {
-  width: 360rpx;
-  height: 360rpx;
-}
-
-.copy {
-  margin-top: 40rpx;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
+.hero-image {
+  width: 620rpx;
+  height: 620rpx;
+  display: block;
+  animation: birdFloat 1.8s ease-in-out infinite;
 }
 
 .title {
-  font-size: 40rpx;
+  margin-top: 24rpx;
+  font-size: 42rpx;
   font-weight: 700;
-  color: #5e3a98;
-  letter-spacing: 2rpx;
+  color: #5d3a97;
+  text-align: center;
 }
 
 .subtitle {
   margin-top: 16rpx;
-  font-size: 24rpx;
+  font-size: 26rpx;
   line-height: 1.7;
   color: #8b7a9d;
+  text-align: center;
 }
 
-.brand-pill {
+.status-pill {
   margin-top: 34rpx;
   padding: 16rpx 24rpx;
   border-radius: 9999rpx;
   display: flex;
   align-items: center;
   gap: 12rpx;
-  background: rgba(255, 255, 255, 0.82);
-  box-shadow: 0 18rpx 40rpx rgba(126, 87, 194, 0.08);
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 16rpx 36rpx rgba(126, 87, 194, 0.08);
 }
 
-.brand-dot {
+.status-dot {
   width: 14rpx;
   height: 14rpx;
   border-radius: 9999rpx;
-  background: #8b5cf6;
+  background: var(--brand-primary-strong);
   animation: pulse 1s ease-in-out infinite;
 }
 
-.brand-text {
+.status-text {
   font-size: 22rpx;
   color: #7b6f90;
-  letter-spacing: 1rpx;
 }
 
 @keyframes birdFloat {
   0%,
   100% {
-    transform: translateY(0) scale(0.99);
+    transform: translateY(0) scale(0.995);
   }
 
   50% {

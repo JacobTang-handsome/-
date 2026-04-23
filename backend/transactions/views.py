@@ -1,10 +1,13 @@
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from interactions.services import create_system_message
+from posts.models import Post
+from posts.query import annotate_post_queryset, bump_post_list_cache_version
+from users.platform import get_platform_settings
 from users.ranking import enqueue_teacher_score_refresh
 
 from .models import HireIntent, MatchOrder, OrderReport, VerifiedReview, WalletLedger
@@ -19,15 +22,34 @@ from .services import (
     ACTIVE_ORDER_STATUSES,
     confirm_fail,
     confirm_success,
-    finalize_expired_orders_for_user,
     is_teacher_temporarily_frozen,
     pay_candidate_deposit,
     pay_publisher_deposit,
-    recompute_user_metrics,
     resolve_report,
+    schedule_user_metrics_refresh,
     select_hire_intent,
     touch_user_activity,
 )
+
+
+def annotated_post_prefetch(viewer):
+    return Prefetch(
+        'post',
+        queryset=annotate_post_queryset(
+            Post.objects.select_related('author'),
+            viewer=viewer,
+        ),
+    )
+
+
+def annotated_intent_post_prefetch(viewer):
+    return Prefetch(
+        'intent__post',
+        queryset=annotate_post_queryset(
+            Post.objects.select_related('author'),
+            viewer=viewer,
+        ),
+    )
 
 
 class HireIntentViewSet(viewsets.ModelViewSet):
@@ -35,7 +57,18 @@ class HireIntentViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        queryset = HireIntent.objects.select_related('post', 'candidate_user', 'publisher_user', 'order')
+        queryset = (
+            HireIntent.objects.select_related(
+                'candidate_user',
+                'candidate_user__profile',
+                'candidate_user__resume',
+                'publisher_user',
+                'publisher_user__profile',
+                'publisher_user__resume',
+                'order',
+            )
+            .prefetch_related(annotated_post_prefetch(self.request.user))
+        )
         scope = self.request.query_params.get('scope')
         if scope == 'received':
             return queryset.filter(publisher_user=self.request.user)
@@ -47,6 +80,7 @@ class HireIntentViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         post = serializer.validated_data['post']
+        platform_settings = get_platform_settings()
 
         if not post.is_active:
             return Response({'detail': 'Cannot join an inactive post.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -63,12 +97,10 @@ class HireIntentViewSet(viewsets.ModelViewSet):
                 },
                 status=status.HTTP_403_FORBIDDEN,
             )
-        if post.author.is_demo:
+        if platform_settings.demo_accounts_read_only and (post.author.is_demo or request.user.is_demo):
             return Response({'detail': 'Demo profiles are view-only and cannot enter the order flow.'}, status=status.HTTP_400_BAD_REQUEST)
         if post.author.role == request.user.role:
             return Response({'detail': 'You can only join posts from the opposite role.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        finalize_expired_orders_for_user(post.author)
 
         active_statuses = [
             HireIntent.Status.PENDING,
@@ -84,10 +116,11 @@ class HireIntentViewSet(viewsets.ModelViewSet):
             publisher_user=post.author,
             status=HireIntent.Status.FROZEN if has_active_order else HireIntent.Status.PENDING,
         )
+        bump_post_list_cache_version()
         create_system_message(
             recipient=post.author,
-            title='收到新的竞选申请',
-            content=f'《{post.subject}》收到了新的竞选申请，请前往订单中心查看。',
+            title='Received a new application',
+            content=f'Your post "{post.subject}" received a new candidate.',
         )
         touch_user_activity(request.user)
         return Response(self.get_serializer(intent).data, status=status.HTTP_201_CREATED)
@@ -111,6 +144,7 @@ class HireIntentViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'Only available intents can be rejected.'}, status=status.HTTP_400_BAD_REQUEST)
         intent.status = HireIntent.Status.REJECTED
         intent.save(update_fields=['status', 'updated_at'])
+        bump_post_list_cache_version()
         return Response(self.get_serializer(intent).data)
 
     @action(detail=True, methods=['post'])
@@ -122,6 +156,7 @@ class HireIntentViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'Only available intents can be withdrawn.'}, status=status.HTTP_400_BAD_REQUEST)
         intent.status = HireIntent.Status.WITHDRAWN
         intent.save(update_fields=['status', 'updated_at'])
+        bump_post_list_cache_version()
         return Response(self.get_serializer(intent).data)
 
 
@@ -130,14 +165,29 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        finalize_expired_orders_for_user(self.request.user)
-        return MatchOrder.objects.select_related(
-            'post',
-            'publisher_user',
-            'candidate_user',
-            'intent',
-            'contact_unlock',
-        ).filter(Q(publisher_user=self.request.user) | Q(candidate_user=self.request.user))
+        return (
+            MatchOrder.objects.select_related(
+                'publisher_user',
+                'publisher_user__profile',
+                'publisher_user__resume',
+                'candidate_user',
+                'candidate_user__profile',
+                'candidate_user__resume',
+                'intent',
+                'intent__candidate_user',
+                'intent__candidate_user__profile',
+                'intent__candidate_user__resume',
+                'intent__publisher_user',
+                'intent__publisher_user__profile',
+                'intent__publisher_user__resume',
+                'contact_unlock',
+            )
+            .prefetch_related(
+                annotated_post_prefetch(self.request.user),
+                annotated_intent_post_prefetch(self.request.user),
+            )
+            .filter(Q(publisher_user=self.request.user) | Q(candidate_user=self.request.user))
+        )
 
     @action(detail=True, methods=['post'], url_path='pay-publisher-deposit')
     def pay_publisher_deposit(self, request, pk=None):
@@ -191,9 +241,10 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
         order.save(update_fields=['status', 'updated_at'])
         create_system_message(
             recipient=report.reported_user,
-            title='订单已被举报',
-            content='对方已在冷却期内发起举报，平台会尽快完成审核。',
+            title='Order has been reported',
+            content='The counterparty reported this order during the cooling period.',
         )
+        bump_post_list_cache_version()
         return Response(OrderReportSerializer(report, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
 
@@ -202,7 +253,24 @@ class VerifiedReviewViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        queryset = VerifiedReview.objects.select_related('order', 'reviewer', 'reviewee')
+        queryset = VerifiedReview.objects.select_related(
+            'order',
+            'order__post',
+            'order__publisher_user',
+            'order__publisher_user__profile',
+            'order__publisher_user__resume',
+            'order__candidate_user',
+            'order__candidate_user__profile',
+            'order__candidate_user__resume',
+            'order__intent',
+            'order__contact_unlock',
+            'reviewer',
+            'reviewer__profile',
+            'reviewer__resume',
+            'reviewee',
+            'reviewee__profile',
+            'reviewee__resume',
+        ).filter(is_verified=True)
         user_id = self.request.query_params.get('user_id')
         if user_id:
             queryset = queryset.filter(reviewee_id=user_id)
@@ -212,8 +280,7 @@ class VerifiedReviewViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         review = serializer.save(reviewer=self.request.user, is_verified=True)
-        recompute_user_metrics(review.reviewee)
-        recompute_user_metrics(review.reviewer)
+        schedule_user_metrics_refresh(review.reviewee_id, review.reviewer_id)
         enqueue_teacher_score_refresh(review.reviewee, trigger_reason='review_submitted')
 
 
@@ -222,7 +289,15 @@ class OrderReportViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        queryset = OrderReport.objects.select_related('order', 'reporter', 'reported_user')
+        queryset = OrderReport.objects.select_related(
+            'order',
+            'reporter',
+            'reporter__profile',
+            'reporter__resume',
+            'reported_user',
+            'reported_user__profile',
+            'reported_user__resume',
+        )
         if self.request.user.is_staff:
             return queryset
         return queryset.filter(Q(reporter=self.request.user) | Q(reported_user=self.request.user))
@@ -234,9 +309,10 @@ class OrderReportViewSet(viewsets.ModelViewSet):
         order.save(update_fields=['status', 'updated_at'])
         create_system_message(
             recipient=report.reported_user,
-            title='订单已被举报',
-            content='对方已在冷却期内发起举报，平台会尽快完成审核。',
+            title='Order has been reported',
+            content='The counterparty reported this order during the cooling period.',
         )
+        bump_post_list_cache_version()
 
     @action(detail=True, methods=['post'], permission_classes=[permissions.IsAdminUser])
     def resolve(self, request, pk=None):
@@ -256,7 +332,12 @@ class WalletLedgerViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        queryset = WalletLedger.objects.select_related('user', 'order')
+        queryset = WalletLedger.objects.select_related(
+            'user',
+            'user__profile',
+            'user__resume',
+            'order',
+        )
         if self.request.user.is_staff:
             return queryset
         return queryset.filter(Q(user=self.request.user) | Q(user__isnull=True))

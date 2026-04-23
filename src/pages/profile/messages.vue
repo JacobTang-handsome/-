@@ -128,18 +128,18 @@ const markAsRead = async (message) => {
 <style scoped>
 .messages-page { min-height: 100vh; padding: 24rpx; box-sizing: border-box; background: #ffffff; }
 .tab-row { display: flex; gap: 16rpx; margin-bottom: 20rpx; }
-.tab-btn { flex: 1; padding: 18rpx; border-radius: 18rpx; background: #f5f3ff; color: #6d28d9; font-size: 26rpx; }
-.tab-btn.active { background: #7c3aed; color: #fff; }
+.tab-btn { flex: 1; padding: 18rpx; border-radius: 18rpx; background: var(--brand-surface); color: var(--brand-primary-deep); font-size: 26rpx; }
+.tab-btn.active { background: var(--brand-primary-strong); color: #fff; }
 .state-box { display: flex; flex-direction: column; align-items: center; gap: 18rpx; padding: 60rpx 32rpx; border-radius: 24rpx; background: #ffffff; text-align: center; }
 .state-title { font-size: 30rpx; font-weight: 600; color: #2e1065; }
 .state-subtitle { font-size: 24rpx; line-height: 1.6; color: #6b7280; }
 .messages-list { display: flex; flex-direction: column; gap: 20rpx; }
 .message-item { padding: 24rpx; border-radius: 24rpx; background: #ffffff; }
-.message-item.unread { box-shadow: inset 0 0 0 2rpx rgba(124, 58, 237, 0.14); }
+.message-item.unread { box-shadow: inset 0 0 0 2rpx rgba(var(--brand-primary-rgb), 0.14); }
 .message-head { display: flex; justify-content: space-between; gap: 16rpx; }
 .message-title { display: block; font-size: 30rpx; font-weight: 600; color: #2e1065; }
 .message-from { display: block; margin-top: 8rpx; font-size: 22rpx; color: #6b7280; }
-.message-time { font-size: 22rpx; color: #a78bfa; }
+.message-time { font-size: 22rpx; color: rgba(var(--brand-primary-rgb), 0.82); }
 .message-content { display: block; margin-top: 16rpx; font-size: 26rpx; line-height: 1.6; color: #374151; }
 .skeleton-line { border-radius: 18rpx; }
 .title-line { width: 52%; height: 40rpx; }

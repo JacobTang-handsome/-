@@ -1,9 +1,22 @@
 import { reactive, readonly } from 'vue';
 
 import { listFavorites } from '../api/interactions';
-import { getMe } from '../api/user';
+import { getPublicPlatformSettings, getMe } from '../api/user';
 import { getHapticsEnabled, setHapticsEnabled as persistHapticsEnabled } from '../utils/haptics';
 import { clearTokens, getAccessToken, setTokens } from '../utils/token';
+
+const DEFAULT_PLATFORM_SETTINGS = Object.freeze({
+  enable_phone_login: false,
+  enable_wechat_login: true,
+  enable_guest_mode: true,
+  enable_example_mode: false,
+  allow_teacher_publish_without_complete_profile: false,
+  allow_employer_publish_without_complete_profile: false,
+  require_post_review: true,
+  demo_accounts_read_only: true,
+  enable_teacher_freeze_rule: true,
+  chsi_verification_mode: 'disabled',
+});
 
 const state = reactive({
   initialized: false,
@@ -22,14 +35,27 @@ const state = reactive({
   favoritePostIds: [],
   favoritesLoading: false,
   hapticsEnabled: true,
+  platformSettings: { ...DEFAULT_PLATFORM_SETTINGS },
+  platformSettingsLoading: false,
+  platformSettingsError: '',
 });
 
 let mePromise = null;
 let favoritesPromise = null;
+let platformSettingsPromise = null;
 
 function normalizeFavoriteIds(payload) {
   const rows = Array.isArray(payload) ? payload : payload?.results || [];
   return rows.map((item) => item.post);
+}
+
+function mergePlatformSettings(partial = {}) {
+  state.platformSettings = {
+    ...DEFAULT_PLATFORM_SETTINGS,
+    ...(state.platformSettings || {}),
+    ...(partial || {}),
+  };
+  return state.platformSettings;
 }
 
 function syncAuthFlag() {
@@ -47,6 +73,7 @@ function syncDerivedStateFromMe() {
   state.freezeUntil = state.me?.freeze_until || '';
   state.freezeReason = state.me?.freeze_reason || '';
   state.teacherFailureStreak = Number(state.me?.teacher_failure_streak || 0);
+  mergePlatformSettings(state.me?.platform_settings || {});
 }
 
 function patchMe(partial) {
@@ -56,6 +83,29 @@ function patchMe(partial) {
   };
   syncDerivedStateFromMe();
   return state.me;
+}
+
+async function refreshPlatformSettings(force = false) {
+  if (platformSettingsPromise && !force) return platformSettingsPromise;
+
+  state.platformSettingsLoading = true;
+  state.platformSettingsError = '';
+  platformSettingsPromise = getPublicPlatformSettings()
+    .then((payload) => {
+      state.platformSettingsError = '';
+      return mergePlatformSettings(payload);
+    })
+    .catch((error) => {
+      state.platformSettingsError = error?.message || 'Platform settings load failed';
+      mergePlatformSettings();
+      throw error;
+    })
+    .finally(() => {
+      state.platformSettingsLoading = false;
+      platformSettingsPromise = null;
+    });
+
+  return platformSettingsPromise;
 }
 
 async function refreshMe(force = false) {
@@ -140,7 +190,11 @@ async function loginWithTokens(tokens, user = null) {
   syncAuthFlag();
   state.me = user;
   syncDerivedStateFromMe();
-  await Promise.allSettled([refreshMe(true), loadFavoritePostIds(true)]);
+  await Promise.allSettled([
+    refreshPlatformSettings(true),
+    refreshMe(true),
+    loadFavoritePostIds(true),
+  ]);
 }
 
 function logout() {
@@ -165,9 +219,13 @@ async function initSession() {
 
   loadHapticsPreference();
   syncAuthFlag();
-  if (state.isAuthenticated) {
-    await Promise.allSettled([refreshMe(), loadFavoritePostIds()]);
-  }
+
+  await Promise.allSettled([
+    refreshPlatformSettings(),
+    state.isAuthenticated ? refreshMe() : Promise.resolve(null),
+    state.isAuthenticated ? loadFavoritePostIds() : Promise.resolve([]),
+  ]);
+
   state.initialized = true;
 }
 
@@ -179,8 +237,10 @@ export function useSessionStore() {
     loadFavoritePostIds,
     loginWithTokens,
     logout,
+    mergePlatformSettings,
     patchMe,
     refreshMe,
+    refreshPlatformSettings,
     removeFavoritePostId,
     loadHapticsPreference,
     setHapticsEnabled,

@@ -19,6 +19,13 @@ def env_bool(name: str, default: bool) -> bool:
     return value.lower() in {"1", "true", "yes", "on"}
 
 
+def env_int(name: str, default: int) -> int:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return int(value)
+
+
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-change-in-production")
 DEBUG = env_bool("DJANGO_DEBUG", True)
 
@@ -42,6 +49,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt",
+    "locations",
     "users",
     "profiles",
     "posts",
@@ -80,6 +88,7 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = "config.wsgi.application"
+ASGI_APPLICATION = "config.asgi.application"
 
 
 def configure_gis_library_paths() -> None:
@@ -115,6 +124,7 @@ DATABASES = {
         "PASSWORD": os.environ.get("POSTGRES_PASSWORD", "postgres"),
         "HOST": os.environ.get("POSTGRES_HOST", "127.0.0.1"),
         "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+        "CONN_MAX_AGE": env_int("DB_CONN_MAX_AGE", 60),
     }
 }
 
@@ -140,6 +150,9 @@ AUTH_USER_MODEL = "users.CustomUser"
 WECHAT_MINI_APPID = os.environ.get("WECHAT_MINI_APPID", "")
 WECHAT_MINI_SECRET = os.environ.get("WECHAT_MINI_SECRET", "")
 WECHAT_MOCK_LOGIN = env_bool("WECHAT_MOCK_LOGIN", False)
+SMS_DELIVERY_BACKEND = os.environ.get("SMS_DELIVERY_BACKEND", "console")
+TENCENT_MAP_KEY = os.environ.get("TENCENT_MAP_KEY", "")
+TENCENT_MAP_TIMEOUT_SECONDS = env_int("TENCENT_MAP_TIMEOUT_SECONDS", 6)
 
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOWED_ORIGIN_REGEXES = [
@@ -171,4 +184,49 @@ SIMPLE_JWT = {
     "BLACKLIST_AFTER_ROTATION": False,
     "AUTH_HEADER_TYPES": ("Bearer",),
     "AUTH_TOKEN_CLASSES": ("rest_framework_simplejwt.tokens.AccessToken",),
+}
+
+REDIS_URL = os.environ.get("REDIS_URL", "")
+CACHE_URL = os.environ.get("CACHE_URL", REDIS_URL)
+ASYNC_TASKS_ENABLED = env_bool("ASYNC_TASKS_ENABLED", False)
+POST_LIST_CACHE_TTL = env_int("POST_LIST_CACHE_TTL", 15)
+
+if CACHE_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django_redis.cache.RedisCache",
+            "LOCATION": CACHE_URL,
+            "OPTIONS": {
+                "CLIENT_CLASS": "django_redis.client.DefaultClient",
+            },
+            "KEY_PREFIX": "my-tutor-app",
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "my-tutor-app",
+        }
+    }
+
+CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", REDIS_URL or "memory://")
+CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", REDIS_URL or "cache+memory://")
+CELERY_TASK_ALWAYS_EAGER = env_bool("CELERY_TASK_ALWAYS_EAGER", DEBUG)
+CELERY_TASK_EAGER_PROPAGATES = True
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_ENABLE_UTC = False
+CELERY_BEAT_SCHEDULE = {
+    "finalize-expired-orders": {
+        "task": "transactions.finalize_expired_orders",
+        "schedule": max(env_int("ORDER_TIMEOUT_SWEEP_INTERVAL", 60), 5),
+    },
+    "process-teacher-score-jobs": {
+        "task": "users.process_teacher_score_jobs",
+        "schedule": max(env_int("TEACHER_SCORE_JOB_INTERVAL", 30), 5),
+    },
 }

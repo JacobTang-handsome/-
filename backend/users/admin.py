@@ -1,8 +1,23 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.shortcuts import redirect
 from django.utils.translation import gettext_lazy as _
 
-from .models import AdminAuditLog, CustomUser, TeacherScoreRefreshJob
+from .models import (
+    AdminAuditLog,
+    CustomUser,
+    PhoneVerificationCode,
+    PlatformSettings,
+    TeacherScoreRefreshJob,
+    UserLoginBinding,
+)
+
+
+class UserLoginBindingInline(admin.TabularInline):
+    model = UserLoginBinding
+    extra = 0
+    fields = ('provider', 'identifier', 'metadata', 'created_at', 'updated_at')
+    readonly_fields = ('created_at', 'updated_at')
 
 
 @admin.register(CustomUser)
@@ -11,9 +26,10 @@ class CustomUserAdmin(BaseUserAdmin):
     list_display = ('wechat_openid', 'phone', 'nickname', 'role', 'total_score', 'is_staff', 'is_active', 'date_joined')
     list_filter = ('role', 'is_staff', 'is_superuser', 'is_active', 'is_blacklisted')
     search_fields = ('wechat_openid', 'phone', 'nickname', 'wechat_unionid')
+    inlines = [UserLoginBindingInline]
     fieldsets = (
         (None, {'fields': ('wechat_openid', 'password')}),
-        (_('个人信息'), {'fields': ('username', 'phone', 'nickname', 'avatar_url', 'wechat_unionid')}),
+        (_('个人信息'), {'fields': ('username', 'phone', 'nickname', 'avatar_url', 'wechat_unionid', 'is_demo')}),
         (
             _('排序与风控'),
             {
@@ -42,7 +58,7 @@ class CustomUserAdmin(BaseUserAdmin):
             None,
             {
                 'classes': ('wide',),
-                'fields': ('wechat_openid', 'password1', 'password2'),
+                'fields': ('wechat_openid', 'phone', 'password1', 'password2'),
             },
         ),
     )
@@ -70,3 +86,91 @@ class AdminAuditLogAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(PlatformSettings)
+class PlatformSettingsAdmin(admin.ModelAdmin):
+    list_display = (
+        'enable_phone_login',
+        'enable_wechat_login',
+        'enable_guest_mode',
+        'enable_example_mode',
+        'require_post_review',
+        'demo_accounts_read_only',
+        'enable_teacher_freeze_rule',
+        'chsi_verification_mode',
+        'updated_at',
+    )
+    readonly_fields = ('singleton_key', 'created_at', 'updated_at')
+    fieldsets = (
+        (
+            '登录与展示',
+            {
+                'fields': (
+                    'enable_phone_login',
+                    'enable_wechat_login',
+                    'enable_guest_mode',
+                    'enable_example_mode',
+                )
+            },
+        ),
+        (
+            '发帖与风控',
+            {
+                'fields': (
+                    'allow_teacher_publish_without_complete_profile',
+                    'allow_employer_publish_without_complete_profile',
+                    'require_post_review',
+                    'demo_accounts_read_only',
+                    'enable_teacher_freeze_rule',
+                    'chsi_verification_mode',
+                )
+            },
+        ),
+        ('元数据', {'fields': ('singleton_key', 'created_at', 'updated_at')}),
+    )
+
+    def has_add_permission(self, request):
+        return not PlatformSettings.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def changelist_view(self, request, extra_context=None):
+        obj = PlatformSettings.objects.order_by('singleton_key').first()
+        if obj:
+            return redirect(f'/admin/users/platformsettings/{obj.id}/change/')
+        return super().changelist_view(request, extra_context=extra_context)
+
+
+@admin.register(PhoneVerificationCode)
+class PhoneVerificationCodeAdmin(admin.ModelAdmin):
+    list_display = ('phone', 'purpose', 'expires_at', 'consumed_at', 'attempt_count', 'send_count', 'created_at')
+    list_filter = ('purpose', 'consumed_at')
+    search_fields = ('phone',)
+    readonly_fields = (
+        'phone',
+        'purpose',
+        'code_hash',
+        'expires_at',
+        'consumed_at',
+        'attempt_count',
+        'send_count',
+        'last_sent_at',
+        'metadata',
+        'created_at',
+        'updated_at',
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(UserLoginBinding)
+class UserLoginBindingAdmin(admin.ModelAdmin):
+    list_display = ('provider', 'identifier', 'user', 'updated_at')
+    list_filter = ('provider',)
+    search_fields = ('identifier', 'user__phone', 'user__nickname', 'user__wechat_openid')

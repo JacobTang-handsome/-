@@ -1,10 +1,13 @@
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Prefetch
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from posts.models import Post
+from posts.query import annotate_post_queryset
 from wallet.models import Wallet
 
 from .models import Favorite, UnlockRecord, UserFeedback, UserMessage
@@ -53,7 +56,19 @@ class FavoriteViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        return Favorite.objects.filter(user=self.request.user).select_related('post', 'post__author').order_by('-created_at')
+        return (
+            Favorite.objects.filter(user=self.request.user)
+            .prefetch_related(
+                Prefetch(
+                    'post',
+                    queryset=annotate_post_queryset(
+                        Post.objects.select_related('author'),
+                        viewer=self.request.user,
+                    ),
+                )
+            )
+            .order_by('-created_at')
+        )
 
     def perform_create(self, serializer):
         favorite = serializer.save(user=self.request.user)

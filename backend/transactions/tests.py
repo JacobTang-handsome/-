@@ -1,8 +1,10 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from django.core.management import call_command
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.db import connection
+from django.test.utils import CaptureQueriesContext, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
@@ -44,7 +46,7 @@ class TransactionFlowTests(APITestCase):
         if role == 'teacher':
             Resume.objects.create(
                 user=user,
-                education='本科',
+                education='bachelor',
                 school='测试大学',
                 major='数学',
                 expected_subject='数学',
@@ -325,7 +327,7 @@ class TransactionFlowTests(APITestCase):
 
         order.cooling_off_until = timezone.now() - timedelta(minutes=1)
         order.save(update_fields=['cooling_off_until', 'updated_at'])
-        employer_client.get(reverse('match-orders-list'))
+        call_command('process_order_timeouts')
 
         intent_b.refresh_from_db()
         self.assertEqual(intent_b.status, HireIntent.Status.PENDING)
@@ -425,6 +427,20 @@ class TransactionFlowTests(APITestCase):
         self.assertIn(low_post.id, [item['id'] for item in employer_results])
         self.assertEqual([item['id'] for item in teacher_results], [employer_post.id])
         self.assertEqual(employer_results[0]['author_total_score'], '88.00')
+
+    @override_settings(POST_LIST_CACHE_TTL=0)
+    def test_posts_list_query_count_stays_constant_for_paginated_results(self):
+        employer_viewer = self.create_user(25, role='employer')
+        for suffix in range(60, 78):
+            teacher = self.create_user(suffix, role='teacher', total_score=str(100 - suffix))
+            self.create_post(teacher, subject=f'post-{suffix}')
+
+        client = self.api_client_for(employer_viewer)
+        with CaptureQueriesContext(connection) as queries:
+            response = client.get(reverse('posts-list'))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertLessEqual(len(queries), 4)
 
     def test_teacher_is_frozen_after_two_consecutive_unlocked_failures(self):
         employer_a = self.create_user(30, role='employer')

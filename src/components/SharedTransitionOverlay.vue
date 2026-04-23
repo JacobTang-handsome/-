@@ -61,7 +61,7 @@ defineProps({
 
 .shared-transition-shell {
   background: #ffffff;
-  box-shadow: 0 16rpx 42rpx rgba(91, 33, 182, 0.12);
+  box-shadow: 0 16rpx 42rpx rgba(126, 105, 171, 0.16);
 }
 
 .shared-transition-title {
@@ -80,9 +80,9 @@ defineProps({
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #ede9fe, #ddd6fe);
-  color: #6d28d9;
-  box-shadow: 0 12rpx 32rpx rgba(91, 33, 182, 0.12);
+  background: linear-gradient(135deg, var(--brand-surface-strong), rgba(var(--brand-primary-rgb), 0.3));
+  color: var(--brand-primary-deep);
+  box-shadow: 0 12rpx 32rpx rgba(126, 105, 171, 0.16);
 }
 
 .shared-transition-avatar-image {
@@ -95,6 +95,6 @@ defineProps({
   width: 100%;
   text-align: center;
   font-weight: 700;
-  color: #6d28d9;
+  color: var(--brand-primary-deep);
 }
 </style>

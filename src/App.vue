@@ -24,18 +24,29 @@ export default {
 @import "tailwindcss/utilities";
 
 :root {
+  --brand-primary: #b49dee;
+  --brand-primary-rgb: 180, 157, 238;
+  --brand-primary-strong: #9d81e0;
+  --brand-primary-deep: #7458b2;
+  --brand-primary-soft: #ddd0f6;
+  --brand-surface-soft: #faf7ff;
+  --brand-surface: #f5efff;
+  --brand-surface-strong: #ece3fd;
+  --brand-border-soft: rgba(180, 157, 238, 0.18);
+  --brand-page-end: #f7f4f0;
+  --brand-page-end-soft: #faf8f5;
   --feedback-press-scale: 0.985;
   --feedback-press-opacity: 0.92;
-  --feedback-shadow-rest: 0 12rpx 30rpx rgba(91, 33, 182, 0.08);
-  --feedback-shadow-active: 0 8rpx 18rpx rgba(91, 33, 182, 0.14);
-  --feedback-shadow-pending: 0 10rpx 22rpx rgba(91, 33, 182, 0.1);
+  --feedback-shadow-rest: 0 12rpx 30rpx rgba(126, 105, 171, 0.12);
+  --feedback-shadow-active: 0 8rpx 18rpx rgba(126, 105, 171, 0.18);
+  --feedback-shadow-pending: 0 10rpx 22rpx rgba(126, 105, 171, 0.16);
   --feedback-disabled-opacity: 0.55;
   --feedback-duration-fast: 160ms;
   --feedback-timing: ease;
 }
 
 page {
-  background-color: #f1f5f9;
+  background-color: var(--brand-page-end-soft);
   color: #0f172a;
 }
 
@@ -102,14 +113,23 @@ button[disabled] {
 .feedback-skeleton {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(90deg, #f5f3ff 25%, #ede9fe 37%, #f5f3ff 63%);
-  background-size: 400% 100%;
+  background:
+    linear-gradient(
+      110deg,
+      rgba(244, 238, 252, 0.96) 18%,
+      rgba(255, 255, 255, 0.98) 34%,
+      rgba(232, 223, 248, 0.96) 50%,
+      rgba(255, 255, 255, 0.98) 68%,
+      rgba(244, 238, 252, 0.96) 82%
+    );
+  background-size: 240% 100%;
   animation: feedbackShimmer 1.35s ease infinite;
 }
 
 .feedback-skeleton-block {
   border-radius: 18rpx;
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(220, 207, 245, 0.58);
+  box-shadow: inset 0 0 0 1rpx rgba(var(--brand-primary-rgb), 0.08);
 }
 
 @keyframes feedbackShimmer {
@@ -128,7 +148,7 @@ button[disabled] {
   .feedback-button:hover {
     cursor: pointer;
     transform: translateY(-2rpx);
-    box-shadow: 0 16rpx 36rpx rgba(91, 33, 182, 0.12);
+    box-shadow: 0 16rpx 36rpx rgba(126, 105, 171, 0.16);
   }
 }
 </style>

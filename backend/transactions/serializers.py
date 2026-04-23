@@ -142,12 +142,14 @@ class WalletLedgerSerializer(serializers.ModelSerializer):
 class VerifiedReviewSerializer(serializers.ModelSerializer):
     reviewer_detail = UserSerializer(source='reviewer', read_only=True)
     reviewee_detail = UserSerializer(source='reviewee', read_only=True)
+    order_detail = MatchOrderSerializer(source='order', read_only=True)
 
     class Meta:
         model = VerifiedReview
         fields = [
             'id',
             'order',
+            'order_detail',
             'reviewer',
             'reviewer_detail',
             'reviewee',
@@ -158,7 +160,15 @@ class VerifiedReviewSerializer(serializers.ModelSerializer):
             'is_verified',
             'created_at',
         ]
-        read_only_fields = ['id', 'reviewer', 'reviewer_detail', 'reviewee_detail', 'is_verified', 'created_at']
+        read_only_fields = [
+            'id',
+            'reviewer',
+            'reviewer_detail',
+            'order_detail',
+            'reviewee_detail',
+            'is_verified',
+            'created_at',
+        ]
 
     def validate_score(self, value):
         if value < 1 or value > 5:

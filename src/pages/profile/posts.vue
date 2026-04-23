@@ -198,18 +198,18 @@ const deletePost = (postId) => {
 .post-item { padding: 28rpx; border-radius: 24rpx; background: #ffffff; }
 .item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
 .post-title { display: block; font-size: 30rpx; font-weight: 600; color: #2e1065; }
-.post-type { display: block; margin-top: 8rpx; font-size: 22rpx; color: #7c3aed; }
-.post-status { padding: 8rpx 16rpx; border-radius: 9999rpx; background: #ede9fe; color: #6d28d9; font-size: 22rpx; }
-.post-status.inactive { background: #f3e8ff; color: #7e22ce; }
+.post-type { display: block; margin-top: 8rpx; font-size: 22rpx; color: var(--brand-primary-strong); }
+.post-status { padding: 8rpx 16rpx; border-radius: 9999rpx; background: var(--brand-surface-strong); color: var(--brand-primary-deep); font-size: 22rpx; }
+.post-status.inactive { background: rgba(var(--brand-primary-rgb), 0.16); color: var(--brand-primary-strong); }
 .post-content { display: block; margin-top: 18rpx; font-size: 26rpx; line-height: 1.6; color: #374151; }
 .meta-list { display: flex; flex-direction: column; gap: 8rpx; margin-top: 18rpx; }
 .meta-item { font-size: 24rpx; color: #6b7280; }
 .action-row { display: flex; gap: 12rpx; margin-top: 20rpx; }
 .primary-btn, .ghost-btn, .warn-btn, .danger-btn { display: flex; align-items: center; justify-content: center; padding: 18rpx 20rpx; border-radius: 18rpx; font-size: 24rpx; }
 .small { flex: 1; }
-.primary-btn { background: #7c3aed; color: #fff; }
-.ghost-btn { flex: 1; background: #f5f3ff; color: #7c3aed; }
-.warn-btn { background: #ede9fe; color: #6d28d9; }
+.primary-btn { background: var(--brand-primary-strong); color: #fff; }
+.ghost-btn { flex: 1; background: var(--brand-surface); color: var(--brand-primary-strong); }
+.warn-btn { background: var(--brand-surface-strong); color: var(--brand-primary-deep); }
 .danger-btn { background: #fff1f2; color: #be123c; }
 .skeleton-line, .skeleton-btn { border-radius: 18rpx; }
 .title-line { width: 52%; height: 42rpx; }

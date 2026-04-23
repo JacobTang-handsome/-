@@ -172,6 +172,7 @@
               {{ pendingOrderIds.includes(order.id) ? "处理中..." : "协商失败" }}
             </button>
             <button v-if="canReview(order)" class="ghost-btn small feedback-button" @click="openReviewDialog(order)">写评价</button>
+            <text v-else-if="order.status === 'completed'" class="review-done-text">{{ reviewStatusText(order) }}</text>
             <button v-if="canReport(order)" class="danger-btn small feedback-button" @click="openReportDialog(order)">跳单举报</button>
           </view>
         </view>
@@ -359,6 +360,18 @@ const counterpartyName = (order) =>
 const hasReviewedOrder = (order) =>
   reviews.value.some((item) => item.order === order.id && item.reviewer === currentUserId.value);
 
+const hasReceivedOrderReview = (order) =>
+  reviews.value.some((item) => item.order === order.id && item.reviewee === currentUserId.value);
+
+const reviewStatusText = (order) => {
+  const mine = hasReviewedOrder(order);
+  const received = hasReceivedOrderReview(order);
+  if (mine && received) return "双方评价已收录";
+  if (mine) return "我的评价已收录";
+  if (received) return "对方已评价";
+  return "交易成功后可评价";
+};
+
 const canPayPublisherDeposit = (order) =>
   order.viewer_side === "publisher" && order.status === "awaiting_publisher_deposit";
 
@@ -523,7 +536,7 @@ const openReportDialog = (order) => {
   min-height: 100vh;
   padding: 24rpx;
   box-sizing: border-box;
-  background: linear-gradient(180deg, #faf5ff 0%, #ffffff 42%);
+  background: linear-gradient(180deg, var(--brand-surface-soft) 0%, #ffffff 42%, var(--brand-page-end-soft) 100%);
 }
 
 .hero-card,
@@ -591,13 +604,13 @@ const openReportDialog = (order) => {
   flex: 1;
   padding: 18rpx 16rpx;
   border-radius: 18rpx;
-  background: #f5f3ff;
-  color: #7c3aed;
+  background: var(--brand-surface);
+  color: var(--brand-primary-strong);
   font-size: 24rpx;
 }
 
 .tab-btn.active {
-  background: #7c3aed;
+  background: var(--brand-primary-strong);
   color: #ffffff;
 }
 
@@ -617,8 +630,8 @@ const openReportDialog = (order) => {
 .status-chip {
   padding: 10rpx 18rpx;
   border-radius: 9999rpx;
-  background: rgba(124, 58, 237, 0.1);
-  color: #6d28d9;
+  background: rgba(var(--brand-primary-rgb), 0.12);
+  color: var(--brand-primary-deep);
   font-size: 22rpx;
 }
 
@@ -637,7 +650,7 @@ const openReportDialog = (order) => {
   margin-top: 18rpx;
   padding: 20rpx;
   border-radius: 18rpx;
-  background: #faf5ff;
+  background: var(--brand-surface-soft);
 }
 
 .contact-phone {
@@ -645,7 +658,7 @@ const openReportDialog = (order) => {
   margin-top: 8rpx;
   font-size: 28rpx;
   font-weight: 600;
-  color: #6d28d9;
+  color: var(--brand-primary-deep);
 }
 
 .action-row {
@@ -675,13 +688,13 @@ const openReportDialog = (order) => {
 }
 
 .primary-btn {
-  background: #7c3aed;
+  background: var(--brand-primary-strong);
   color: #ffffff;
 }
 
 .ghost-btn {
-  background: #f5f3ff;
-  color: #7c3aed;
+  background: var(--brand-surface);
+  color: var(--brand-primary-strong);
 }
 
 .warn-btn {
@@ -694,10 +707,21 @@ const openReportDialog = (order) => {
   color: #be123c;
 }
 
+.review-done-text {
+  display: flex;
+  align-items: center;
+  min-height: 68rpx;
+  padding: 0 18rpx;
+  border-radius: 16rpx;
+  background: rgba(var(--brand-primary-rgb), 0.08);
+  color: var(--brand-primary-deep);
+  font-size: 24rpx;
+}
+
 .amount-text {
   font-size: 30rpx;
   font-weight: 700;
-  color: #6d28d9;
+  color: var(--brand-primary-deep);
 }
 
 .error-box {

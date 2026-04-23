@@ -37,12 +37,14 @@
           <text class="label">真实姓名</text>
           <input
             v-model="editForm.real_name"
-            class="input"
+            :class="['input', { 'input--focused': focusedField === 'real_name' }]"
             :disabled="saving"
             placeholder="请输入真实姓名"
             placeholder-style="color:#94a3b8;"
             :cursor-spacing="32"
             :adjust-position="true"
+            @focus="setFocusedField('real_name')"
+            @blur="clearFocusedField"
           />
         </view>
 
@@ -50,12 +52,14 @@
           <text class="label">所在地区</text>
           <input
             v-model="editForm.location_text"
-            class="input"
+            :class="['input', { 'input--focused': focusedField === 'location_text' }]"
             :disabled="saving"
             placeholder="请输入城市或地区"
             placeholder-style="color:#94a3b8;"
             :cursor-spacing="32"
             :adjust-position="true"
+            @focus="setFocusedField('location_text')"
+            @blur="clearFocusedField"
           />
         </view>
 
@@ -64,12 +68,14 @@
             <text class="label">学生年级</text>
             <input
               v-model="editForm.employer_student_grade"
-              class="input"
+              :class="['input', { 'input--focused': focusedField === 'employer_student_grade' }]"
               :disabled="saving"
               placeholder="例如：初二 / 大一"
               placeholder-style="color:#94a3b8;"
               :cursor-spacing="32"
               :adjust-position="true"
+              @focus="setFocusedField('employer_student_grade')"
+              @blur="clearFocusedField"
             />
           </view>
 
@@ -77,12 +83,14 @@
             <text class="label">目标学科</text>
             <input
               v-model="editForm.employer_target_subject"
-              class="input"
+              :class="['input', { 'input--focused': focusedField === 'employer_target_subject' }]"
               :disabled="saving"
               placeholder="例如：数学、英语"
               placeholder-style="color:#94a3b8;"
               :cursor-spacing="32"
               :adjust-position="true"
+              @focus="setFocusedField('employer_target_subject')"
+              @blur="clearFocusedField"
             />
           </view>
 
@@ -90,12 +98,14 @@
             <text class="label">预算说明</text>
             <input
               v-model="editForm.employer_budget_note"
-              class="input"
+              :class="['input', { 'input--focused': focusedField === 'employer_budget_note' }]"
               :disabled="saving"
               placeholder="例如：每小时 150 元"
               placeholder-style="color:#94a3b8;"
               :cursor-spacing="32"
               :adjust-position="true"
+              @focus="setFocusedField('employer_budget_note')"
+              @blur="clearFocusedField"
             />
           </view>
 
@@ -103,12 +113,14 @@
             <text class="label">需求说明</text>
             <textarea
               v-model="editForm.employer_requirements"
-              class="input textarea"
+              :class="['input', 'textarea', { 'input--focused': focusedField === 'employer_requirements' }]"
               :disabled="saving"
               placeholder="请补充目标、时间安排、上课方式等"
               placeholder-style="color:#94a3b8;"
               :cursor-spacing="40"
               :adjust-position="true"
+              @focus="setFocusedField('employer_requirements')"
+              @blur="clearFocusedField"
             />
           </view>
         </template>
@@ -151,9 +163,9 @@
           <text class="summary-value small">{{ successRateText }}</text>
           <text class="summary-label">成交率</text>
         </view>
-        <view class="summary-card feedback-card">
-          <text class="summary-value small">{{ completionStatusText }}</text>
-          <text class="summary-label">资料完成度</text>
+        <view class="summary-card summary-card--link feedback-card feedback-button" @click="openMyReviews">
+          <text class="summary-value small">{{ me.verified_review_count || 0 }}</text>
+          <text class="summary-label">有效评价</text>
         </view>
       </view>
 
@@ -192,7 +204,7 @@
             <text class="setting-desc">仅在微信小程序的明确交互中触发，可随时关闭。</text>
           </view>
           <switch
-            color="#7c3aed"
+            color="#9d81e0"
             :checked="hapticsEnabled"
             @change="onHapticsChange"
           />
@@ -224,6 +236,7 @@ export default {
       saving: false,
       profileRefreshing: false,
       summaryLoading: false,
+      focusedField: "",
       editForm: {
         real_name: "",
         location_text: "",
@@ -314,6 +327,12 @@ export default {
     this.loadData();
   },
   methods: {
+    setFocusedField(field) {
+      this.focusedField = field;
+    },
+    clearFocusedField() {
+      this.focusedField = "";
+    },
     syncFormFromSession() {
       this.editForm.real_name = this.me.real_name || "";
       this.editForm.location_text = this.me.location_text || "";
@@ -401,6 +420,13 @@ export default {
       triggerHaptic("tap");
       uni.navigateTo({ url });
     },
+    openMyReviews() {
+      if (!this.me.id) return;
+      triggerHaptic("tap");
+      uni.navigateTo({
+        url: `/pages/profile/reviews?userId=${this.me.id}&title=${encodeURIComponent(this.userName)}`,
+      });
+    },
     onHapticsChange(event) {
       const enabled = !!event?.detail?.value;
       session.setHapticsEnabled(enabled);
@@ -431,7 +457,7 @@ export default {
   min-height: 100vh;
   padding: 24rpx;
   box-sizing: border-box;
-  background: #ffffff;
+  background: var(--brand-page-end-soft);
 }
 
 .hero {
@@ -440,7 +466,7 @@ export default {
   gap: 24rpx;
   padding: 32rpx;
   border-radius: 28rpx;
-  background: linear-gradient(135deg, #8b5cf6, #5b21b6);
+  background: linear-gradient(135deg, var(--brand-primary), var(--brand-primary-deep));
   color: #fff;
 }
 
@@ -495,14 +521,14 @@ export default {
 .save-status {
   padding: 10rpx 16rpx;
   border-radius: 9999rpx;
-  background: rgba(124, 58, 237, 0.1);
-  color: #6d28d9;
+  background: rgba(var(--brand-primary-rgb), 0.12);
+  color: var(--brand-primary-deep);
   font-size: 22rpx;
   font-weight: 600;
 }
 
 .save-status.subtle {
-  background: rgba(124, 58, 237, 0.06);
+  background: rgba(var(--brand-primary-rgb), 0.06);
   color: #8a7ca5;
 }
 
@@ -528,7 +554,7 @@ export default {
   display: block;
   margin-bottom: 10rpx;
   font-size: 24rpx;
-  color: #6b21a8;
+  color: var(--brand-primary-deep);
 }
 
 .input {
@@ -537,13 +563,23 @@ export default {
   min-height: 88rpx;
   box-sizing: border-box;
   padding: 22rpx 24rpx;
-  border: 2rpx solid #e9d5ff;
+  border: 2rpx solid var(--brand-surface-strong);
   border-radius: 18rpx;
-  background: #faf5ff;
+  background: #ffffff;
   font-size: 28rpx;
   line-height: 40rpx;
   text-align: left;
   color: #1f2937;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease;
+}
+
+.input--focused {
+  border-color: var(--brand-primary-strong);
+  background: #fdfbff;
+  box-shadow: 0 0 0 6rpx rgba(var(--brand-primary-rgb), 0.12);
 }
 
 .textarea {
@@ -563,16 +599,29 @@ export default {
 }
 
 .summary-card {
+  position: relative;
   padding: 28rpx 24rpx;
   border-radius: 24rpx;
   background: #ffffff;
+}
+
+.summary-card--link::after {
+  content: "";
+  position: absolute;
+  right: 22rpx;
+  top: 28rpx;
+  width: 12rpx;
+  height: 12rpx;
+  border-top: 3rpx solid rgba(var(--brand-primary-rgb), 0.42);
+  border-right: 3rpx solid rgba(var(--brand-primary-rgb), 0.42);
+  transform: rotate(45deg);
 }
 
 .summary-value {
   display: block;
   font-size: 32rpx;
   font-weight: 700;
-  color: #7c3aed;
+  color: var(--brand-primary-strong);
 }
 
 .summary-value.small {
@@ -670,7 +719,7 @@ export default {
   justify-content: space-between;
   width: 100%;
   padding: 24rpx 0;
-  border-bottom: 1rpx solid #f3e8ff;
+  border-bottom: 1rpx solid rgba(var(--brand-primary-rgb), 0.14);
   text-align: left;
 }
 
@@ -707,7 +756,7 @@ export default {
   text-align: right;
   font-size: 34rpx;
   line-height: 1;
-  color: #a78bfa;
+  color: rgba(var(--brand-primary-rgb), 0.72);
 }
 
 .primary-btn,
@@ -723,7 +772,7 @@ export default {
 }
 
 .primary-btn {
-  background: #7c3aed;
+  background: var(--brand-primary-strong);
   color: #fff;
 }
 

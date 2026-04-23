@@ -174,7 +174,7 @@ const displayContent = computed(() => props.post.content || "暂无正文内容"
 const displayTime = computed(() => props.post.time_text || formatDate(props.post.created_at));
 const displayPrice = computed(() => formatMoney(props.post.unlock_fee));
 const secondaryLabel = computed(() => props.secondaryText || (props.favorited ? "已收藏" : "收藏"));
-const displayTags = computed(() => buildPostTags(props.post, { max: 4 }));
+const displayTags = computed(() => buildPostTags(props.post, { max: 5 }));
 
 async function buildTransitionSource() {
   if (!instance?.proxy) return null;
@@ -234,14 +234,14 @@ function getTagToneClass(tag) {
 <style scoped>
 .post-card {
   position: relative;
-  margin-bottom: 22rpx;
-  padding: 28rpx;
+  margin-bottom: 36rpx;
+  padding: 30rpx;
   border-radius: 28rpx;
   background: #ffffff;
 }
 
 .post-card.compact {
-  padding: 24rpx;
+  padding: 26rpx;
 }
 
 .card-status-chip {
@@ -251,8 +251,8 @@ function getTagToneClass(tag) {
   z-index: 2;
   padding: 8rpx 16rpx;
   border-radius: 9999rpx;
-  background: rgba(109, 40, 217, 0.12);
-  color: #6d28d9;
+  background: rgba(var(--brand-primary-rgb), 0.14);
+  color: var(--brand-primary-deep);
   font-size: 20rpx;
   font-weight: 600;
 }
@@ -261,14 +261,14 @@ function getTagToneClass(tag) {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 20rpx;
+  gap: 24rpx;
 }
 
 .author-wrap {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 16rpx;
+  gap: 18rpx;
 }
 
 .avatar {
@@ -279,8 +279,8 @@ function getTagToneClass(tag) {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: linear-gradient(135deg, #ede9fe, #ddd6fe);
-  color: #6d28d9;
+  background: linear-gradient(135deg, var(--brand-surface-strong), rgba(var(--brand-primary-rgb), 0.3));
+  color: var(--brand-primary-deep);
 }
 
 .avatar-image {
@@ -291,7 +291,7 @@ function getTagToneClass(tag) {
 .avatar-text {
   font-size: 32rpx;
   font-weight: 700;
-  color: #6d28d9;
+  color: var(--brand-primary-deep);
 }
 
 .author-copy {
@@ -299,7 +299,7 @@ function getTagToneClass(tag) {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 10rpx;
 }
 
 .author-name {
@@ -314,11 +314,11 @@ function getTagToneClass(tag) {
 }
 
 .title-row {
-  margin-top: 20rpx;
+  margin-top: 24rpx;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 20rpx;
+  gap: 24rpx;
 }
 
 .title-main {
@@ -350,70 +350,72 @@ function getTagToneClass(tag) {
 .price-value {
   font-size: 38rpx;
   font-weight: 800;
-  color: #6d28d9;
+  color: var(--brand-primary-deep);
 }
 
 .title-price-wrap {
   padding: 14rpx 18rpx;
   border-radius: 20rpx;
-  background: linear-gradient(135deg, rgba(124, 58, 237, 0.1), rgba(167, 139, 250, 0.18));
-  box-shadow: inset 0 0 0 1rpx rgba(124, 58, 237, 0.08);
+  background: linear-gradient(135deg, rgba(var(--brand-primary-rgb), 0.12), rgba(var(--brand-primary-rgb), 0.22));
+  box-shadow: inset 0 0 0 1rpx rgba(var(--brand-primary-rgb), 0.12);
 }
 
 .tags {
   display: flex;
   flex-wrap: wrap;
   gap: 14rpx;
-  margin-top: 18rpx;
+  margin-top: 22rpx;
 }
 
 .tag {
   padding: 10rpx 20rpx;
   border-radius: 9999rpx;
-  border: 1rpx solid transparent;
+  border: 1rpx solid #e5e7eb;
+  background: #f3f4f6;
+  color: #374151;
   font-size: 22rpx;
   font-weight: 600;
 }
 
 .tag--role {
-  background: #f3e8ff;
-  border-color: #e9d5ff;
-  color: #7e22ce;
+  background: #f3f4f6;
+  border-color: #e5e7eb;
+  color: #374151;
 }
 
 .tag--location {
-  background: #eaf6ff;
-  border-color: #bae6fd;
-  color: #0369a1;
+  background: #f3f4f6;
+  border-color: #e5e7eb;
+  color: #374151;
 }
 
 .tag--goal {
-  background: #feecec;
-  border-color: #fecaca;
-  color: #dc2626;
+  background: #f3f4f6;
+  border-color: #e5e7eb;
+  color: #374151;
 }
 
 .tag--subject {
-  background: #ecfdf3;
-  border-color: #bbf7d0;
-  color: #15803d;
+  background: #f3f4f6;
+  border-color: #e5e7eb;
+  color: #374151;
 }
 
 .tag--verification {
-  background: #fff4e8;
-  border-color: #fdba74;
-  color: #c2410c;
+  background: #f3f4f6;
+  border-color: #e5e7eb;
+  color: #374151;
 }
 
 .tag--metric {
   background: #f3f4f6;
   border-color: #e5e7eb;
-  color: #4b5563;
+  color: #374151;
 }
 
 .post-content {
   display: -webkit-box;
-  margin-top: 18rpx;
+  margin-top: 22rpx;
   font-size: 26rpx;
   line-height: 1.8;
   color: #5b5570;
@@ -428,9 +430,9 @@ function getTagToneClass(tag) {
   align-items: center;
   justify-content: space-between;
   gap: 16rpx;
-  margin-top: 22rpx;
-  padding-top: 18rpx;
-  border-top: 1rpx solid #f1e7ff;
+  margin-top: 28rpx;
+  padding-top: 22rpx;
+  border-top: 1rpx solid rgba(var(--brand-primary-rgb), 0.16);
 }
 
 .footer-time {
@@ -451,17 +453,17 @@ function getTagToneClass(tag) {
 }
 
 .card-btn.primary {
-  background: #7c3aed;
+  background: var(--brand-primary-strong);
   color: #ffffff;
 }
 
 .card-btn.secondary {
-  background: #f5f3ff;
-  color: #7c3aed;
+  background: var(--brand-surface);
+  color: var(--brand-primary-strong);
 }
 
 .card-btn.secondary.active {
-  background: #ede9fe;
-  color: #6d28d9;
+  background: var(--brand-surface-strong);
+  color: var(--brand-primary-deep);
 }
 </style>

@@ -99,6 +99,12 @@ class UserMessage(models.Model):
 
     class Meta:
         db_table = 'user_message'
+        indexes = [
+            models.Index(
+                fields=['recipient', 'message_type', 'is_read', '-created_at'],
+                name='usermsg_rec_type_read_idx',
+            ),
+        ]
         ordering = ['-created_at']
         verbose_name = '站内消息'
         verbose_name_plural = '站内消息'

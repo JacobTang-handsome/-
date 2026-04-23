@@ -5,7 +5,11 @@ from django.db import transaction
 from django.db.models import Avg, Q
 from django.utils import timezone
 
+from django.conf import settings
+
 from interactions.services import create_system_message, create_user_message
+from posts.query import bump_post_list_cache_version
+from users.platform import get_platform_settings
 from users.ranking import enqueue_teacher_score_refresh_for_order
 from users.models import CustomUser
 from wallet.models import Wallet
@@ -28,7 +32,27 @@ ACTIVE_ORDER_STATUSES = {
 }
 
 
+def schedule_user_metrics_refresh(*user_ids):
+    unique_user_ids = [user_id for user_id in dict.fromkeys(user_ids) if user_id]
+    if not unique_user_ids:
+        return
+
+    if settings.ASYNC_TASKS_ENABLED:
+        from users.tasks import recompute_user_metrics_task
+
+        for user_id in unique_user_ids:
+            transaction.on_commit(lambda user_id=user_id: recompute_user_metrics_task.delay(user_id=user_id))
+        return
+
+    for user_id in unique_user_ids:
+        user = CustomUser.objects.get(pk=user_id)
+        recompute_user_metrics(user)
+
+
 def refresh_teacher_freeze_state(user):
+    platform_settings = get_platform_settings()
+    if not platform_settings.enable_teacher_freeze_rule:
+        return False
     if user.role != CustomUser.Role.TEACHER:
         return False
     if user.teacher_freeze_until and user.teacher_freeze_until <= timezone.now():
@@ -40,6 +64,9 @@ def refresh_teacher_freeze_state(user):
 
 
 def is_teacher_temporarily_frozen(user):
+    platform_settings = get_platform_settings()
+    if not platform_settings.enable_teacher_freeze_rule:
+        return False
     if user.role != CustomUser.Role.TEACHER:
         return False
     return refresh_teacher_freeze_state(user)
@@ -58,6 +85,9 @@ def _teacher_users_for_order(order):
 
 
 def record_teacher_failure(*, user, order):
+    platform_settings = get_platform_settings()
+    if not platform_settings.enable_teacher_freeze_rule:
+        return
     if user.role != CustomUser.Role.TEACHER:
         return
     if not order.contact_unlocked_at or order.status != MatchOrder.Status.FAILED_REFUNDED or order.fraud_confirmed:
@@ -86,6 +116,9 @@ def record_teacher_failure(*, user, order):
 
 
 def record_teacher_success(*, user):
+    platform_settings = get_platform_settings()
+    if not platform_settings.enable_teacher_freeze_rule:
+        return
     if user.role != CustomUser.Role.TEACHER:
         return
     was_frozen = is_teacher_temporarily_frozen(user)
@@ -214,6 +247,7 @@ def _restore_frozen_intents(order):
         post=order.post,
         status=HireIntent.Status.FROZEN,
     ).exclude(id=order.intent_id).update(status=HireIntent.Status.PENDING)
+    bump_post_list_cache_version()
 
 
 def _close_other_intents_after_success(order):
@@ -221,6 +255,7 @@ def _close_other_intents_after_success(order):
         post=order.post,
         status__in=[HireIntent.Status.PENDING, HireIntent.Status.FROZEN],
     ).exclude(id=order.intent_id).update(status=HireIntent.Status.CLOSED_DUE_TO_OTHER_SUCCESS)
+    bump_post_list_cache_version()
 
 
 def _finalize_failed_order_locked(order):
@@ -262,6 +297,7 @@ def _finalize_failed_order_locked(order):
     order.save(update_fields=['status', 'failure_finalized_at', 'report_window_open', 'updated_at'])
 
     _restore_frozen_intents(order)
+    bump_post_list_cache_version()
 
     for teacher in _teacher_users_for_order(order):
         record_teacher_failure(user=teacher, order=order)
@@ -276,8 +312,7 @@ def _finalize_failed_order_locked(order):
         title='订单协商失败',
         content='系统已完成失败结算，双方押金已经退回，本次订单会计入失败记录。',
     )
-    recompute_user_metrics(order.publisher_user)
-    recompute_user_metrics(order.candidate_user)
+    schedule_user_metrics_refresh(order.publisher_user_id, order.candidate_user_id)
     enqueue_teacher_score_refresh_for_order(order, 'failed_refunded')
     return order
 
@@ -324,12 +359,15 @@ def ensure_order_is_current(order):
 
 @transaction.atomic
 def select_hire_intent(*, intent, actor):
+    platform_settings = get_platform_settings()
     if actor.id != intent.publisher_user_id:
         raise ValueError('Only the publisher can select a candidate.')
     if actor.is_blacklisted:
         raise ValueError('Blacklisted users cannot create orders.')
-
-    finalize_expired_orders_for_user(actor)
+    if platform_settings.demo_accounts_read_only and (
+        actor.is_demo or intent.candidate_user.is_demo or intent.publisher_user.is_demo
+    ):
+        raise ValueError('Demo profiles are view-only and cannot enter the order flow.')
 
     if intent.status not in {HireIntent.Status.PENDING, HireIntent.Status.FROZEN}:
         raise ValueError('Only pending candidates can be selected.')
@@ -360,6 +398,7 @@ def select_hire_intent(*, intent, actor):
         content=f'你对《{intent.post.subject}》的竞选已被选中，请等待发布者先支付押金。',
     )
     touch_user_activity(actor)
+    bump_post_list_cache_version()
     return order
 
 
@@ -403,6 +442,7 @@ def pay_publisher_deposit(*, order, actor):
         content=f'发布者已为《{order.post.subject}》支付押金，现在轮到你支付押金。',
     )
     touch_user_activity(actor)
+    bump_post_list_cache_version()
     return order
 
 
@@ -457,6 +497,7 @@ def pay_candidate_deposit(*, order, actor):
         content='你已支付押金，双方联系方式已解锁，请在平台内同步协商结果。',
     )
     touch_user_activity(actor)
+    bump_post_list_cache_version()
     return order
 
 
@@ -528,6 +569,7 @@ def confirm_success(*, order, actor):
         order.post.is_active = False
         order.post.save(update_fields=['is_active', 'updated_at'])
         _close_other_intents_after_success(order)
+        bump_post_list_cache_version()
 
         create_system_message(
             recipient=order.publisher_user,
@@ -539,8 +581,7 @@ def confirm_success(*, order, actor):
             title='订单已完成',
             content='双方都已确认成交，你的押金已作为信息费扣除，订单正式完成。',
         )
-        recompute_user_metrics(order.publisher_user)
-        recompute_user_metrics(order.candidate_user)
+        schedule_user_metrics_refresh(order.publisher_user_id, order.candidate_user_id)
         for teacher in _teacher_users_for_order(order):
             record_teacher_success(user=teacher)
         enqueue_teacher_score_refresh_for_order(order, 'completed')
@@ -566,6 +607,7 @@ def confirm_success(*, order, actor):
         )
 
     touch_user_activity(actor)
+    bump_post_list_cache_version()
     return order
 
 
@@ -622,6 +664,7 @@ def confirm_fail(*, order, actor):
         )
 
     touch_user_activity(actor)
+    bump_post_list_cache_version()
     return order
 
 
@@ -710,6 +753,7 @@ def resolve_report(*, report, actor, approved, decision):
     order.save(update_fields=['status', 'fraud_confirmed', 'report_window_open', 'failure_finalized_at', 'updated_at'])
 
     _restore_frozen_intents(order)
+    bump_post_list_cache_version()
 
     create_system_message(
         recipient=report.reporter,
@@ -721,7 +765,6 @@ def resolve_report(*, report, actor, approved, decision):
         title='账号已被封禁',
         content='平台已确认本次跳单举报成立，你的账号已被封禁，请联系平台申诉。',
     )
-    recompute_user_metrics(order.publisher_user)
-    recompute_user_metrics(order.candidate_user)
+    schedule_user_metrics_refresh(order.publisher_user_id, order.candidate_user_id)
     enqueue_teacher_score_refresh_for_order(order, 'report_confirmed')
     return report

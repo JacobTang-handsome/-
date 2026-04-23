@@ -42,7 +42,7 @@ class TeacherRankingTests(TestCase):
         if role == 'teacher':
             Resume.objects.create(
                 user=user,
-                education='本科',
+                education='bachelor',
                 school='示例大学',
                 major='数学',
                 expected_subject='数学',
@@ -324,6 +324,35 @@ class CustomUserManagerTests(TestCase):
         self.assertEqual(rows[0]['author_total_score'], '88.00')
 
 
+class MeViewTests(TestCase):
+    def test_me_view_does_not_create_wallet_record_on_read(self):
+        user = User.objects.create_user(
+            username='me_view_user',
+            wechat_openid='wx_me_view_user',
+            password='pass123456',
+            nickname='me-view',
+            role='employer',
+        )
+        UserProfile.objects.create(
+            user=user,
+            real_name='me-view',
+            location_text='shanghai',
+            employer_student_grade='grade2',
+            employer_target_subject='math',
+            employer_budget_note='180/hour',
+            employer_requirements='careful',
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=user)
+        initial_wallet_count = Wallet.objects.filter(user=user).count()
+        response = client.get(reverse('users-me'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['wallet_balance'], '0.00')
+        self.assertEqual(Wallet.objects.filter(user=user).count(), initial_wallet_count)
+
+
 class AdminManagementTests(TestCase):
     def create_user(self, suffix, *, role='employer', is_staff=False, is_superuser=False):
         user = User.objects.create_user(
@@ -349,7 +378,7 @@ class AdminManagementTests(TestCase):
         if role == 'teacher':
             Resume.objects.create(
                 user=user,
-                education='本科',
+                education='bachelor',
                 school='示例大学',
                 major='数学',
                 expected_subject='数学',

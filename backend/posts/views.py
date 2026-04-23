@@ -1,4 +1,6 @@
+from django.core.cache import cache
 from django.db.models import Q
+from django.utils import timezone
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -7,8 +9,10 @@ from interactions.services import create_system_message
 from profiles.completion import build_profile_completion
 from transactions.services import touch_user_activity
 from users.models import CustomUser
+from users.platform import get_platform_settings
 
 from .models import Post
+from .query import annotate_post_queryset, bump_post_list_cache_version, get_post_list_cache_key, get_post_list_cache_ttl
 from .serializers import PostSerializer
 
 
@@ -49,11 +53,28 @@ class PostViewSet(viewsets.ModelViewSet):
         if search:
             queryset = queryset.filter(Q(subject__icontains=search) | Q(content__icontains=search))
 
+        queryset = annotate_post_queryset(queryset, viewer=self.request.user)
+
         if mine == '1':
             return queryset.order_by('-created_at')
         if self.request.user.role == CustomUser.Role.TEACHER:
             return queryset.order_by('-created_at')
         return queryset.order_by('-author__total_score', '-author__completed_order_count', '-created_at')
+
+    def list(self, request, *args, **kwargs):
+        cache_ttl = get_post_list_cache_ttl()
+        if cache_ttl <= 0:
+            return super().list(request, *args, **kwargs)
+
+        cache_key = get_post_list_cache_key(request)
+        cached_payload = cache.get(cache_key)
+        if cached_payload is not None:
+            return Response(cached_payload)
+
+        response = super().list(request, *args, **kwargs)
+        if response.status_code == status.HTTP_200_OK:
+            cache.set(cache_key, response.data, cache_ttl)
+        return response
 
     def _get_role_post_type(self):
         if self.request.user.role == CustomUser.Role.TEACHER:
@@ -64,26 +85,49 @@ class PostViewSet(viewsets.ModelViewSet):
         if self.request.user.is_blacklisted:
             raise permissions.PermissionDenied('Blacklisted users cannot create posts.')
 
-        completion = build_profile_completion(self.request.user)
+        platform_settings = get_platform_settings()
+        if (
+            self.request.user.role == CustomUser.Role.TEACHER
+            and platform_settings.allow_teacher_publish_without_complete_profile
+        ):
+            return
+        if (
+            self.request.user.role == CustomUser.Role.EMPLOYER
+            and platform_settings.allow_employer_publish_without_complete_profile
+        ):
+            return
+
+        completion = build_profile_completion(self.request.user, create_missing=False)
         if not completion['is_complete']:
-            missing = '、'.join(completion['missing_fields'])
-            raise permissions.PermissionDenied(f'请先完善资料后再发布。当前缺少：{missing}')
+            missing = ', '.join(completion['missing_fields'])
+            raise permissions.PermissionDenied(f'Complete the required profile fields before publishing: {missing}')
 
     def perform_create(self, serializer):
         self._ensure_can_publish()
+        platform_settings = get_platform_settings()
+        review_status = (
+            Post.ReviewStatus.PENDING_REVIEW
+            if platform_settings.require_post_review
+            else Post.ReviewStatus.APPROVED
+        )
         post = serializer.save(
             author=self.request.user,
             post_type=self._get_role_post_type(),
-            review_status=Post.ReviewStatus.PENDING_REVIEW,
+            review_status=review_status,
             review_note='',
-            reviewed_at=None,
-            is_active=False,
+            reviewed_at=None if platform_settings.require_post_review else timezone.now(),
+            is_active=not platform_settings.require_post_review,
         )
         touch_user_activity(self.request.user)
+        bump_post_list_cache_version()
         create_system_message(
             recipient=self.request.user,
-            title='帖子已提交审核',
-            content=f'你的帖子《{post.subject}》已提交审核，通过后才会公开展示。',
+            title='Post submitted for review' if platform_settings.require_post_review else 'Post published',
+            content=(
+                f'Your post "{post.subject}" has been submitted for moderation.'
+                if platform_settings.require_post_review
+                else f'Your post "{post.subject}" is now live.'
+            ),
         )
 
     def perform_update(self, serializer):
@@ -92,18 +136,29 @@ class PostViewSet(viewsets.ModelViewSet):
             raise permissions.PermissionDenied('You cannot edit another user post.')
 
         self._ensure_can_publish()
+        platform_settings = get_platform_settings()
+        review_status = (
+            Post.ReviewStatus.PENDING_REVIEW
+            if platform_settings.require_post_review
+            else Post.ReviewStatus.APPROVED
+        )
         post = serializer.save(
             post_type=self._get_role_post_type(),
-            review_status=Post.ReviewStatus.PENDING_REVIEW,
+            review_status=review_status,
             review_note='',
-            reviewed_at=None,
-            is_active=False,
+            reviewed_at=None if platform_settings.require_post_review else timezone.now(),
+            is_active=not platform_settings.require_post_review,
         )
         touch_user_activity(self.request.user)
+        bump_post_list_cache_version()
         create_system_message(
             recipient=self.request.user,
-            title='帖子已重新提交审核',
-            content=f'你的帖子《{post.subject}》已更新，并重新进入审核队列。',
+            title='Post resubmitted for review' if platform_settings.require_post_review else 'Post updated',
+            content=(
+                f'Your post "{post.subject}" has been updated and is waiting for review again.'
+                if platform_settings.require_post_review
+                else f'Your post "{post.subject}" has been updated successfully.'
+            ),
         )
 
     def destroy(self, request, *args, **kwargs):
@@ -113,10 +168,11 @@ class PostViewSet(viewsets.ModelViewSet):
 
         instance.is_active = False
         instance.save(update_fields=['is_active', 'updated_at'])
+        bump_post_list_cache_version()
         create_system_message(
             recipient=request.user,
-            title='帖子已下架',
-            content=f'你的帖子《{instance.subject}》已下架。',
+            title='Post disabled',
+            content=f'Your post "{instance.subject}" has been taken offline.',
         )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -130,10 +186,11 @@ class PostViewSet(viewsets.ModelViewSet):
 
         post.is_active = not post.is_active
         post.save(update_fields=['is_active', 'updated_at'])
+        bump_post_list_cache_version()
         create_system_message(
             recipient=request.user,
-            title='帖子状态已更新',
-            content=f'你的帖子《{post.subject}》已{"启用" if post.is_active else "停用"}。',
+            title='Post status updated',
+            content=f'Your post "{post.subject}" is now {"active" if post.is_active else "inactive"}.',
         )
 
         serializer = self.get_serializer(post)

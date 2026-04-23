@@ -10,9 +10,9 @@ const TAG_TONES = {
 const DEFAULT_PRIORITY = {
   role: 10,
   location: 20,
-  goal: 30,
-  verification: 40,
-  subject: 50,
+  verification: 30,
+  subject: 40,
+  goal: 50,
   metric: 60,
 };
 
@@ -191,8 +191,12 @@ function inferGoalText(post) {
 }
 
 function getLocationText(post) {
-  const raw = post?.location_text ?? post?.location;
+  const raw = post?.location_text ?? post?.location_poi_name ?? post?.location;
   return typeof raw === "string" ? raw.trim() : "";
+}
+
+function getSubjectText(post) {
+  return normalizeText(post?.subject_tag);
 }
 
 export function createVerificationTag({
@@ -228,25 +232,36 @@ export function buildPostTags(post, options = {}) {
     pushUniqueTag(tags, createTag(getLocationText(post), "location"));
   }
 
-  if (!tags.some((tag) => tag.kind === "goal")) {
-    pushUniqueTag(tags, createTag(inferGoalText(post), "goal"));
-  }
-
   if (!tags.some((tag) => tag.kind === "verification")) {
+    const shouldShowVerificationTag =
+      options.showVerificationTag ??
+      post?.show_verification_tag ??
+      post?.author_show_verification_tag ??
+      false;
     pushUniqueTag(
       tags,
-      createVerificationTag({
-        school: options.school ?? post?.author_school ?? post?.school,
-        verificationStatus:
-          options.verificationStatus ??
-          post?.author_chsi_verification_status ??
-          post?.chsi_verification_status,
-        isVerified:
-          options.isVerified ??
-          post?.author_is_chsi_verified ??
-          post?.is_chsi_verified,
-      })
+      shouldShowVerificationTag
+        ? createVerificationTag({
+            school: options.school ?? post?.author_school ?? post?.school,
+            verificationStatus:
+              options.verificationStatus ??
+              post?.author_chsi_verification_status ??
+              post?.chsi_verification_status,
+            isVerified:
+              options.isVerified ??
+              post?.author_is_chsi_verified ??
+              post?.is_chsi_verified,
+          })
+        : null
     );
+  }
+
+  if (!tags.some((tag) => tag.kind === "subject")) {
+    pushUniqueTag(tags, createTag(getSubjectText(post), "subject"));
+  }
+
+  if (!tags.some((tag) => tag.kind === "goal")) {
+    pushUniqueTag(tags, createTag(inferGoalText(post), "goal"));
   }
 
   if (!tags.some((tag) => tag.text.startsWith("意向 "))) {
@@ -267,7 +282,7 @@ export function buildPostTags(post, options = {}) {
     pushUniqueTag(tags, createTag("演示资料", "metric"));
   }
 
-  const max = Number.isFinite(options.max) ? options.max : 4;
+  const max = Number.isFinite(options.max) ? options.max : 5;
   return sortTags(tags).slice(0, max);
 }
 

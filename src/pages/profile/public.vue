@@ -62,7 +62,7 @@
             <text class="stat-value">{{ formatPercent(userSummary.success_rate) }}</text>
             <text class="stat-label">成交率</text>
           </view>
-          <view class="stat-card">
+          <view class="stat-card stat-card--link feedback-button" @click="openVerifiedReviews">
             <text class="stat-value">{{ userSummary.verified_review_count || 0 }}</text>
             <text class="stat-label">有效评价</text>
           </view>
@@ -180,7 +180,7 @@
       <view class="section-card feedback-card stage" :class="{ revealed: detailVisible }">
         <view class="section-head">
           <text class="section-title">当前公开帖子</text>
-          <text class="section-subtitle">仍然可见、且对你开放浏览的内容会展示在这里。</text>
+          <text class="section-subtitle">仍然可见、并且对你开放浏览的内容会展示在这里。</text>
         </view>
 
         <view v-if="!activePosts.length" class="empty-box">
@@ -217,6 +217,7 @@ import SharedTransitionOverlay from "@/components/SharedTransitionOverlay.vue";
 import PostFeedbackCard from "@/components/PostFeedbackCard.vue";
 import { getPublicProfile } from "@/api/profiles";
 import { getExamplePublicProfileByPostId } from "@/constants/post-examples";
+import { useSessionStore } from "@/store/session";
 import {
   buildEmployerProfileTags,
   buildTeacherProfileTags,
@@ -235,6 +236,7 @@ import {
 } from "@/utils/shared-transition";
 
 const instance = getCurrentInstance();
+const session = useSessionStore();
 
 const loading = ref(true);
 const loadError = ref("");
@@ -255,6 +257,8 @@ const resumeAnchorHighlighted = ref(false);
 
 let revealFailSafeTimer = null;
 
+const platformSettings = computed(() => session.state.platformSettings || {});
+const exampleEnabled = computed(() => !!platformSettings.value.enable_example_mode);
 const userSummary = computed(() => payload.value?.user_summary || null);
 const profile = computed(() => payload.value?.profile || null);
 const resume = computed(() => payload.value?.resume || null);
@@ -298,7 +302,7 @@ const summaryItems = computed(() => {
   if (isTeacher.value) {
     return [
       { label: "主打科目", value: resume.value?.expected_subject || "未填写" },
-      { label: "学历", value: resume.value?.education || "未填写" },
+      { label: "学历", value: resume.value?.education_display || resume.value?.education || "未填写" },
       { label: "学校", value: resume.value?.school || "未填写" },
       { label: "教龄", value: formatYears(resume.value?.teaching_years) },
       { label: "认证状态", value: formatVerifyStatus(resume.value) || "未填写" },
@@ -382,6 +386,9 @@ async function loadProfile(userId, exampleId = "") {
 
   try {
     if (exampleId) {
+      if (!exampleEnabled.value) {
+        throw new Error("案例模式暂未开放");
+      }
       const examplePayload = getExamplePublicProfileByPostId(exampleId);
       if (!examplePayload) {
         throw new Error("示例主页数据不存在");
@@ -574,6 +581,14 @@ function openPostDetail(postId, eventPayload = null) {
   });
 }
 
+function openVerifiedReviews() {
+  if (!userSummary.value?.id) return;
+  const title = userSummary.value.nickname || "用户";
+  uni.navigateTo({
+    url: `/pages/profile/reviews?userId=${userSummary.value.id}&title=${encodeURIComponent(title)}`,
+  });
+}
+
 function goBack() {
   uni.navigateBack();
 }
@@ -584,7 +599,7 @@ function goBack() {
   min-height: 100vh;
   padding: 24rpx 24rpx 120rpx;
   box-sizing: border-box;
-  background: linear-gradient(180deg, #f7f3ff 0%, #ffffff 36%);
+  background: linear-gradient(180deg, var(--brand-surface) 0%, #ffffff 36%, var(--brand-page-end-soft) 100%);
 }
 
 .hero-card,
@@ -626,8 +641,8 @@ function goBack() {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: linear-gradient(135deg, #ede9fe, #ddd6fe);
-  box-shadow: 0 18rpx 42rpx rgba(91, 33, 182, 0.14);
+  background: linear-gradient(135deg, var(--brand-surface-strong), rgba(var(--brand-primary-rgb), 0.3));
+  box-shadow: 0 18rpx 42rpx rgba(126, 105, 171, 0.16);
 }
 
 .hero-avatar-image {
@@ -638,7 +653,7 @@ function goBack() {
 .hero-avatar-text {
   font-size: 52rpx;
   font-weight: 700;
-  color: #6d28d9;
+  color: var(--brand-primary-deep);
 }
 
 .hero-copy {
@@ -684,14 +699,30 @@ function goBack() {
 .stat-card {
   padding: 24rpx 20rpx;
   border-radius: 22rpx;
-  background: linear-gradient(135deg, #faf5ff, #ffffff);
+  background: linear-gradient(135deg, var(--brand-surface-soft), #ffffff);
+}
+
+.stat-card--link {
+  position: relative;
+}
+
+.stat-card--link::after {
+  content: "";
+  position: absolute;
+  right: 20rpx;
+  top: 24rpx;
+  width: 12rpx;
+  height: 12rpx;
+  border-top: 3rpx solid rgba(var(--brand-primary-rgb), 0.42);
+  border-right: 3rpx solid rgba(var(--brand-primary-rgb), 0.42);
+  transform: rotate(45deg);
 }
 
 .stat-value {
   display: block;
   font-size: 32rpx;
   font-weight: 700;
-  color: #6d28d9;
+  color: var(--brand-primary-deep);
 }
 
 .stat-label {
@@ -733,7 +764,7 @@ function goBack() {
   gap: 20rpx;
   padding: 18rpx 20rpx;
   border-radius: 18rpx;
-  background: #faf5ff;
+  background: var(--brand-surface-soft);
 }
 
 .summary-label,
@@ -760,44 +791,21 @@ function goBack() {
 .tag {
   padding: 10rpx 18rpx;
   border-radius: 9999rpx;
-  border: 1rpx solid transparent;
+  border: 1rpx solid #e5e7eb;
+  background: #f3f4f6;
+  color: #374151;
   font-size: 22rpx;
 }
 
-.tag--role {
-  background: #f3e8ff;
-  border-color: #e9d5ff;
-  color: #7e22ce;
-}
-
-.tag--location {
-  background: #eaf6ff;
-  border-color: #bae6fd;
-  color: #0369a1;
-}
-
-.tag--goal {
-  background: #feecec;
-  border-color: #fecaca;
-  color: #dc2626;
-}
-
-.tag--subject {
-  background: #ecfdf3;
-  border-color: #bbf7d0;
-  color: #15803d;
-}
-
-.tag--verification {
-  background: #fff4e8;
-  border-color: #fdba74;
-  color: #c2410c;
-}
-
+.tag--role,
+.tag--location,
+.tag--goal,
+.tag--subject,
+.tag--verification,
 .tag--metric {
   background: #f3f4f6;
   border-color: #e5e7eb;
-  color: #4b5563;
+  color: #374151;
 }
 
 .copy-block {
@@ -838,14 +846,14 @@ function goBack() {
   width: 100%;
   margin-top: 22rpx;
   padding: 22rpx 24rpx;
-  background: #7c3aed;
+  background: var(--brand-primary-strong);
   color: #ffffff;
 }
 
 .resume-entry-btn.anchored,
 .floating-anchor.anchored {
-  background: #ede9fe;
-  color: #6d28d9;
+  background: var(--brand-surface-strong);
+  color: var(--brand-primary-deep);
 }
 
 .detail-block + .detail-block {
@@ -860,13 +868,13 @@ function goBack() {
 }
 
 .highlighted {
-  box-shadow: 0 0 0 3rpx rgba(124, 58, 237, 0.14), 0 14rpx 34rpx rgba(91, 33, 182, 0.12);
+  box-shadow: 0 0 0 3rpx rgba(var(--brand-primary-rgb), 0.16), 0 14rpx 34rpx rgba(126, 105, 171, 0.16);
 }
 
 .empty-box {
   padding: 26rpx;
   border-radius: 20rpx;
-  background: #faf5ff;
+  background: var(--brand-surface-soft);
   text-align: center;
 }
 
@@ -888,8 +896,8 @@ function goBack() {
   width: 100%;
   margin-top: 24rpx;
   padding: 20rpx 24rpx;
-  background: #f5f3ff;
-  color: #6d28d9;
+  background: var(--brand-surface);
+  color: var(--brand-primary-deep);
 }
 
 .floating-anchor {
@@ -899,9 +907,9 @@ function goBack() {
   z-index: 20;
   min-width: 220rpx;
   padding: 18rpx 24rpx;
-  background: rgba(124, 58, 237, 0.94);
+  background: rgba(var(--brand-primary-rgb), 0.94);
   color: #ffffff;
-  box-shadow: 0 16rpx 36rpx rgba(91, 33, 182, 0.2);
+  box-shadow: 0 16rpx 36rpx rgba(126, 105, 171, 0.18);
 }
 
 .shared-node-hidden {

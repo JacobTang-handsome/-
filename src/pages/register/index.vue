@@ -1,11 +1,13 @@
 <template>
   <view class="page">
     <view class="card feedback-card">
-      <text class="title">注册说明</text>
-      <text class="subtitle">当前版本使用微信登录模拟链路，首次登录时会根据你选择的身份创建账号。</text>
+      <text class="title">登录说明</text>
+      <text class="subtitle">
+        正式版支持微信登录和手机号验证码登录。是否开放手机号入口、游客模式和案例模式，都由后台统一控制。
+      </text>
 
       <view class="role-box">
-        <text class="role-title">当前准备以以下身份登录</text>
+        <text class="role-title">当前准备以以下身份继续</text>
         <view class="role-preview">
           <text class="role-name">{{ roleLabel }}</text>
           <text class="role-tip">{{ roleTip }}</text>
@@ -13,10 +15,11 @@
       </view>
 
       <view class="step-box">
-        <text class="step-title">首次进入后的要求</text>
-        <text class="step-item">1. 登录时选择身份，身份默认不可自行切换。</text>
-        <text class="step-item">2. 老师和家长/学生都必须先完善资料，才能发布帖子。</text>
-        <text class="step-item">3. 未登录只能看游客页，不能查看帖子、搜索、收藏或下单。</text>
+        <text class="step-title">正式版登录路径</text>
+        <text class="step-item">1. 微信已绑定手机号时，可直接完成登录。</text>
+        <text class="step-item">2. 微信未绑定手机号时，需要先完成手机号验证码绑定。</text>
+        <text class="step-item">3. 手机号验证码登录是否显示，由后台开关统一控制。</text>
+        <text class="step-item">4. 资料完整度、发帖权限和案例模式也都由后台开关与资料状态共同决定。</text>
       </view>
 
       <button class="primary-btn feedback-button" @click="goLogin">返回登录并继续</button>
@@ -39,8 +42,8 @@ export default {
     },
     roleTip() {
       return this.role === "teacher"
-        ? "需要完成基础资料、老师简历和学历认证后才能发布。"
-        : "需要完成基础资料和需求资料后才能发布。";
+        ? "老师需要完善基础资料、简历和认证状态后，再按后台规则发布帖子。"
+        : "家长/学生需要完善基础资料与需求说明后，再按后台规则发布帖子。";
     },
   },
   onLoad(query) {
@@ -90,7 +93,7 @@ export default {
   margin-top: 28rpx;
   padding: 24rpx;
   border-radius: 22rpx;
-  background: #faf5ff;
+  background: var(--brand-surface-soft);
 }
 
 .role-title,
@@ -109,7 +112,7 @@ export default {
   display: block;
   font-size: 30rpx;
   font-weight: 700;
-  color: #6d28d9;
+  color: var(--brand-primary-deep);
 }
 
 .role-tip,
@@ -130,7 +133,7 @@ export default {
   padding: 24rpx;
   border-radius: 20rpx;
   font-size: 28rpx;
-  background: #7c3aed;
+  background: var(--brand-primary-strong);
   color: #ffffff;
 }
 </style>

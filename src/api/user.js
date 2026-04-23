@@ -7,3 +7,9 @@ export async function getMe() {
   });
 }
 
+export async function getPublicPlatformSettings() {
+  return request({
+    url: '/api/public/platform-settings/',
+    method: 'GET',
+  });
+}

@@ -1,15 +1,55 @@
 from users.models import CustomUser
+from users.platform import get_platform_settings
 
 from .models import Resume, UserProfile
 
 
+_CACHE_MISSING = object()
+
+
+def _get_cached_attr(user, cache_name):
+    return getattr(user, cache_name, _CACHE_MISSING)
+
+
+def _set_cached_attr(user, cache_name, value):
+    setattr(user, cache_name, value)
+    return value
+
+
+def get_user_profile(user, *, create=False):
+    cached = _get_cached_attr(user, '_completion_profile_cache')
+    if cached is _CACHE_MISSING:
+        try:
+            cached = user.profile
+        except UserProfile.DoesNotExist:
+            cached = None
+        _set_cached_attr(user, '_completion_profile_cache', cached)
+
+    if cached is None and create:
+        cached = UserProfile.objects.create(user=user)
+        _set_cached_attr(user, '_completion_profile_cache', cached)
+
+    return cached
+
+
+def get_user_resume(user):
+    cached = _get_cached_attr(user, '_completion_resume_cache')
+    if cached is _CACHE_MISSING:
+        try:
+            cached = user.resume
+        except Resume.DoesNotExist:
+            cached = None
+        _set_cached_attr(user, '_completion_resume_cache', cached)
+    return cached
+
+
 def ensure_user_profile(user):
-    profile, _ = UserProfile.objects.get_or_create(user=user)
-    return profile
+    return get_user_profile(user, create=True)
 
 
-def build_profile_completion(user):
-    profile = ensure_user_profile(user)
+def build_profile_completion(user, *, create_missing=False):
+    profile = get_user_profile(user, create=create_missing)
+    platform_settings = get_platform_settings()
     missing_fields = []
 
     common_requirements = {
@@ -17,7 +57,7 @@ def build_profile_completion(user):
         'location_text': '所在地区',
     }
     for field, label in common_requirements.items():
-        if not getattr(profile, field, ''):
+        if not profile or not getattr(profile, field, ''):
             missing_fields.append(label)
 
     context = {
@@ -27,9 +67,14 @@ def build_profile_completion(user):
     }
 
     if user.role == CustomUser.Role.TEACHER:
-        resume = Resume.objects.filter(user=user).first()
+        resume = get_user_resume(user)
+        requires_chsi_verification = (
+            platform_settings.chsi_verification_mode != platform_settings.ChsiVerificationMode.DISABLED
+        )
         if not resume:
-            missing_fields.extend(['学历', '学校', '专业', '擅长学科', '教学经验', '自我介绍', '学历认证'])
+            missing_fields.extend(['学历', '学校', '专业', '擅长学科', '教学经验', '自我介绍'])
+            if requires_chsi_verification:
+                missing_fields.append('学历认证')
         else:
             teacher_requirements = {
                 'education': '学历',
@@ -42,7 +87,7 @@ def build_profile_completion(user):
             for field, label in teacher_requirements.items():
                 if not getattr(resume, field, ''):
                     missing_fields.append(label)
-            if not profile.is_chsi_verified:
+            if requires_chsi_verification and (not profile or not profile.is_chsi_verified):
                 missing_fields.append('学历认证')
 
         context['profile_type'] = 'teacher'
@@ -54,7 +99,7 @@ def build_profile_completion(user):
             'employer_requirements': '需求说明',
         }
         for field, label in employer_requirements.items():
-            if not getattr(profile, field, ''):
+            if not profile or not getattr(profile, field, ''):
                 missing_fields.append(label)
         context['profile_type'] = 'employer'
 

@@ -1,4 +1,6 @@
 import { request } from '../utils/request';
+import { API_BASE_URL } from '../config';
+import { getAccessToken } from '../utils/token';
 
 export async function getMyProfile() {
   return request({
@@ -57,6 +59,30 @@ export async function verifyChsi(payload) {
     url: '/api/v1/resumes/verify_chsi/',
     method: 'POST',
     data: payload,
+  });
+}
+
+export async function uploadEducationVerificationMaterial(filePath) {
+  const access = getAccessToken();
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: `${API_BASE_URL}/api/v1/resumes/upload_verification_material/`,
+      filePath,
+      name: 'file',
+      header: access ? { Authorization: `Bearer ${access}` } : {},
+      success: (res) => {
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          reject(new Error(`上传失败：${res.statusCode}`));
+          return;
+        }
+        try {
+          resolve(JSON.parse(res.data || '{}'));
+        } catch (error) {
+          reject(error);
+        }
+      },
+      fail: reject,
+    });
   });
 }
 

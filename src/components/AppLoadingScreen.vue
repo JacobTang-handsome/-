@@ -5,7 +5,7 @@
 
     <view class="stage">
       <view class="bird-wrap">
-        <image class="bird-image" src="/static/teacher-role-bird.png" mode="aspectFit" />
+        <image class="bird-image" :src="birdImageUrl" mode="aspectFit" @error="handleBirdError" />
       </view>
     </view>
 
@@ -25,7 +25,9 @@
 </template>
 
 <script setup>
-import { computed } from "vue";
+import { computed, ref } from "vue";
+
+import { loadingBirdSingingSrc, teacherRoleBirdSrc } from "@/constants/static-images";
 
 const props = defineProps({
   message: {
@@ -38,7 +40,13 @@ const props = defineProps({
   },
 });
 
+const birdImageUrl = ref(loadingBirdSingingSrc);
 const loadingChars = computed(() => (props.message || "加载中...").split(""));
+
+const handleBirdError = (event) => {
+  console.warn("AppLoadingScreen image failed to load", event);
+  birdImageUrl.value = teacherRoleBirdSrc;
+};
 </script>
 
 <style scoped>
@@ -82,8 +90,8 @@ const loadingChars = computed(() => (props.message || "加载中...").split(""))
 
 .stage {
   position: relative;
-  width: 360rpx;
-  height: 360rpx;
+  width: 420rpx;
+  height: 420rpx;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -92,13 +100,14 @@ const loadingChars = computed(() => (props.message || "加载中...").split(""))
 .bird-wrap {
   position: relative;
   z-index: 2;
-  width: 320rpx;
-  height: 320rpx;
+  width: 360rpx;
+  height: 360rpx;
   border-radius: 9999rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.78);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.84);
   box-shadow:
     0 24rpx 48rpx rgba(134, 103, 191, 0.12),
     inset 0 0 0 2rpx rgba(255, 255, 255, 0.66);
@@ -106,8 +115,8 @@ const loadingChars = computed(() => (props.message || "加载中...").split(""))
 }
 
 .bird-image {
-  width: 268rpx;
-  height: 268rpx;
+  width: 332rpx;
+  height: 332rpx;
 }
 
 .loading-copy {

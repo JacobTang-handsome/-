@@ -152,8 +152,8 @@ const goToSearch = () => {
   padding: 24rpx;
   box-sizing: border-box;
   background:
-    radial-gradient(circle at top, rgba(124, 58, 237, 0.12), transparent 34%),
-    linear-gradient(180deg, #f7f3ff 0%, #ffffff 42%);
+    radial-gradient(circle at top, rgba(var(--brand-primary-rgb), 0.12), transparent 34%),
+    linear-gradient(180deg, var(--brand-surface) 0%, #ffffff 42%);
 }
 
 .state-box {
@@ -163,8 +163,8 @@ const goToSearch = () => {
   gap: 18rpx;
   padding: 60rpx 32rpx;
   border-radius: 28rpx;
-  background: linear-gradient(180deg, #ffffff 0%, #faf5ff 100%);
-  box-shadow: 0 20rpx 48rpx rgba(91, 33, 182, 0.1);
+  background: linear-gradient(180deg, #ffffff 0%, var(--brand-surface-soft) 100%);
+  box-shadow: 0 20rpx 48rpx rgba(126, 105, 171, 0.14);
   text-align: center;
 }
 
@@ -190,7 +190,7 @@ const goToSearch = () => {
   padding: 28rpx;
   border-radius: 28rpx;
   background: linear-gradient(180deg, #ffffff 0%, #fcfaff 100%);
-  box-shadow: 0 18rpx 42rpx rgba(91, 33, 182, 0.08);
+  box-shadow: 0 18rpx 42rpx rgba(126, 105, 171, 0.12);
 }
 
 .item-head {
@@ -218,8 +218,8 @@ const goToSearch = () => {
   padding: 10rpx 16rpx;
   border-radius: 999rpx;
   font-size: 22rpx;
-  color: #6d28d9;
-  background: rgba(124, 58, 237, 0.1);
+  color: var(--brand-primary-deep);
+  background: rgba(var(--brand-primary-rgb), 0.1);
 }
 
 .post-content {
@@ -254,14 +254,14 @@ const goToSearch = () => {
 }
 
 .primary-btn {
-  background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
+  background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-primary-deep) 100%);
   color: #fff;
-  box-shadow: 0 14rpx 32rpx rgba(109, 40, 217, 0.2);
+  box-shadow: 0 14rpx 32rpx rgba(126, 105, 171, 0.2);
 }
 
 .danger-btn {
-  background: rgba(124, 58, 237, 0.1);
-  color: #6d28d9;
+  background: rgba(var(--brand-primary-rgb), 0.1);
+  color: var(--brand-primary-deep);
 }
 
 .skeleton-line,

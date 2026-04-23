@@ -19,6 +19,7 @@ urlpatterns = [
     path('api/health/', HealthCheckView.as_view(), name='api-health'),
     path('api/', include('users.urls')),
     path('api/', include('wallet.urls')),
+    path('api/v1/', include('locations.urls')),
     path('api/v1/', include('profiles.urls')),
     path('api/v1/', include('posts.urls')),
     path('api/v1/', include('interactions.urls')),

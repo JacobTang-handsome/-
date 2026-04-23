@@ -40,7 +40,7 @@ class PublicProfileApiTests(APITestCase):
         if role == 'teacher':
             Resume.objects.create(
                 user=user,
-                education='本科',
+                education='bachelor',
                 school='示例大学',
                 major='数学',
                 graduation_year=2022,
@@ -52,7 +52,6 @@ class PublicProfileApiTests(APITestCase):
                 teaching_years=3,
                 personality_traits='耐心',
                 hobbies='阅读',
-                education_proof_url='https://example.com/proof.png',
                 chsi_verification_status='verified',
                 chsi_verification_note='已验证',
                 chsi_payload={'secret': True},

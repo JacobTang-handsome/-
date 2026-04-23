@@ -47,50 +47,57 @@
 
     <view v-if="isGuest" class="section">
       <view class="panel feedback-card">
-        <text class="panel-title">游客模式</text>
+        <text class="panel-title">{{ guestEnabled ? "游客模式" : "当前需要登录后使用" }}</text>
         <text class="panel-text">
-          游客可以先了解平台规则、使用方式和内容样式，但不能查看真实帖子详情、搜索结果、合作记录和消息。
+          {{
+            guestEnabled
+              ? "游客可以先了解平台规则、使用方式和页面样式，但不能查看真实帖子详情、搜索结果、合作记录和消息。"
+              : "管理员已关闭游客模式，请先登录后再查看真实内容和功能。"
+          }}
         </text>
+        <button class="ghost-btn feedback-button" @click="goLogin">去登录</button>
       </view>
 
-      <view class="intro-grid">
-        <view class="intro-card feedback-card">
-          <text class="intro-title">老师端示例</text>
-          <text class="intro-text">
-            这里的示例卡和真实发布后的帖子共用同一套展示框架，你可以先看结构，再去发布页调样式与文案。
-          </text>
+      <template v-if="guestEnabled && exampleEnabled">
+        <view class="intro-grid">
+          <view class="intro-card feedback-card">
+            <text class="intro-title">老师端示例</text>
+            <text class="intro-text">
+              示例卡片和真实帖子共用同一套展示组件，方便我们统一打磨正式版视觉和信息结构。
+            </text>
+          </view>
+          <view class="intro-card feedback-card">
+            <text class="intro-title">家长 / 学生端示例</text>
+            <text class="intro-text">
+              示例内容默认只作浏览参考，不会进入真实合作流程，也不会影响线上数据。
+            </text>
+          </view>
         </view>
-        <view class="intro-card feedback-card">
-          <text class="intro-title">家长 / 学生端示例</text>
-          <text class="intro-text">
-            雇主示例会展示“需求表达方式”，老师示例会展示“服务表达方式”，后续都会沿用到真实帖子。
-          </text>
-        </view>
-      </view>
 
-      <view class="section-head guest-section-head">
-        <view>
-          <text class="section-title">示例信息</text>
-          <text class="section-subtitle">登录后你在发布页看到的参考案例，会和这里一样使用统一帖子卡片框架。</text>
+        <view class="section-head guest-section-head">
+          <view>
+            <text class="section-title">示例信息</text>
+            <text class="section-subtitle">登录后你在发布页看到的参考案例，会和这里使用同一套卡片框架。</text>
+          </view>
         </view>
-      </view>
 
-      <view class="feed guest-feed">
-        <PostFeedbackCard
-          v-for="post in samplePosts"
-          :key="post.id"
-          :post="post"
-          primary-text="登录查看"
-          :show-favorite="false"
-          status-text="示例卡片"
-          @select="goLogin"
-          @intent="goLogin"
-        />
-      </view>
+        <view class="feed guest-feed">
+          <PostFeedbackCard
+            v-for="post in samplePosts"
+            :key="post.id"
+            :post="post"
+            primary-text="登录查看"
+            :show-favorite="false"
+            status-text="示例卡片"
+            @select="goLogin"
+            @intent="goLogin"
+          />
+        </view>
+      </template>
     </view>
 
     <template v-else>
-      <view v-if="profileHint" class="hint-card feedback-card">
+      <view v-if="profileHint && isPublishBlocked" class="hint-card feedback-card">
         <text class="hint-title">发布前还需要完善资料</text>
         <text class="hint-text">{{ profileHint }}</text>
         <button class="ghost-btn feedback-button" @click="goProfile">去完善资料</button>
@@ -99,47 +106,69 @@
       <view class="section-head">
         <view>
           <text class="section-title">{{ role === "teacher" ? "最新家教需求" : "最新老师信息" }}</text>
-          <text class="section-subtitle">真实帖子会复用与示例相同的展示组件，后续视觉微调会自动同步到这里。</text>
+          <text class="section-subtitle">真实帖子会读取后台审核状态和平台开关，展示正式对外可见的内容。</text>
         </view>
       </view>
 
-      <view class="section-head case-section-head">
-        <view>
-          <text class="section-title">{{ role === "teacher" ? "雇主案例调试区" : "老师案例调试区" }}</text>
-          <text class="section-subtitle">
-            这里放的是对端身份的案例帖子。你可以直接点进详情，拿它调试卡片、详情、收藏和发起联系这整套流程。
-          </text>
+      <template v-if="exampleEnabled">
+        <view class="section-head case-section-head">
+          <view>
+            <text class="section-title">{{ role === "teacher" ? "雇主案例调试区" : "老师案例调试区" }}</text>
+            <text class="section-subtitle">
+              这里展示默认隐藏的案例帖子，用来联调整套详情、收藏和发起联系流程。
+            </text>
+          </view>
         </view>
-      </view>
 
-      <view class="feed case-feed">
-        <PostFeedbackCard
-          v-for="post in counterpartySamplePosts"
-          :key="post.id"
-          :post="post"
-          primary-text="查看案例"
-          secondary-text="流程调试"
-          @select="openDetail(post.id, $event)"
-          @favorite="openDetail(post.id)"
-          @intent="openDetail(post.id)"
-        />
-      </view>
+        <view class="feed case-feed">
+          <PostFeedbackCard
+            v-for="post in counterpartySamplePosts"
+            :key="post.id"
+            :post="post"
+            primary-text="查看案例"
+            secondary-text="流程调试"
+            @select="openDetail(post.id, $event)"
+            @favorite="openDetail(post.id)"
+            @intent="openDetail(post.id)"
+          />
+        </view>
+      </template>
 
       <view v-if="loading" class="feed">
         <view v-for="n in 3" :key="`skeleton-${n}`" class="post-card skeleton-card feedback-card feedback-skeleton">
-          <view class="skeleton-line hero-line feedback-skeleton-block"></view>
-          <view class="skeleton-row">
-            <view class="skeleton-line title-line-skeleton feedback-skeleton-block"></view>
-            <view class="skeleton-pill feedback-skeleton-block"></view>
+          <view class="skeleton-head">
+            <view class="skeleton-avatar feedback-skeleton-block"></view>
+            <view class="skeleton-author">
+              <view class="skeleton-line author-line feedback-skeleton-block"></view>
+              <view class="skeleton-line author-meta-line feedback-skeleton-block"></view>
+            </view>
+            <view class="skeleton-status feedback-skeleton-block"></view>
+          </view>
+          <view class="skeleton-row skeleton-title-row">
+            <view class="skeleton-title-group">
+              <view class="skeleton-line title-line-skeleton feedback-skeleton-block"></view>
+              <view class="skeleton-line subtitle-line-skeleton feedback-skeleton-block"></view>
+            </view>
+            <view class="skeleton-price-card">
+              <view class="skeleton-line price-label-skeleton feedback-skeleton-block"></view>
+              <view class="skeleton-line price-value-skeleton feedback-skeleton-block"></view>
+            </view>
           </view>
           <view class="skeleton-tags">
-            <view v-for="idx in 3" :key="idx" class="skeleton-tag feedback-skeleton-block"></view>
+            <view class="skeleton-tag skeleton-tag-sm feedback-skeleton-block"></view>
+            <view class="skeleton-tag skeleton-tag-lg feedback-skeleton-block"></view>
+            <view class="skeleton-tag skeleton-tag-md feedback-skeleton-block"></view>
+            <view class="skeleton-tag skeleton-tag-sm feedback-skeleton-block"></view>
           </view>
           <view class="skeleton-line content-line feedback-skeleton-block"></view>
+          <view class="skeleton-line content-line feedback-skeleton-block"></view>
           <view class="skeleton-line content-line short feedback-skeleton-block"></view>
-          <view class="skeleton-actions">
-            <view class="skeleton-btn feedback-skeleton-block"></view>
-            <view class="skeleton-btn feedback-skeleton-block"></view>
+          <view class="skeleton-footer">
+            <view class="skeleton-time feedback-skeleton-block"></view>
+            <view class="skeleton-actions">
+              <view class="skeleton-btn feedback-skeleton-block"></view>
+              <view class="skeleton-btn feedback-skeleton-block"></view>
+            </view>
           </view>
         </view>
       </view>
@@ -179,30 +208,36 @@
         </view>
         <input
           v-model.trim="feedbackForm.title"
-          class="feedback-input"
+          :class="['feedback-input', { 'feedback-input--focused': focusedField === 'feedback_title' }]"
           maxlength="50"
           placeholder-style="color:#94a3b8;"
           :cursor-spacing="32"
           :adjust-position="true"
+          @focus="setFocusedField('feedback_title')"
+          @blur="clearFocusedField"
           placeholder="反馈标题（选填）"
         />
         <input
           v-model.trim="feedbackForm.contact"
-          class="feedback-input"
+          :class="['feedback-input', { 'feedback-input--focused': focusedField === 'feedback_contact' }]"
           maxlength="50"
           placeholder-style="color:#94a3b8;"
           :cursor-spacing="32"
           :adjust-position="true"
-          placeholder="联系方式（微信/手机号，选填）"
+          @focus="setFocusedField('feedback_contact')"
+          @blur="clearFocusedField"
+          placeholder="联系方式（微信 / 手机号，选填）"
         />
         <textarea
           v-model.trim="feedbackForm.content"
-          class="feedback-textarea"
+          :class="['feedback-textarea', { 'feedback-textarea--focused': focusedField === 'feedback_content' }]"
           maxlength="500"
           placeholder-style="color:#94a3b8;"
           :cursor-spacing="40"
           :adjust-position="true"
-          placeholder="请描述你遇到的问题、期望效果或建议内容"
+          @focus="setFocusedField('feedback_content')"
+          @blur="clearFocusedField"
+          placeholder="请描述你遇到的问题、预期效果或建议内容"
         />
         <view class="feedback-tip">提交后会直接进入后台“意见反馈”列表。</view>
         <button
@@ -238,6 +273,7 @@ const loadError = ref("");
 const posts = ref([]);
 const feedbackVisible = ref(false);
 const feedbackSubmitting = ref(false);
+const focusedField = ref("");
 const favoritePendingIds = ref([]);
 const intentPendingIds = ref([]);
 const navigatingPostId = ref(null);
@@ -251,30 +287,51 @@ const sessionReady = computed(() => session.state.initialized);
 const isGuest = computed(() => session.state.isGuest);
 const role = computed(() => session.state.role);
 const favoriteIds = computed(() => session.state.favoritePostIds);
+const platformSettings = computed(() => session.state.platformSettings || {});
+const guestEnabled = computed(() => !!platformSettings.value.enable_guest_mode);
+const exampleEnabled = computed(() => !!platformSettings.value.enable_example_mode);
+const demoAccountsReadOnly = computed(() => !!platformSettings.value.demo_accounts_read_only);
 const profileHint = computed(() => (session.state.missingProfileFields || []).join("、"));
 const isTeacherFrozen = computed(() => role.value === "teacher" && session.state.isTemporarilyFrozen);
-const samplePosts = computed(() => getRolePostExamples(role.value || "teacher"));
-const counterpartySamplePosts = computed(() => getCounterpartyPostExamples(role.value || "teacher"));
+const canPublishWithoutCompleteProfile = computed(() => {
+  if (role.value === "teacher") {
+    return !!platformSettings.value.allow_teacher_publish_without_complete_profile;
+  }
+  return !!platformSettings.value.allow_employer_publish_without_complete_profile;
+});
+const isPublishBlocked = computed(
+  () => !session.state.isProfileComplete && !canPublishWithoutCompleteProfile.value,
+);
+const samplePosts = computed(() => (
+  exampleEnabled.value ? getRolePostExamples(role.value || "teacher") : []
+));
+const counterpartySamplePosts = computed(() => (
+  exampleEnabled.value ? getCounterpartyPostExamples(role.value || "teacher") : []
+));
 
 const pageTitle = computed(() => (role.value === "teacher" ? "找家教信息" : "找老师信息"));
-const pageSubtitle = computed(() =>
+const pageSubtitle = computed(() => (
   role.value === "teacher"
     ? "浏览家教需求，发起联系后进入合作确认流程。"
     : "浏览老师信息，发起联系后进入合作确认流程。"
-);
-const guestSubtitle = "未登录时可以先了解平台，但不能查看真实信息或搜索结果。";
-const emptyText = computed(() =>
+));
+const guestSubtitle = computed(() => (
+  guestEnabled.value
+    ? "未登录时可以先了解平台，但不能查看真实信息或搜索结果。"
+    : "当前已关闭游客模式，登录后才能继续浏览真实内容。"
+));
+const emptyText = computed(() => (
   role.value === "teacher"
     ? "等待新的家教需求发布后，这里会展示最新内容。"
     : "等待新的老师帖子发布后，这里会展示最新内容。"
-);
+));
 
 onShow(async () => {
   if (!sessionReady.value) return;
   await refreshPage();
 });
 
-watch([sessionReady, isGuest, role], async ([ready]) => {
+watch([sessionReady, isGuest, role, platformSettings], async ([ready]) => {
   if (!ready) return;
   await refreshPage();
 });
@@ -332,21 +389,6 @@ const buildDisplayPost = (post) => ({
   score: role.value === "teacher" ? post.author_exposure_score : post.author_total_score,
 });
 
-const formatMoney = (value) => {
-  const amount = Number(value);
-  return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
-};
-
-const formatScore = (value) => {
-  const amount = Number(value);
-  return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
-};
-
-const formatPercent = (value) => {
-  const amount = Number(value);
-  return Number.isFinite(amount) ? `${amount.toFixed(0)}%` : "0%";
-};
-
 const formatFreezeDeadline = (value) => {
   if (!value) return "未知时间";
   const date = new Date(value);
@@ -354,16 +396,10 @@ const formatFreezeDeadline = (value) => {
   return date.toLocaleString("zh-CN");
 };
 
-const formatPostType = (post) => {
-  if (post?.post_type === "parent") return "家长/学生找老师";
-  if (post?.post_type === "student") return "老师找家长/学生";
-  return "信息";
-};
-
 const isFavorited = (postId) => favoriteIds.value.includes(postId);
 
 const primaryButtonText = (post) => {
-  if (post.author_is_demo) return "仅供浏览";
+  if (demoAccountsReadOnly.value && post.author_is_demo) return "仅供浏览";
   if (post.viewer_intent_status === "pending") return "已发起联系";
   if (post.viewer_intent_status === "frozen") return "等待当前合作结束";
   if (post.viewer_intent_status === "selected") return "已进入合作流程";
@@ -371,7 +407,7 @@ const primaryButtonText = (post) => {
   return "发起联系";
 };
 
-const canSubmitIntent = (post) => !post.author_is_demo && !post.viewer_intent_status;
+const canSubmitIntent = (post) => !post.viewer_intent_status && !(demoAccountsReadOnly.value && post.author_is_demo);
 
 const ensureAuthed = (message = "请先登录") => {
   if (!session.state.isAuthenticated) {
@@ -389,7 +425,7 @@ const goProfileWithHint = () => {
 };
 
 const ensureCompleteProfile = () => {
-  if (session.state.isProfileComplete) return true;
+  if (session.state.isProfileComplete || canPublishWithoutCompleteProfile.value) return true;
   goProfileWithHint();
   return false;
 };
@@ -533,6 +569,14 @@ const resetFeedbackForm = () => {
   };
 };
 
+const setFocusedField = (field) => {
+  focusedField.value = field;
+};
+
+const clearFocusedField = () => {
+  focusedField.value = "";
+};
+
 const submitFeedback = async () => {
   if (!ensureAuthed("请先登录后再提交反馈")) return;
   if (!feedbackForm.value.content || feedbackForm.value.content.trim().length < 5) {
@@ -565,16 +609,24 @@ const submitFeedback = async () => {
 .page {
   min-height: 100vh;
   box-sizing: border-box;
-  background: linear-gradient(180deg, #f7f3ff 0%, #ffffff 44%);
+  background:
+    radial-gradient(circle at top right, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 18%),
+    linear-gradient(
+      180deg,
+      var(--brand-primary) 0%,
+      #d8cdf2 5%,
+      #eee7f8 11%,
+      var(--brand-page-end) 18%,
+      var(--brand-page-end) 100%
+    );
 }
 
 .hero {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 24rpx;
-  padding: 28rpx 32rpx;
-  background: linear-gradient(140deg, #8b5cf6 0%, #5b21b6 100%);
+  gap: 28rpx;
+  padding: 40rpx 32rpx 44rpx;
 }
 
 .hero-copy {
@@ -586,21 +638,21 @@ const submitFeedback = async () => {
   display: block;
   font-size: 38rpx;
   font-weight: 700;
-  color: #ffffff;
+  color: #241b33;
 }
 
 .hero-subtitle {
   display: block;
-  margin-top: 10rpx;
+  margin-top: 16rpx;
   font-size: 24rpx;
-  line-height: 1.6;
-  color: rgba(255, 255, 255, 0.9);
+  line-height: 1.7;
+  color: rgba(62, 48, 86, 0.78);
 }
 
 .hero-actions {
   display: flex;
   flex-direction: column;
-  gap: 16rpx;
+  gap: 20rpx;
   flex-shrink: 0;
 }
 
@@ -610,25 +662,21 @@ const submitFeedback = async () => {
   font-size: 24rpx;
 }
 
-.hero-btn.primary {
-  background: #ffffff;
-  color: #6d28d9;
-}
-
+.hero-btn.primary,
 .hero-btn.secondary {
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-  border: 1rpx solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--brand-primary-deep);
+  border: 1rpx solid rgba(var(--brand-primary-rgb), 0.18);
 }
 
 .feedback-entry {
-  margin: -18rpx 24rpx 0;
-  padding: 24rpx 26rpx;
+  margin: 18rpx 24rpx 0;
+  padding: 28rpx 28rpx;
   border-radius: 26rpx;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20rpx;
+  gap: 24rpx;
   background: linear-gradient(135deg, #fff7ed 0%, #ffffff 100%);
   box-shadow: 0 12rpx 30rpx rgba(194, 120, 3, 0.08);
 }
@@ -647,9 +695,9 @@ const submitFeedback = async () => {
 
 .feedback-subtitle {
   display: block;
-  margin-top: 8rpx;
+  margin-top: 12rpx;
   font-size: 22rpx;
-  line-height: 1.6;
+  line-height: 1.7;
   color: #7c6758;
 }
 
@@ -664,7 +712,7 @@ const submitFeedback = async () => {
 
 .section,
 .feed {
-  padding: 24rpx 24rpx 32rpx;
+  padding: 40rpx 24rpx 56rpx;
 }
 
 .panel,
@@ -673,7 +721,7 @@ const submitFeedback = async () => {
 .state-card {
   border-radius: 28rpx;
   background: #ffffff;
-  padding: 28rpx;
+  padding: 32rpx;
 }
 
 .panel-title,
@@ -700,15 +748,15 @@ const submitFeedback = async () => {
 .intro-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 18rpx;
-  margin-top: 20rpx;
+  gap: 32rpx;
+  margin-top: 32rpx;
 }
 
 .intro-title {
   display: block;
   font-size: 28rpx;
   font-weight: 700;
-  color: #6d28d9;
+  color: var(--brand-primary-deep);
 }
 
 .intro-text {
@@ -720,107 +768,201 @@ const submitFeedback = async () => {
 }
 
 .hint-card {
-  margin: 24rpx 24rpx 0;
+  margin: 40rpx 24rpx 0;
 }
 
 .ghost-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 18rpx;
+  margin-top: 24rpx;
   padding: 18rpx 22rpx;
   border-radius: 18rpx;
-  background: #f5f3ff;
-  color: #7c3aed;
+  background: var(--brand-surface);
+  color: var(--brand-primary-deep);
   font-size: 26rpx;
 }
 
 .section-head {
-  padding: 24rpx 24rpx 0;
+  padding: 36rpx 24rpx 0;
 }
 
 .guest-section-head {
-  padding-top: 30rpx;
+  padding-top: 40rpx;
 }
 
 .case-section-head {
-  padding-top: 6rpx;
+  padding-top: 18rpx;
 }
 
 .guest-feed {
-  padding-top: 18rpx;
+  padding-top: 24rpx;
 }
 
 .case-feed {
-  padding-top: 18rpx;
-  padding-bottom: 8rpx;
+  padding-top: 24rpx;
+  padding-bottom: 12rpx;
 }
 
 .post-card {
-  min-height: 380rpx;
-  padding: 28rpx;
+  min-height: 400rpx;
+  padding: 30rpx;
   border-radius: 28rpx;
   background: #ffffff;
 }
 
+.skeleton-card {
+  min-height: auto;
+}
+
+.skeleton-head {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+}
+
+.skeleton-avatar {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 9999rpx;
+  flex-shrink: 0;
+}
+
+.skeleton-author {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.author-line {
+  width: 38%;
+  height: 28rpx;
+}
+
+.author-meta-line {
+  width: 58%;
+  height: 22rpx;
+}
+
+.skeleton-status {
+  width: 120rpx;
+  height: 44rpx;
+  border-radius: 9999rpx;
+  flex-shrink: 0;
+}
+
 .skeleton-line,
-.skeleton-pill,
 .skeleton-tag,
 .skeleton-btn {
   border-radius: 18rpx;
 }
 
-.hero-line {
-  width: 36%;
-  height: 88rpx;
-}
-
 .skeleton-row {
   display: flex;
-  justify-content: space-between;
   gap: 20rpx;
   margin-top: 28rpx;
 }
 
-.title-line-skeleton {
-  flex: 1;
-  height: 72rpx;
+.skeleton-title-row {
+  align-items: stretch;
+  justify-content: space-between;
 }
 
-.skeleton-pill {
-  width: 180rpx;
-  height: 96rpx;
+.skeleton-title-group {
+  flex: 1;
+  min-width: 0;
+}
+
+.title-line-skeleton {
+  width: 92%;
+  height: 36rpx;
+}
+
+.subtitle-line-skeleton {
+  width: 68%;
+  height: 28rpx;
+  margin-top: 16rpx;
+}
+
+.skeleton-price-card {
+  width: 172rpx;
+  padding: 16rpx 18rpx;
+  border-radius: 20rpx;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.4);
+  box-shadow: inset 0 0 0 1rpx rgba(var(--brand-primary-rgb), 0.06);
+}
+
+.price-label-skeleton {
+  width: 78%;
+  height: 20rpx;
+}
+
+.price-value-skeleton {
+  width: 64%;
+  height: 34rpx;
+  margin-top: 14rpx;
 }
 
 .skeleton-tags {
   display: flex;
+  flex-wrap: wrap;
   gap: 14rpx;
   margin-top: 22rpx;
 }
 
 .skeleton-tag {
-  width: 144rpx;
   height: 48rpx;
+  border-radius: 9999rpx;
+}
+
+.skeleton-tag-sm {
+  width: 112rpx;
+}
+
+.skeleton-tag-md {
+  width: 138rpx;
+}
+
+.skeleton-tag-lg {
+  width: 170rpx;
 }
 
 .content-line {
-  margin-top: 24rpx;
-  height: 32rpx;
+  margin-top: 20rpx;
+  width: 100%;
+  height: 28rpx;
 }
 
 .content-line.short {
-  width: 72%;
+  width: 74%;
+}
+
+.skeleton-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+  margin-top: 28rpx;
+  padding-top: 22rpx;
+  border-top: 1rpx solid rgba(var(--brand-primary-rgb), 0.08);
+}
+
+.skeleton-time {
+  width: 148rpx;
+  height: 24rpx;
 }
 
 .skeleton-actions {
   display: flex;
   gap: 12rpx;
-  margin-top: 30rpx;
 }
 
 .skeleton-btn {
-  flex: 1;
+  width: 172rpx;
   height: 88rpx;
+  border-radius: 18rpx;
 }
 
 .feedback-mask {
@@ -868,13 +1010,20 @@ const submitFeedback = async () => {
   box-sizing: border-box;
   padding: 22rpx 24rpx;
   border-radius: 18rpx;
-  background: #faf5ff;
-  border: 2rpx solid #e9d5ff;
+  background: #ffffff;
+  border: 2rpx solid var(--brand-surface-strong);
   font-size: 28rpx;
   line-height: 40rpx;
   text-align: left;
   color: #1f2937;
   opacity: 1;
+}
+
+.feedback-input--focused,
+.feedback-textarea--focused {
+  border-color: var(--brand-primary-strong);
+  background: #fdfbff;
+  box-shadow: 0 0 0 6rpx rgba(var(--brand-primary-rgb), 0.12);
 }
 
 .feedback-input + .feedback-input,
@@ -898,7 +1047,7 @@ const submitFeedback = async () => {
 .feedback-submit {
   margin-top: 22rpx;
   border-radius: 20rpx;
-  background: #7c3aed;
+  background: var(--brand-primary-strong);
   color: #ffffff;
   font-size: 26rpx;
   padding: 20rpx 24rpx;

@@ -74,6 +74,12 @@
       }
     },
     {
+      "path": "pages/profile/reviews",
+      "style": {
+        "navigationBarTitleText": "有效评价"
+      }
+    },
+    {
       "path": "pages/profile/resume",
       "style": {
         "navigationBarTitleText": "我的简历"
@@ -94,7 +100,7 @@
   },
   "tabBar": {
     "color": "#6b7280",
-    "selectedColor": "#7c3aed",
+    "selectedColor": "#8b5cf6",
     "backgroundColor": "#ffffff",
     "borderStyle": "black",
     "list": [

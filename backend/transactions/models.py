@@ -34,6 +34,12 @@ class HireIntent(models.Model):
 
     class Meta:
         db_table = 'transactions_hire_intent'
+        indexes = [
+            models.Index(
+                fields=['post', 'candidate_user', 'status'],
+                name='hireintent_post_user_status',
+            ),
+        ]
         ordering = ['-created_at']
         verbose_name = '联系意向'
         verbose_name_plural = '联系意向'
@@ -96,6 +102,11 @@ class MatchOrder(models.Model):
 
     class Meta:
         db_table = 'transactions_match_order'
+        indexes = [
+            models.Index(fields=['post', 'status'], name='matchord_post_status_idx'),
+            models.Index(fields=['publisher_user', 'status'], name='matchord_pub_status_idx'),
+            models.Index(fields=['candidate_user', 'status'], name='matchord_cand_status_idx'),
+        ]
         ordering = ['-created_at']
         verbose_name = '订单'
         verbose_name_plural = '订单'
@@ -186,6 +197,9 @@ class VerifiedReview(models.Model):
 
     class Meta:
         db_table = 'transactions_verified_review'
+        indexes = [
+            models.Index(fields=['reviewee', 'is_verified'], name='verireview_user_valid_idx'),
+        ]
         ordering = ['-created_at']
         constraints = [
             models.UniqueConstraint(fields=['order', 'reviewer'], name='uniq_review_per_order_reviewer'),
@@ -225,6 +239,9 @@ class OrderReport(models.Model):
 
     class Meta:
         db_table = 'transactions_order_report'
+        indexes = [
+            models.Index(fields=['reported_user', 'status'], name='ordreport_user_status_idx'),
+        ]
         ordering = ['-created_at']
         constraints = [
             models.UniqueConstraint(fields=['order', 'reporter'], name='uniq_report_per_order_reporter'),

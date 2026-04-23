@@ -1,3 +1,6 @@
+import secrets
+
+from django.core.cache import cache
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.contrib.contenttypes.models import ContentType
 from django.db import models
@@ -6,20 +9,27 @@ from django.utils.translation import gettext_lazy as _
 
 
 class CustomUserManager(UserManager):
-    def _create_user(self, wechat_openid, password, **extra_fields):
+    def _generate_internal_wechat_openid(self, phone=''):
+        suffix = ''.join(ch for ch in str(phone or '') if ch.isdigit())[-4:]
+        random_part = secrets.token_hex(8)
+        if suffix:
+            return f'internal_{suffix}_{random_part}'
+        return f'internal_{random_part}'
+
+    def _create_user(self, wechat_openid=None, password=None, **extra_fields):
         if not wechat_openid:
-            raise ValueError('The given wechat_openid must be set')
+            wechat_openid = self._generate_internal_wechat_openid(extra_fields.get('phone'))
         user = self.model(wechat_openid=wechat_openid, **extra_fields)
         user.set_password(password)
         user.save(using=self._db)
         return user
 
-    def create_user(self, wechat_openid, password=None, **extra_fields):
+    def create_user(self, wechat_openid=None, password=None, **extra_fields):
         extra_fields.setdefault('is_staff', False)
         extra_fields.setdefault('is_superuser', False)
         return self._create_user(wechat_openid, password, **extra_fields)
 
-    def create_superuser(self, wechat_openid, password=None, **extra_fields):
+    def create_superuser(self, wechat_openid=None, password=None, **extra_fields):
         extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_superuser', True)
 
@@ -151,3 +161,109 @@ class AdminAuditLog(models.Model):
 
     def __str__(self):
         return f'admin-audit:{self.action_type}:{self.content_type_id}:{self.object_id}'
+
+
+class PlatformSettings(models.Model):
+    class ChsiVerificationMode(models.TextChoices):
+        DISABLED = 'disabled', 'Disabled'
+        MOCK = 'mock', 'Mock'
+        REMOTE = 'remote', 'Remote'
+
+    singleton_key = models.PositiveSmallIntegerField(default=1, unique=True, editable=False)
+    enable_phone_login = models.BooleanField(default=False, verbose_name='开放手机号验证码登录')
+    enable_wechat_login = models.BooleanField(default=True, verbose_name='开放微信登录')
+    enable_guest_mode = models.BooleanField(default=True, verbose_name='允许游客模式')
+    enable_example_mode = models.BooleanField(default=False, verbose_name='开放示例/案例模式')
+    allow_teacher_publish_without_complete_profile = models.BooleanField(
+        default=False,
+        verbose_name='老师资料未完成时允许发帖',
+    )
+    allow_employer_publish_without_complete_profile = models.BooleanField(
+        default=False,
+        verbose_name='家长/学生资料未完成时允许发帖',
+    )
+    require_post_review = models.BooleanField(default=True, verbose_name='发帖需要审核')
+    demo_accounts_read_only = models.BooleanField(default=True, verbose_name='演示账号/内容只读')
+    enable_teacher_freeze_rule = models.BooleanField(default=True, verbose_name='启用老师冻结机制')
+    chsi_verification_mode = models.CharField(
+        max_length=20,
+        choices=ChsiVerificationMode.choices,
+        default=ChsiVerificationMode.DISABLED,
+        verbose_name='学信网校验模式',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'users_platform_settings'
+        verbose_name = '平台配置'
+        verbose_name_plural = '平台配置'
+
+    def save(self, *args, **kwargs):
+        self.singleton_key = 1
+        result = super().save(*args, **kwargs)
+        cache.delete('users:platform-settings:singleton')
+        return result
+
+    def __str__(self):
+        return '平台配置'
+
+
+class UserLoginBinding(models.Model):
+    class Provider(models.TextChoices):
+        PHONE = 'phone', 'Phone'
+        WECHAT_MP = 'wechat_mp', 'WeChat Mini Program'
+
+    user = models.ForeignKey(
+        'users.CustomUser',
+        on_delete=models.CASCADE,
+        related_name='login_bindings',
+    )
+    provider = models.CharField(max_length=20, choices=Provider.choices, db_index=True)
+    identifier = models.CharField(max_length=191, db_index=True)
+    metadata = models.JSONField(blank=True, default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'users_login_binding'
+        verbose_name = '登录绑定'
+        verbose_name_plural = '登录绑定'
+        constraints = [
+            models.UniqueConstraint(fields=['provider', 'identifier'], name='uniq_login_binding_provider_identifier'),
+        ]
+        indexes = [
+            models.Index(fields=['user', 'provider'], name='ulogin_user_prov_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.provider}:{self.identifier}'
+
+
+class PhoneVerificationCode(models.Model):
+    class Purpose(models.TextChoices):
+        LOGIN = 'login', 'Login'
+        BIND = 'bind', 'Bind'
+
+    phone = models.CharField(max_length=20, db_index=True)
+    purpose = models.CharField(max_length=20, choices=Purpose.choices, db_index=True)
+    code_hash = models.CharField(max_length=128)
+    expires_at = models.DateTimeField(db_index=True)
+    consumed_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    attempt_count = models.PositiveIntegerField(default=0)
+    send_count = models.PositiveIntegerField(default=1)
+    last_sent_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    metadata = models.JSONField(blank=True, default=dict)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'users_phone_verification_code'
+        verbose_name = '手机验证码'
+        verbose_name_plural = '手机验证码'
+        indexes = [
+            models.Index(fields=['phone', 'purpose', '-created_at'], name='uphone_code_ppc_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.phone}:{self.purpose}:{self.created_at:%Y-%m-%d %H:%M:%S}'

@@ -38,7 +38,7 @@ docker compose exec backend python manage.py migrate
 3. 后端服务地址：
 
 ```text
-http://127.0.0.1:8000
+http://127.0.0.1
 ```
 
 ### 方式二：本机 Windows 开发
