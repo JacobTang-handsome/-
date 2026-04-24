@@ -7,6 +7,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from .runtime import validate_runtime_configuration
+
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -26,17 +28,44 @@ def env_int(name: str, default: int) -> int:
     return int(value)
 
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-change-in-production")
-DEBUG = env_bool("DJANGO_DEBUG", True)
+def env_list(name: str, default: str = "") -> list[str]:
+    raw_value = os.environ.get(name, default)
+    return [item.strip() for item in raw_value.split(",") if item.strip()]
 
-ALLOWED_HOSTS = [
-    host.strip()
-    for host in os.environ.get(
-        "DJANGO_ALLOWED_HOSTS",
-        "127.0.0.1,localhost,10.32.21.70",
-    ).split(",")
-    if host.strip()
-]
+
+def configure_gis_library_paths() -> None:
+    """Only use local Windows DLL fallbacks when explicit paths are missing."""
+
+    if platform.system() != "Windows":
+        return
+
+    fallback_paths = {
+        "GDAL_LIBRARY_PATH": r"C:\Users\28574\anaconda3\Library\bin\gdal.dll",
+        "GEOS_LIBRARY_PATH": r"C:\Users\28574\anaconda3\Library\bin\geos_c.dll",
+        "PROJ_LIBRARY_PATH": r"C:\Users\28574\anaconda3\Library\bin\proj_9_3.dll",
+    }
+
+    for env_name, fallback in fallback_paths.items():
+        if os.environ.get(env_name):
+            continue
+        if Path(fallback).exists():
+            os.environ[env_name] = fallback
+
+
+configure_gis_library_paths()
+
+DJANGO_ENV = os.environ.get("DJANGO_ENV", "development").strip().lower()
+IS_PRODUCTION = DJANGO_ENV == "production"
+
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-change-in-production")
+DEBUG = env_bool("DJANGO_DEBUG", not IS_PRODUCTION)
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO" if IS_PRODUCTION else "DEBUG").upper()
+
+ALLOWED_HOSTS = env_list(
+    "DJANGO_ALLOWED_HOSTS",
+    "127.0.0.1,localhost,10.32.21.70",
+)
+CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS", "")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -47,6 +76,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "corsheaders",
+    "storages",
     "rest_framework",
     "rest_framework_simplejwt",
     "locations",
@@ -60,6 +90,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -90,40 +121,24 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-
-def configure_gis_library_paths() -> None:
-    """Only use local Windows DLL fallbacks when explicit paths are missing."""
-
-    if platform.system() != "Windows":
-        return
-
-    fallback_paths = {
-        "GDAL_LIBRARY_PATH": r"C:\Users\28574\anaconda3\Library\bin\gdal.dll",
-        "GEOS_LIBRARY_PATH": r"C:\Users\28574\anaconda3\Library\bin\geos_c.dll",
-        "PROJ_LIBRARY_PATH": r"C:\Users\28574\anaconda3\Library\bin\proj_9_3.dll",
-    }
-
-    for env_name, fallback in fallback_paths.items():
-        if os.environ.get(env_name):
-            continue
-        if Path(fallback).exists():
-            os.environ[env_name] = fallback
-
-
-configure_gis_library_paths()
-
 GDAL_LIBRARY_PATH = os.environ.get("GDAL_LIBRARY_PATH")
 GEOS_LIBRARY_PATH = os.environ.get("GEOS_LIBRARY_PATH")
 PROJ_LIBRARY_PATH = os.environ.get("PROJ_LIBRARY_PATH")
 
+POSTGRES_DB = os.environ.get("POSTGRES_DB", "mytutor_db")
+POSTGRES_USER = os.environ.get("POSTGRES_USER", "postgres")
+POSTGRES_PASSWORD = os.environ.get("POSTGRES_PASSWORD", "postgres")
+POSTGRES_HOST = os.environ.get("POSTGRES_HOST", "127.0.0.1")
+POSTGRES_PORT = os.environ.get("POSTGRES_PORT", "5432")
+
 DATABASES = {
     "default": {
         "ENGINE": "django.contrib.gis.db.backends.postgis",
-        "NAME": os.environ.get("POSTGRES_DB", "mytutor_db"),
-        "USER": os.environ.get("POSTGRES_USER", "postgres"),
-        "PASSWORD": os.environ.get("POSTGRES_PASSWORD", "postgres"),
-        "HOST": os.environ.get("POSTGRES_HOST", "127.0.0.1"),
-        "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+        "NAME": POSTGRES_DB,
+        "USER": POSTGRES_USER,
+        "PASSWORD": POSTGRES_PASSWORD,
+        "HOST": POSTGRES_HOST,
+        "PORT": POSTGRES_PORT,
         "CONN_MAX_AGE": env_int("DB_CONN_MAX_AGE", 60),
     }
 }
@@ -140,12 +155,41 @@ TIME_ZONE = "Asia/Shanghai"
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = "static/"
+STATIC_URL = "/static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 AUTH_USER_MODEL = "users.CustomUser"
+
+MEDIA_FILE_STORAGE = os.environ.get(
+    "MEDIA_FILE_STORAGE",
+    "cos" if IS_PRODUCTION else "local",
+).strip().lower()
+
+COS_SECRET_ID = os.environ.get("COS_SECRET_ID", "")
+COS_SECRET_KEY = os.environ.get("COS_SECRET_KEY", "")
+COS_BUCKET = os.environ.get("COS_BUCKET", "")
+COS_REGION = os.environ.get("COS_REGION", "")
+COS_BASE_URL = os.environ.get("COS_BASE_URL", "").rstrip("/")
+COS_ENDPOINT_URL = os.environ.get(
+    "COS_ENDPOINT_URL",
+    f"https://cos.{COS_REGION}.myqcloud.com" if COS_REGION else "",
+)
+
+STORAGES = {
+    "default": {
+        "BACKEND": (
+            "config.storage_backends.COSMediaStorage"
+            if MEDIA_FILE_STORAGE == "cos"
+            else "django.core.files.storage.FileSystemStorage"
+        )
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
 
 WECHAT_MINI_APPID = os.environ.get("WECHAT_MINI_APPID", "")
 WECHAT_MINI_SECRET = os.environ.get("WECHAT_MINI_SECRET", "")
@@ -193,7 +237,7 @@ SIMPLE_JWT = {
 
 REDIS_URL = os.environ.get("REDIS_URL", "")
 CACHE_URL = os.environ.get("CACHE_URL", REDIS_URL)
-ASYNC_TASKS_ENABLED = env_bool("ASYNC_TASKS_ENABLED", False)
+ASYNC_TASKS_ENABLED = env_bool("ASYNC_TASKS_ENABLED", IS_PRODUCTION)
 POST_LIST_CACHE_TTL = env_int("POST_LIST_CACHE_TTL", 15)
 
 if CACHE_URL:
@@ -235,3 +279,40 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": max(env_int("TEACHER_SCORE_JOB_INTERVAL", 30), 5),
     },
 }
+
+WHITENOISE_MAX_AGE = env_int("WHITENOISE_MAX_AGE", 31536000 if IS_PRODUCTION else 0)
+
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+USE_X_FORWARDED_HOST = True
+SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", False)
+SESSION_COOKIE_SECURE = IS_PRODUCTION
+CSRF_COOKIE_SECURE = IS_PRODUCTION
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "standard": {
+            "format": "%(asctime)s %(levelname)s [%(name)s] %(message)s",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "standard",
+        }
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": LOG_LEVEL,
+    },
+    "loggers": {
+        "django": {
+            "handlers": ["console"],
+            "level": LOG_LEVEL,
+            "propagate": False,
+        }
+    },
+}
+
+validate_runtime_configuration(globals())

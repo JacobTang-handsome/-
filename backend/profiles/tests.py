@@ -1,5 +1,6 @@
 from decimal import Decimal
 from unittest.mock import patch
+from unittest.mock import MagicMock
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -193,3 +194,22 @@ class ProfileContentSecurityTests(APITestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    @patch("profiles.views.ensure_image_file_safe")
+    @patch("profiles.views.default_storage")
+    def test_upload_verification_material_returns_storage_url(self, mocked_storage, mocked_security_check):
+        mocked_security_check.return_value = None
+        mocked_storage.save.return_value = "education_verifications/user_1/proof.jpg"
+        mocked_storage.url.return_value = "https://cdn.example.com/media/proof.jpg"
+        client = APIClient()
+        client.force_authenticate(self.teacher)
+
+        response = client.post(
+            reverse("resumes-upload-verification-material"),
+            {"file": SimpleUploadedFile("proof.jpg", b"fake-image-bytes", content_type="image/jpeg")},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["url"], "https://cdn.example.com/media/proof.jpg")
+        self.assertEqual(response.data["path"], "education_verifications/user_1/proof.jpg")

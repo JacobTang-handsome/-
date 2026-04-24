@@ -1,0 +1,68 @@
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+from unittest.mock import patch
+
+from django.core.exceptions import ImproperlyConfigured
+from django.test import SimpleTestCase
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from config.runtime import validate_runtime_configuration
+
+
+class RuntimeConfigurationTests(SimpleTestCase):
+    def _production_settings(self, **overrides):
+        values = {
+            "IS_PRODUCTION": True,
+            "DEBUG": False,
+            "SECRET_KEY": "production-secret",
+            "ALLOWED_HOSTS": ["api.example.com"],
+            "POSTGRES_HOST": "db.example.com",
+            "POSTGRES_DB": "mytutor",
+            "POSTGRES_USER": "app",
+            "POSTGRES_PASSWORD": "pw",
+            "ASYNC_TASKS_ENABLED": True,
+            "REDIS_URL": "redis://cache.example.com:6379/0",
+            "CACHE_URL": "redis://cache.example.com:6379/0",
+            "CELERY_BROKER_URL": "redis://cache.example.com:6379/0",
+            "CELERY_RESULT_BACKEND": "redis://cache.example.com:6379/0",
+            "MEDIA_FILE_STORAGE": "cos",
+            "COS_SECRET_ID": "secret-id",
+            "COS_SECRET_KEY": "secret-key",
+            "COS_BUCKET": "bucket-1250000000",
+            "COS_REGION": "ap-shanghai",
+        }
+        values.update(overrides)
+        return SimpleNamespace(**values)
+
+    def test_validate_runtime_configuration_accepts_valid_production_config(self):
+        validate_runtime_configuration(self._production_settings())
+
+    def test_validate_runtime_configuration_rejects_local_storage_in_production(self):
+        with self.assertRaises(ImproperlyConfigured):
+            validate_runtime_configuration(self._production_settings(MEDIA_FILE_STORAGE="local"))
+
+    def test_validate_runtime_configuration_rejects_default_secret_in_production(self):
+        with self.assertRaises(ImproperlyConfigured):
+            validate_runtime_configuration(self._production_settings(SECRET_KEY="replace-me-in-production"))
+
+
+class HealthCheckViewTests(APITestCase):
+    def test_health_endpoint_returns_ok_when_dependencies_are_ready(self):
+        response = self.client.get(reverse("api-health"))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["status"], "ok")
+
+    @patch("config.views.cache")
+    @patch("config.views.connections")
+    def test_health_endpoint_returns_503_when_dependencies_fail(self, mocked_connections, mocked_cache):
+        mocked_connection = MagicMock()
+        mocked_connection.cursor.side_effect = RuntimeError("db down")
+        mocked_connections.__getitem__.return_value = mocked_connection
+        mocked_cache.set.side_effect = RuntimeError("cache down")
+
+        response = self.client.get(reverse("api-health"))
+
+        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(response.data["status"], "degraded")

@@ -1,104 +1,88 @@
 # My Tutor Platform
 
-一个围绕家教交易闭环构建的微信小程序项目，采用前后端同仓结构：
+微信小程序家教平台，前端使用 `uni-app + Vue 3`，后端使用 `Django + DRF + PostGIS`。
 
-- 前端：`uni-app + Vue 3`
-- 后端：`Django + Django REST Framework + PostGIS`
-- 核心业务：发帖、招聘申请、订单、押金与信息费、评价、举报、曝光排序
+## 生产部署
 
-## 当前架构
+仓库根目录现在提供了生产用 `Dockerfile`，面向代码仓自动构建的容器平台。
 
-后端运行时只保留这些领域应用：
+### 默认生产架构
 
-- `users`
-- `profiles`
-- `posts`
-- `interactions`
-- `transactions`
-- `wallet`
+- 一个代码仓，一个镜像
+- 三个服务复用同一镜像
+- `web`: `./scripts/run-production-service.sh web`
+- `worker`: `./scripts/run-production-service.sh worker`
+- `beat`: `./scripts/run-production-service.sh beat`
+- PostgreSQL、Redis、COS 使用外部托管
 
-历史上的 `tutors` 目录仅保留迁移文件，不再参与运行时装配。
+### 推荐平台配置
 
-## 快速开始
+公共环境变量至少需要：
 
-### 方式一：Docker 推荐
+```env
+DJANGO_ENV=production
+DJANGO_DEBUG=False
+DJANGO_SECRET_KEY=<strong-random-secret>
+DJANGO_ALLOWED_HOSTS=your-api-domain.com
+DJANGO_CSRF_TRUSTED_ORIGINS=https://your-api-domain.com
 
-1. 在项目根目录执行：
+POSTGRES_HOST=<managed-postgres-host>
+POSTGRES_PORT=5432
+POSTGRES_DB=<db-name>
+POSTGRES_USER=<db-user>
+POSTGRES_PASSWORD=<db-password>
+
+REDIS_URL=redis://<managed-redis-host>:6379/0
+CACHE_URL=${REDIS_URL}
+CELERY_BROKER_URL=${REDIS_URL}
+CELERY_RESULT_BACKEND=${REDIS_URL}
+ASYNC_TASKS_ENABLED=True
+
+MEDIA_FILE_STORAGE=cos
+COS_SECRET_ID=<cos-secret-id>
+COS_SECRET_KEY=<cos-secret-key>
+COS_BUCKET=<bucket-appid>
+COS_REGION=<ap-region>
+COS_BASE_URL=https://<bucket-appid>.cos.<region>.myqcloud.com
+```
+
+### 平台服务建议
+
+- `web` 服务暴露 HTTP 端口 `80`
+- `worker` 和 `beat` 不对外暴露端口
+- `web` 健康检查使用 `GET /api/health/`
+- `worker` / `beat` 使用进程存活检查或平台默认探针
+
+### 初始化步骤
+
+1. 配好外部 PostgreSQL、Redis、COS
+2. 在平台上创建 `web`、`worker`、`beat` 三个服务
+3. 三个服务都指向同一个仓库和同一个根目录 `Dockerfile`
+4. `web`、`worker`、`beat` 分别设置对应启动命令
+5. 首次发布后执行一次迁移：
+
+```bash
+python manage.py migrate
+```
+
+## 本地联调
+
+根目录 `docker-compose.yml` 仅用于本地开发联调，不作为生产部署方案。
 
 ```bash
 docker compose up --build
-```
-
-2. 首次启动后，在另一个终端执行迁移：
-
-```bash
 docker compose exec backend python manage.py migrate
 ```
 
-3. 后端服务地址：
+本地默认：
 
-```text
-http://127.0.0.1
-```
-
-### 方式二：本机 Windows 开发
-
-1. 在 `backend/.env` 中配置数据库连接
-2. 在项目根目录执行：
-
-```powershell
-npm run dev:all
-```
-
-这条命令会：
-
-- 检查并启动 PostgreSQL 服务
-- 执行 `python manage.py migrate`
-- 启动 Django 开发服务器
-- 启动微信小程序编译
-
-## 微信小程序预览
-
-微信开发者工具导入以下目录：
-
-```text
-dist/dev/mp-weixin
-```
-
-如果页面没有刷新到最新内容，先重新编译，再在微信开发者工具里执行“清缓存”和“重新预览”。
-
-## 常用命令
-
-```bash
-# 后端检查
-cd backend
-python manage.py check
-python manage.py makemigrations --check --dry-run
-python manage.py test transactions
-
-# 本机前端编译
-npm run dev:mp-weixin
-
-# Docker 迁移
-docker compose exec backend python manage.py migrate
-```
-
-## 环境变量
-
-参考模板：
-
-```text
-backend/.env.example
-```
-
-本地开发建议复制为：
-
-```text
-backend/.env
-```
+- `DJANGO_ENV=development`
+- `MEDIA_FILE_STORAGE=local`
+- Postgres / Redis 由 compose 提供
+- Celery 默认退回 eager/local 行为，方便开发
 
 ## 说明
 
-- Docker 主要负责后端和 PostGIS
-- 微信小程序编译仍建议在本机或 HBuilderX / 微信开发者工具中完成
-- 生产部署相关的 Nginx、HTTPS、CI/CD 不在当前仓库内置范围
+- Django 静态文件现在通过 WhiteNoise 提供
+- 认证材料等上传文件在生产环境默认写入腾讯云 COS
+- 如果生产环境缺少关键变量，应用会在启动时直接失败，而不是静默回退到开发默认值

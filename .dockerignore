@@ -1,5 +1,6 @@
 .git
 .gitignore
+.vscode
 node_modules
 dist
 unpackage
@@ -9,3 +10,7 @@ __pycache__
 *.pyd
 *.log
 backend/.env
+backend/db.sqlite3
+backend/media
+backend/staticfiles
+pytest-cache-files-*
