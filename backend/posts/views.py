@@ -10,6 +10,7 @@ from profiles.completion import build_profile_completion
 from transactions.services import touch_user_activity
 from users.models import CustomUser
 from users.platform import get_platform_settings
+from users.wechat_security import ensure_text_fields_safe
 
 from .models import Post
 from .query import annotate_post_queryset, bump_post_list_cache_version, get_post_list_cache_key, get_post_list_cache_ttl
@@ -102,8 +103,33 @@ class PostViewSet(viewsets.ModelViewSet):
             missing = ', '.join(completion['missing_fields'])
             raise permissions.PermissionDenied(f'Complete the required profile fields before publishing: {missing}')
 
+    def _run_content_security_checks(self, serializer):
+        instance = getattr(serializer, 'instance', None)
+        validated_data = serializer.validated_data
+        selected_location = validated_data.get('selected_location') or {}
+
+        def pick(field_name, default=''):
+            if field_name in validated_data:
+                return validated_data.get(field_name)
+            if instance is not None:
+                return getattr(instance, field_name, default)
+            return default
+
+        ensure_text_fields_safe(
+            {
+                'subject': pick('subject'),
+                'content': pick('content'),
+                'location_text': selected_location.get('text') or pick('location_text'),
+                'location_poi_name': selected_location.get('poi_name') or pick('location_poi_name'),
+                'location_address': selected_location.get('address') or pick('location_address'),
+                'subject_tag': pick('subject_tag'),
+                'goal_text': pick('goal_text'),
+            }
+        )
+
     def perform_create(self, serializer):
         self._ensure_can_publish()
+        self._run_content_security_checks(serializer)
         platform_settings = get_platform_settings()
         review_status = (
             Post.ReviewStatus.PENDING_REVIEW
@@ -136,6 +162,7 @@ class PostViewSet(viewsets.ModelViewSet):
             raise permissions.PermissionDenied('You cannot edit another user post.')
 
         self._ensure_can_publish()
+        self._run_content_security_checks(serializer)
         platform_settings = get_platform_settings()
         review_status = (
             Post.ReviewStatus.PENDING_REVIEW

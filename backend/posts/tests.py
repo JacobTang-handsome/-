@@ -1,4 +1,5 @@
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import Point
@@ -7,6 +8,8 @@ from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 
 from profiles.models import UserProfile
+from users.wechat_security import WeChatContentSecurityViolation
+
 from .models import Post
 
 
@@ -18,18 +21,18 @@ class PostLocationApiTests(APITestCase):
         self.user = User.objects.create_user(
             username="post-location-user",
             phone="13800000002",
-            nickname="发帖用户",
+            nickname="Poster",
             role="employer",
             password="pass123456",
         )
         UserProfile.objects.create(
             user=self.user,
-            real_name="发帖用户",
-            location_text="上海浦东",
-            employer_student_grade="高一",
-            employer_target_subject="数学",
-            employer_budget_note="每小时200",
-            employer_requirements="希望老师耐心",
+            real_name="Poster",
+            location_text="Shanghai Pudong",
+            employer_student_grade="Grade 10",
+            employer_target_subject="Math",
+            employer_budget_note="100/h",
+            employer_requirements="Patient teacher",
         )
         self.client = APIClient()
         self.client.force_authenticate(self.user)
@@ -38,10 +41,10 @@ class PostLocationApiTests(APITestCase):
         response = self.client.post(
             reverse("posts-list"),
             {
-                "subject": "测试帖子",
-                "content": "测试内容",
+                "subject": "Test post",
+                "content": "Test content",
                 "unlock_fee": "120.00",
-                "location_text": "上海浦东",
+                "location_text": "Shanghai Pudong",
             },
             format="json",
         )
@@ -53,15 +56,15 @@ class PostLocationApiTests(APITestCase):
         response = self.client.post(
             reverse("posts-list"),
             {
-                "subject": "测试帖子",
-                "content": "测试内容",
+                "subject": "Test post",
+                "content": "Test content",
                 "unlock_fee": "120.00",
                 "selected_location": {
                     "latitude": 31.2397,
                     "longitude": 121.4998,
-                    "text": "上海浦东",
-                    "poi_name": "环球金融中心",
-                    "address": "上海市浦东新区世纪大道100号",
+                    "text": "Shanghai Pudong",
+                    "poi_name": "Lujiazui",
+                    "address": "Century Avenue 100",
                     "source": "search",
                     "provider": "tencent",
                 },
@@ -74,37 +77,37 @@ class PostLocationApiTests(APITestCase):
         post = Post.objects.get(id=response.data["id"])
         profile = UserProfile.objects.get(user=self.user)
 
-        self.assertEqual(post.location_text, "上海浦东")
-        self.assertEqual(post.location_poi_name, "环球金融中心")
-        self.assertEqual(post.location_address, "上海市浦东新区世纪大道100号")
+        self.assertEqual(post.location_text, "Shanghai Pudong")
+        self.assertEqual(post.location_poi_name, "Lujiazui")
+        self.assertEqual(post.location_address, "Century Avenue 100")
         self.assertEqual(post.location_source, "search")
         self.assertEqual(post.location_provider, "tencent")
         self.assertIsInstance(post.location, Point)
 
-        self.assertEqual(profile.location_text, "上海浦东")
-        self.assertEqual(profile.location_poi_name, "环球金融中心")
-        self.assertEqual(profile.location_address, "上海市浦东新区世纪大道100号")
+        self.assertEqual(profile.location_text, "Shanghai Pudong")
+        self.assertEqual(profile.location_poi_name, "Lujiazui")
+        self.assertEqual(profile.location_address, "Century Avenue 100")
 
     def test_update_post_keeps_existing_profile_when_sync_disabled(self):
         post = Post.objects.create(
             author=self.user,
             post_type=Post.PostType.PARENT,
-            subject="原始标题",
-            content="原始内容",
+            subject="Original title",
+            content="Original content",
             unlock_fee=Decimal("100.00"),
             review_status=Post.ReviewStatus.APPROVED,
             is_active=True,
         )
 
         response = self.client.patch(
-            reverse("posts-detail", args=[post.id]),
+            f"{reverse('posts-detail', args=[post.id])}?mine=1",
             {
                 "selected_location": {
                     "latitude": 31.2304,
                     "longitude": 121.4737,
-                    "text": "上海黄浦",
-                    "poi_name": "人民广场",
-                    "address": "上海市黄浦区人民大道200号",
+                    "text": "Shanghai Huangpu",
+                    "poi_name": "People Square",
+                    "address": "Renmin Avenue 200",
                     "source": "current",
                     "provider": "tencent",
                 },
@@ -117,5 +120,56 @@ class PostLocationApiTests(APITestCase):
         post.refresh_from_db()
         profile = UserProfile.objects.get(user=self.user)
 
-        self.assertEqual(post.location_text, "上海黄浦")
-        self.assertEqual(profile.location_text, "上海浦东")
+        self.assertEqual(post.location_text, "Shanghai Huangpu")
+        self.assertEqual(profile.location_text, "Shanghai Pudong")
+
+
+class PostContentSecurityTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="post-security-user",
+            phone="13800000012",
+            nickname="Poster",
+            role="employer",
+            password="pass123456",
+        )
+        UserProfile.objects.create(
+            user=self.user,
+            real_name="Poster",
+            location_text="Shanghai",
+            employer_student_grade="Grade 10",
+            employer_target_subject="Math",
+            employer_budget_note="100/h",
+            employer_requirements="Patient teacher",
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    @patch("posts.views.ensure_text_fields_safe")
+    def test_create_post_rejects_risky_content(self, mocked_security_check):
+        mocked_security_check.side_effect = WeChatContentSecurityViolation(
+            field_name="content",
+            check_name="msgSecCheck",
+        )
+
+        response = self.client.post(
+            reverse("posts-list"),
+            {
+                "subject": "Unsafe post",
+                "content": "Blocked content",
+                "unlock_fee": "120.00",
+                "selected_location": {
+                    "latitude": 31.2397,
+                    "longitude": 121.4998,
+                    "text": "Pudong",
+                    "poi_name": "Lujiazui",
+                    "address": "Century Avenue 100",
+                    "source": "search",
+                    "provider": "tencent",
+                },
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(Post.objects.count(), 0)

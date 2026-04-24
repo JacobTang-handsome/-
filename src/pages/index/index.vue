@@ -265,6 +265,7 @@ import { listPosts } from "@/api/posts";
 import { createFeedback, createHireIntent } from "@/api/transactions";
 import { useSessionStore } from "@/store/session";
 import { triggerHaptic } from "@/utils/haptics";
+import { ensurePrivacyConsent } from "@/utils/privacy-consent";
 import { stageSharedTransition } from "@/utils/shared-transition";
 
 const session = useSessionStore();
@@ -479,6 +480,11 @@ const submitIntent = async (post) => {
   if (!canSubmitIntent(post)) {
     triggerHaptic("warning");
     uni.showToast({ title: primaryButtonText(post), icon: "none" });
+    return;
+  }
+
+  if (!(await ensurePrivacyConsent("phone"))) {
+    triggerHaptic("warning");
     return;
   }
 

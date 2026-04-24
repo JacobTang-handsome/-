@@ -150,6 +150,7 @@
 
 <script>
 import { studentRoleBirdSrc, teacherRoleBirdSrc } from "@/constants/static-images";
+import { ensurePrivacyConsent } from "@/utils/privacy-consent";
 import { phoneLogin, requestPhoneCode, wechatBind, wechatLogin } from "../../api/auth";
 import { useSessionStore } from "../../store/session";
 import { triggerHaptic } from "../../utils/haptics";
@@ -272,6 +273,10 @@ export default {
         return;
       }
 
+      if (!(await ensurePrivacyConsent("phone"))) {
+        triggerHaptic("warning");
+        return;
+      }
       triggerHaptic("tap");
       try {
         const payload = await requestPhoneCode(
@@ -340,6 +345,10 @@ export default {
       if (!this.code || String(this.code).trim().length < 4) {
         triggerHaptic("error");
         uni.showToast({ title: "请输入验证码", icon: "none" });
+        return;
+      }
+      if (!(await ensurePrivacyConsent("phone"))) {
+        triggerHaptic("warning");
         return;
       }
       if (this.submitting) return;

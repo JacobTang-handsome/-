@@ -258,6 +258,7 @@ import { createPost, deactivatePost, getPost, updatePost } from "@/api/posts";
 import { getMyProfile, getMyResume } from "@/api/profiles";
 import { useSessionStore } from "@/store/session";
 import { triggerHaptic } from "@/utils/haptics";
+import { ensurePrivacyConsent } from "@/utils/privacy-consent";
 import { buildPostTags } from "@/utils/tags";
 
 const session = useSessionStore();
@@ -458,6 +459,11 @@ const submitForm = async () => {
     return;
   }
 
+  if (!(await ensurePrivacyConsent("location"))) {
+    triggerHaptic("warning");
+    return;
+  }
+
   triggerHaptic("tap");
   submitting.value = true;
   try {
@@ -573,6 +579,12 @@ async function hydrateTagSources() {
 }
 
 async function useCurrentLocation() {
+  if (!(await ensurePrivacyConsent("location"))) {
+    locationStatusMessage.value = "\u4f60\u672a\u540c\u610f\u4f4d\u7f6e\u6388\u6743\uff0c\u5df2\u53d6\u6d88\u5b9a\u4f4d\u3002";
+    triggerHaptic("warning");
+    return;
+  }
+
   locatingCurrentPosition.value = true;
   locationStatusMessage.value = "正在请求定位权限并获取当前位置...";
 
@@ -595,6 +607,12 @@ async function useCurrentLocation() {
 }
 
 async function searchLocationCandidates() {
+  if (!(await ensurePrivacyConsent("location"))) {
+    locationStatusMessage.value = "\u4f60\u672a\u540c\u610f\u4f4d\u7f6e\u6388\u6743\uff0c\u5df2\u53d6\u6d88\u5730\u70b9\u641c\u7d22\u3002";
+    triggerHaptic("warning");
+    return;
+  }
+
   const keyword = locationKeyword.value.trim();
   if (!keyword) {
     uni.showToast({ title: "请输入要搜索的地点", icon: "none" });

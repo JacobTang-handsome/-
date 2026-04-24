@@ -197,6 +197,7 @@ import { createHireIntent } from "@/api/transactions";
 import { getExamplePostById } from "@/constants/post-examples";
 import { useSessionStore } from "@/store/session";
 import { triggerHaptic } from "@/utils/haptics";
+import { ensurePrivacyConsent } from "@/utils/privacy-consent";
 import { buildPostTags } from "@/utils/tags";
 import {
   buildSettledStyle,
@@ -631,6 +632,11 @@ const submitIntent = async () => {
       icon: "none",
       duration: 3000,
     });
+    return;
+  }
+
+  if (!(await ensurePrivacyConsent("phone"))) {
+    triggerHaptic("warning");
     return;
   }
 

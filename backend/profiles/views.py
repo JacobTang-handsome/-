@@ -11,6 +11,7 @@ from posts.models import Post
 from posts.query import annotate_post_queryset
 from posts.serializers import PostSerializer
 from users.models import CustomUser
+from users.wechat_security import ensure_image_file_safe, ensure_text_fields_safe
 
 from .models import Resume, UserProfile
 from .serializers import (
@@ -30,8 +31,39 @@ class UserProfileViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return UserProfile.objects.filter(user=self.request.user).order_by('-updated_at')
 
+    def _run_content_security_checks(self, serializer):
+        instance = getattr(serializer, 'instance', None)
+        validated_data = serializer.validated_data
+        location_payload = validated_data.get('_location_payload') or {}
+
+        def pick(field_name, default=''):
+            if field_name in validated_data:
+                return validated_data.get(field_name)
+            if instance is not None:
+                return getattr(instance, field_name, default)
+            return default
+
+        ensure_text_fields_safe(
+            {
+                'real_name': pick('real_name'),
+                'chsi_code': pick('chsi_code'),
+                'location_text': location_payload.get('text') or pick('location_text'),
+                'location_poi_name': location_payload.get('poi_name') or pick('location_poi_name'),
+                'location_address': location_payload.get('address') or pick('location_address'),
+                'employer_student_grade': pick('employer_student_grade'),
+                'employer_target_subject': pick('employer_target_subject'),
+                'employer_budget_note': pick('employer_budget_note'),
+                'employer_requirements': pick('employer_requirements'),
+            }
+        )
+
     def perform_create(self, serializer):
+        self._run_content_security_checks(serializer)
         serializer.save(user=self.request.user)
+
+    def perform_update(self, serializer):
+        self._run_content_security_checks(serializer)
+        serializer.save()
 
 
 class ResumeViewSet(viewsets.ModelViewSet):
@@ -46,8 +78,35 @@ class ResumeViewSet(viewsets.ModelViewSet):
         self._ensure_teacher()
         return Resume.objects.filter(user=self.request.user)
 
+    def _run_content_security_checks(self, serializer):
+        instance = getattr(serializer, 'instance', None)
+        validated_data = serializer.validated_data
+
+        def pick(field_name, default=''):
+            if field_name in validated_data:
+                return validated_data.get(field_name)
+            if instance is not None:
+                return getattr(instance, field_name, default)
+            return default
+
+        ensure_text_fields_safe(
+            {
+                'school': pick('school'),
+                'major': pick('major'),
+                'expected_subject': pick('expected_subject'),
+                'subject_tags': pick('subject_tags', []),
+                'intro': pick('intro'),
+                'experience': pick('experience'),
+                'teaching_cases': pick('teaching_cases'),
+                'personality_traits': pick('personality_traits'),
+                'hobbies': pick('hobbies'),
+                'cuhksz_identifier': pick('cuhksz_identifier'),
+            }
+        )
+
     def perform_create(self, serializer):
         self._ensure_teacher()
+        self._run_content_security_checks(serializer)
         resume = serializer.save(user=self.request.user)
         create_system_message(
             recipient=self.request.user,
@@ -57,6 +116,7 @@ class ResumeViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         self._ensure_teacher()
+        self._run_content_security_checks(serializer)
         serializer.save()
         create_system_message(
             recipient=self.request.user,
@@ -74,6 +134,8 @@ class ResumeViewSet(viewsets.ModelViewSet):
         content_type = (upload.content_type or '').lower()
         if content_type and not content_type.startswith('image/'):
             return Response({'detail': '认证材料仅支持图片文件。'}, status=status.HTTP_400_BAD_REQUEST)
+
+        ensure_image_file_safe(upload, field_name='verification_material')
 
         suffix = upload.name.rsplit('.', 1)[-1].lower() if '.' in upload.name else 'jpg'
         safe_suffix = suffix if suffix in {'jpg', 'jpeg', 'png', 'webp'} else 'jpg'
