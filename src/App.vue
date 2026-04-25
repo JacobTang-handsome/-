@@ -1,8 +1,15 @@
 <script>
 import { useSessionStore } from './store/session';
+import { ensureCloudContainerReady } from './utils/cloud-container';
 
 export default {
-  onLaunch() {
+  async onLaunch() {
+    try {
+      await ensureCloudContainerReady();
+    } catch (error) {
+      console.error('Cloud container init failed', error);
+    }
+
     const session = useSessionStore();
     session.initSession().catch((error) => {
       console.error('Session init failed', error);

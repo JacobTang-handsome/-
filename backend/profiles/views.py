@@ -1,8 +1,12 @@
+import base64
+import binascii
+
 from django.core.files.storage import default_storage
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -124,10 +128,33 @@ class ResumeViewSet(viewsets.ModelViewSet):
             content='你的老师简历信息刚刚更新成功。',
         )
 
-    @action(detail=False, methods=['post'], parser_classes=[MultiPartParser, FormParser])
+    def _build_inline_upload(self, request):
+        file_base64 = (request.data.get('file_base64') or '').strip()
+        if not file_base64:
+            return None
+
+        if ';base64,' in file_base64:
+            file_base64 = file_base64.split(';base64,', 1)[1]
+
+        file_name = (request.data.get('file_name') or 'verification-material.jpg').strip() or 'verification-material.jpg'
+        content_type = (request.data.get('content_type') or 'image/jpeg').strip() or 'image/jpeg'
+
+        try:
+            file_bytes = base64.b64decode(file_base64, validate=True)
+        except (binascii.Error, ValueError):
+            raise ValueError('Invalid base64 image payload.')
+
+        return SimpleUploadedFile(file_name, file_bytes, content_type=content_type)
+
+    @action(detail=False, methods=['post'], parser_classes=[JSONParser, MultiPartParser, FormParser])
     def upload_verification_material(self, request):
         self._ensure_teacher()
         upload = request.FILES.get('file')
+        if not upload:
+            try:
+                upload = self._build_inline_upload(request)
+            except ValueError as exc:
+                return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         if not upload:
             return Response({'detail': '请上传认证材料图片。'}, status=status.HTTP_400_BAD_REQUEST)
 
