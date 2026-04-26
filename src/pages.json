@@ -40,7 +40,7 @@
   ],
   "subPackages": [
     {
-      "root": "pages/profile",
+      "root": "packageProfile",
       "pages": [
         {
           "path": "public",

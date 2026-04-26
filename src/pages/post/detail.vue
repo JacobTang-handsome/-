@@ -664,7 +664,7 @@ const openAuthorProfile = async () => {
   const transitionId = rects.avatar
     ? stageSharedTransition({
         kind: "author-to-public",
-        route: "/pages/profile/public",
+        route: "/packageProfile/public",
         source: {
           avatar: rects.avatar,
           avatarText: displayAvatarText.value,
@@ -679,13 +679,13 @@ const openAuthorProfile = async () => {
 
   if (isExampleMode.value && exampleEnabled.value) {
     uni.navigateTo({
-      url: `/pages/profile/public?exampleId=${encodeURIComponent(currentPostId.value)}${query}`,
+          url: `/packageProfile/public?exampleId=${encodeURIComponent(currentPostId.value)}${query}`,
     });
     return;
   }
 
   uni.navigateTo({
-    url: `/pages/profile/public?id=${post.value.author}${query}`,
+          url: `/packageProfile/public?id=${post.value.author}${query}`,
   });
 };
 

@@ -91,7 +91,7 @@ const navigateToCreate = () => {
 }
 
 const editPost = (postId) => {
-  uni.navigateTo({ url: `/pages/profile/posts-edit?id=${postId}` })
+      uni.navigateTo({ url: `/packageProfile/posts-edit?id=${postId}` })
 }
 
 const togglePostStatus = async (postId, isActive) => {

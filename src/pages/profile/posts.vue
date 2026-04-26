@@ -132,18 +132,18 @@ const formatScore = (value) => {
 
 const navigateToCreate = () => {
   triggerHaptic("tap");
-  uni.navigateTo({ url: "/pages/profile/posts-edit" });
+      uni.navigateTo({ url: "/packageProfile/posts-edit" });
 };
 
 const goToMatches = () => {
   triggerHaptic("tap");
-  uni.navigateTo({ url: "/pages/profile/matches" });
+      uni.navigateTo({ url: "/packageProfile/matches" });
 };
 
 const editPost = (postId) => {
   if (pendingPostIds.value.includes(postId)) return;
   triggerHaptic("tap");
-  uni.navigateTo({ url: `/pages/profile/posts-edit?id=${postId}` });
+      uni.navigateTo({ url: `/packageProfile/posts-edit?id=${postId}` });
 };
 
 const togglePostStatus = async (postId, isActive) => {

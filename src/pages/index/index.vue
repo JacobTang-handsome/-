@@ -512,7 +512,7 @@ const openDetail = (postId, eventPayload = null) => {
     const transitionId = eventPayload?.transitionSource
       ? stageSharedTransition({
           kind: "post-to-detail",
-          route: "/pages/post/detail",
+        route: "/pages/post/detail",
           source: eventPayload.transitionSource,
           meta: {
             postId,
@@ -532,13 +532,13 @@ const openDetail = (postId, eventPayload = null) => {
 const goPublish = () => {
   if (!ensureCompleteProfile()) return;
   triggerHaptic("tap");
-  uni.navigateTo({ url: "/pages/profile/posts-edit" });
+        uni.navigateTo({ url: "/packageProfile/posts-edit" });
 };
 
 const goOrders = () => {
   if (!ensureAuthed()) return;
   triggerHaptic("tap");
-  uni.navigateTo({ url: "/pages/profile/matches" });
+        uni.navigateTo({ url: "/packageProfile/matches" });
 };
 
 const goProfile = () => {

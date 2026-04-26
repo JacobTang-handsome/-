@@ -304,13 +304,13 @@ export default {
     },
     menuItems() {
       const common = [
-        { label: "我的帖子", desc: "管理自己发布的帖子", url: "/pages/profile/posts" },
-        { label: "我的收藏", desc: "查看收藏的帖子", url: "/pages/profile/favorites" },
-        { label: "我的消息", desc: "查看系统消息和用户消息", url: "/pages/profile/messages" },
-        { label: "合作进度", desc: "管理联系记录、合作流程、评价和反馈", url: "/pages/profile/matches" },
+        { label: "我的帖子", desc: "管理自己发布的帖子", url: "/packageProfile/posts" },
+        { label: "我的收藏", desc: "查看收藏的帖子", url: "/packageProfile/favorites" },
+        { label: "我的消息", desc: "查看系统消息和用户消息", url: "/packageProfile/messages" },
+        { label: "合作进度", desc: "管理联系记录、合作流程、评价和反馈", url: "/packageProfile/matches" },
       ];
       if (this.role === "teacher") {
-        common.splice(1, 0, { label: "我的简历", desc: "维护老师简历与学历认证", url: "/pages/profile/resume" });
+        common.splice(1, 0, { label: "我的简历", desc: "维护老师简历与学历认证", url: "/packageProfile/resume" });
       }
       return common;
     },
@@ -424,7 +424,7 @@ export default {
       if (!this.me.id) return;
       triggerHaptic("tap");
       uni.navigateTo({
-        url: `/pages/profile/reviews?userId=${this.me.id}&title=${encodeURIComponent(this.userName)}`,
+        url: `/packageProfile/reviews?userId=${this.me.id}&title=${encodeURIComponent(this.userName)}`,
       });
     },
     onHapticsChange(event) {

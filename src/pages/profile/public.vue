@@ -585,7 +585,7 @@ function openVerifiedReviews() {
   if (!userSummary.value?.id) return;
   const title = userSummary.value.nickname || "用户";
   uni.navigateTo({
-    url: `/pages/profile/reviews?userId=${userSummary.value.id}&title=${encodeURIComponent(title)}`,
+      url: `/packageProfile/reviews?userId=${userSummary.value.id}&title=${encodeURIComponent(title)}`,
   });
 }
 
