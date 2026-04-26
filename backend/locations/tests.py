@@ -2,6 +2,7 @@ from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
 from django.urls import reverse
+from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -9,6 +10,7 @@ from rest_framework.test import APITestCase
 User = get_user_model()
 
 
+@override_settings(TENCENT_MAP_KEY="test-map-key")
 class LocationApiTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user(
