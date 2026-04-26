@@ -51,8 +51,14 @@
     /* 小程序特有相关 */
     "mp-weixin" : {
         "appid" : "",
+        "lazyCodeLoading" : "requiredComponents",
         "setting" : {
-            "urlCheck" : false
+            "urlCheck" : false,
+            "es6" : true,
+            "postcss" : true,
+            "minified" : true,
+            "enhance" : true,
+            "bigPackageSizeSupport" : true
         },
         "permission" : {
             "scope.userLocation" : {

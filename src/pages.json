@@ -32,66 +32,79 @@
       }
     },
     {
-      "path": "pages/post/detail",
-      "style": {
-        "navigationBarTitleText": "帖子详情"
-      }
-    },
-    {
-      "path": "pages/profile/public",
-      "style": {
-        "navigationBarTitleText": "个人主页"
-      }
-    },
-    {
       "path": "pages/profile/index",
       "style": {
         "navigationBarTitleText": "个人中心"
       }
-    },
-    {
-      "path": "pages/profile/posts",
-      "style": {
-        "navigationBarTitleText": "我的帖子"
-      }
-    },
-    {
-      "path": "pages/profile/posts-edit",
-      "style": {
-        "navigationBarTitleText": "编辑帖子"
-      }
-    },
-    {
-      "path": "pages/profile/favorites",
-      "style": {
-        "navigationBarTitleText": "我的收藏"
-      }
-    },
-    {
-      "path": "pages/profile/messages",
-      "style": {
-        "navigationBarTitleText": "我的消息"
-      }
-    },
-    {
-      "path": "pages/profile/reviews",
-      "style": {
-        "navigationBarTitleText": "有效评价"
-      }
-    },
-    {
-      "path": "pages/profile/resume",
-      "style": {
-        "navigationBarTitleText": "我的简历"
-      }
-    },
-    {
-      "path": "pages/profile/matches",
-      "style": {
-        "navigationBarTitleText": "订单中心"
-      }
     }
   ],
+  "subPackages": [
+    {
+      "root": "pages/profile",
+      "pages": [
+        {
+          "path": "public",
+          "style": {
+            "navigationBarTitleText": "个人主页"
+          }
+        },
+        {
+          "path": "posts",
+          "style": {
+            "navigationBarTitleText": "我的帖子"
+          }
+        },
+        {
+          "path": "posts-edit",
+          "style": {
+            "navigationBarTitleText": "编辑帖子"
+          }
+        },
+        {
+          "path": "favorites",
+          "style": {
+            "navigationBarTitleText": "我的收藏"
+          }
+        },
+        {
+          "path": "messages",
+          "style": {
+            "navigationBarTitleText": "我的消息"
+          }
+        },
+        {
+          "path": "reviews",
+          "style": {
+            "navigationBarTitleText": "有效评价"
+          }
+        },
+        {
+          "path": "resume",
+          "style": {
+            "navigationBarTitleText": "我的简历"
+          }
+        },
+        {
+          "path": "matches",
+          "style": {
+            "navigationBarTitleText": "订单中心"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/post",
+      "pages": [
+        {
+          "path": "detail",
+          "style": {
+            "navigationBarTitleText": "帖子详情"
+          }
+        }
+      ]
+    }
+  ],
+  "lazyCodeLoading": "requiredComponents",
   "globalStyle": {
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "家教平台",
