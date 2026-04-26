@@ -121,6 +121,10 @@ jobs:
         working-directory: backend
         run: pip install -r requirements.txt
 
+      - name: Collect static files
+        working-directory: backend
+        run: python manage.py collectstatic --noinput
+
       - name: Run full Django test suite
         working-directory: backend
         run: python manage.py test
