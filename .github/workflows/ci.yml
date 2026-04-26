@@ -1,4 +1,5 @@
 name: CI
+# Verification touch commit to confirm GitHub Actions triggers on push.
 
 on:
   pull_request:
