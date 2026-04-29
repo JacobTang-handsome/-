@@ -274,7 +274,8 @@ class TransactionFlowTests(APITestCase):
         teacher_client.post(reverse('match-orders-confirm-success', args=[order.id]))
 
         self.assertFalse(ReferralReward.objects.exists())
-        self.assertEqual(Wallet.objects.get(user=inviter).balance, Decimal('0.00'))
+        inviter_wallet = Wallet.objects.filter(user=inviter).first()
+        self.assertEqual(inviter_wallet.balance if inviter_wallet else Decimal('0.00'), Decimal('0.00'))
 
     def test_failed_order_auto_refunds_after_cooling_period_and_penalizes_both_sides(self):
         employer = self.create_user(5, role='employer')
