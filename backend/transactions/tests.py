@@ -12,7 +12,7 @@ from rest_framework.test import APIClient, APITestCase
 
 from posts.models import Post
 from profiles.models import Resume, UserProfile
-from transactions.models import ContactUnlock, HireIntent, MatchOrder, OrderReport, VerifiedReview, WalletLedger
+from transactions.models import ContactUnlock, HireIntent, MatchOrder, OrderReport, ReferralReward, VerifiedReview, WalletLedger
 from wallet.models import Wallet
 
 
@@ -187,6 +187,94 @@ class TransactionFlowTests(APITestCase):
                 user=teacher,
             ).exists()
         )
+
+    def test_referred_candidate_first_success_issues_referral_reward_once(self):
+        inviter = self.create_user(201, role='teacher')
+        employer = self.create_user(202, role='employer')
+        second_employer = self.create_user(203, role='employer')
+        teacher = self.create_user(204, role='teacher')
+        teacher.referred_by = inviter
+        teacher.referred_at = timezone.now()
+        teacher.save(update_fields=['referred_by', 'referred_at'])
+
+        _, order, employer_client, teacher_client = self.create_selected_order(
+            publisher=employer,
+            candidate=teacher,
+            unlock_fee='100.00',
+        )
+        self.pay_both_deposits(
+            order=order,
+            publisher=employer,
+            candidate=teacher,
+            publisher_client=employer_client,
+            candidate_client=teacher_client,
+        )
+        employer_client.post(reverse('match-orders-confirm-success', args=[order.id]))
+        teacher_client.post(reverse('match-orders-confirm-success', args=[order.id]))
+
+        self.assertEqual(ReferralReward.objects.count(), 1)
+        reward = ReferralReward.objects.get()
+        self.assertEqual(reward.inviter_id, inviter.id)
+        self.assertEqual(reward.invitee_id, teacher.id)
+        self.assertEqual(reward.info_fee_amount, Decimal('100.00'))
+        self.assertEqual(reward.reward_amount, Decimal('30.00'))
+        self.assertEqual(Wallet.objects.get(user=inviter).balance, Decimal('30.00'))
+        self.assertTrue(
+            WalletLedger.objects.filter(
+                order=order,
+                entry_type=WalletLedger.EntryType.REFERRAL_REWARD,
+                user=inviter,
+                amount=Decimal('30.00'),
+            ).exists()
+        )
+
+        _, second_order, second_employer_client, teacher_client = self.create_selected_order(
+            publisher=second_employer,
+            candidate=teacher,
+            unlock_fee='120.00',
+        )
+        self.pay_both_deposits(
+            order=second_order,
+            publisher=second_employer,
+            candidate=teacher,
+            publisher_client=second_employer_client,
+            candidate_client=teacher_client,
+            candidate_balance='200.00',
+        )
+        second_employer_client.post(reverse('match-orders-confirm-success', args=[second_order.id]))
+        teacher_client.post(reverse('match-orders-confirm-success', args=[second_order.id]))
+
+        self.assertEqual(ReferralReward.objects.count(), 1)
+        self.assertEqual(Wallet.objects.get(user=inviter).balance, Decimal('30.00'))
+
+    def test_fraud_marked_order_does_not_issue_referral_reward(self):
+        inviter = self.create_user(205, role='teacher')
+        employer = self.create_user(206, role='employer')
+        teacher = self.create_user(207, role='teacher')
+        teacher.referred_by = inviter
+        teacher.referred_at = timezone.now()
+        teacher.save(update_fields=['referred_by', 'referred_at'])
+
+        _, order, employer_client, teacher_client = self.create_selected_order(
+            publisher=employer,
+            candidate=teacher,
+            unlock_fee='100.00',
+        )
+        self.pay_both_deposits(
+            order=order,
+            publisher=employer,
+            candidate=teacher,
+            publisher_client=employer_client,
+            candidate_client=teacher_client,
+        )
+        order.fraud_confirmed = True
+        order.save(update_fields=['fraud_confirmed', 'updated_at'])
+
+        employer_client.post(reverse('match-orders-confirm-success', args=[order.id]))
+        teacher_client.post(reverse('match-orders-confirm-success', args=[order.id]))
+
+        self.assertFalse(ReferralReward.objects.exists())
+        self.assertEqual(Wallet.objects.get(user=inviter).balance, Decimal('0.00'))
 
     def test_failed_order_auto_refunds_after_cooling_period_and_penalizes_both_sides(self):
         employer = self.create_user(5, role='employer')

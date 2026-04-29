@@ -23,13 +23,14 @@ class UserLoginBindingInline(admin.TabularInline):
 @admin.register(CustomUser)
 class CustomUserAdmin(BaseUserAdmin):
     ordering = ('-date_joined',)
-    list_display = ('wechat_openid', 'phone', 'nickname', 'role', 'total_score', 'is_staff', 'is_active', 'date_joined')
+    list_display = ('wechat_openid', 'phone', 'nickname', 'role', 'invite_code', 'referred_by', 'total_score', 'is_staff', 'is_active', 'date_joined')
     list_filter = ('role', 'is_staff', 'is_superuser', 'is_active', 'is_blacklisted')
-    search_fields = ('wechat_openid', 'phone', 'nickname', 'wechat_unionid')
+    search_fields = ('wechat_openid', 'phone', 'nickname', 'wechat_unionid', 'invite_code')
     inlines = [UserLoginBindingInline]
     fieldsets = (
         (None, {'fields': ('wechat_openid', 'password')}),
         (_('个人信息'), {'fields': ('username', 'phone', 'nickname', 'avatar_url', 'wechat_unionid', 'is_demo')}),
+        (_('推荐关系'), {'fields': ('invite_code', 'referred_by', 'referred_at')}),
         (
             _('排序与风控'),
             {

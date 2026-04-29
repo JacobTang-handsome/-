@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.conf import settings
 from django.db import models
 
@@ -124,6 +126,7 @@ class WalletLedger(models.Model):
         CANDIDATE_DEPOSIT_BURN = 'candidate_deposit_burn', '接单方押金扣除'
         PLATFORM_INFO_FEE_INCOME = 'platform_info_fee_income', '平台信息费收入'
         REPORT_BOUNTY_REWARD = 'report_bounty_reward', '举报奖励'
+        REFERRAL_REWARD = 'referral_reward', '推荐奖励'
         PLATFORM_PENALTY_INCOME = 'platform_penalty_income', '平台罚没收入'
         MANUAL_ADJUSTMENT = 'manual_adjustment', '人工调账'
 
@@ -157,6 +160,48 @@ class WalletLedger(models.Model):
 
     def __str__(self):
         return f'流水#{self.pk}'
+
+
+class ReferralReward(models.Model):
+    class Status(models.TextChoices):
+        ISSUED = 'issued', '已发放'
+        CANCELLED = 'cancelled', '已取消'
+
+    inviter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='referral_rewards',
+        db_index=True,
+        verbose_name='邀请人',
+    )
+    invitee = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='referral_reward',
+        verbose_name='被邀请人',
+    )
+    order = models.OneToOneField(
+        MatchOrder,
+        on_delete=models.CASCADE,
+        related_name='referral_reward',
+        verbose_name='关联订单',
+    )
+    info_fee_amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='信息服务费')
+    reward_rate = models.DecimalField(max_digits=5, decimal_places=4, default=Decimal('0.30'), verbose_name='奖励比例')
+    reward_amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='奖励金额')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ISSUED, db_index=True, verbose_name='状态')
+    issued_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='发放时间')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
+
+    class Meta:
+        db_table = 'transactions_referral_reward'
+        ordering = ['-created_at']
+        verbose_name = '推荐奖励'
+        verbose_name_plural = '推荐奖励'
+
+    def __str__(self):
+        return f'推荐奖励#{self.pk}'
 
 
 class ContactUnlock(models.Model):

@@ -9,6 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import CustomUser, PhoneVerificationCode, UserLoginBinding
+from .referrals import bind_referral_for_new_user
 
 
 logger = logging.getLogger(__name__)
@@ -208,7 +209,7 @@ def get_user_by_wechat_openid(openid):
 
 
 @transaction.atomic
-def get_or_create_user_by_phone(*, phone, role):
+def get_or_create_user_by_phone(*, phone, role, referral_code=''):
     normalized_phone = normalize_phone(phone)
     user = get_user_by_phone(normalized_phone)
     if user:
@@ -225,15 +226,17 @@ def get_or_create_user_by_phone(*, phone, role):
         is_active=True,
     )
     ensure_phone_binding(user)
+    bind_referral_for_new_user(user=user, referral_code=referral_code)
     return user, True
 
 
-def build_wechat_bind_token(*, openid, role, unionid=''):
+def build_wechat_bind_token(*, openid, role, unionid='', referral_code=''):
     return signing.dumps(
         {
             'openid': openid,
             'role': role,
             'unionid': unionid or '',
+            'referral_code': referral_code or '',
         },
         salt=WECHAT_BIND_TOKEN_SALT,
     )

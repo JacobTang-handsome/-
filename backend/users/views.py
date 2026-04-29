@@ -2,6 +2,7 @@ import logging
 
 import requests
 from django.conf import settings
+from django.db.models import Sum
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -22,6 +23,7 @@ from .auth_services import (
 )
 from .models import CustomUser, PhoneVerificationCode
 from .platform import get_platform_settings, get_public_platform_settings_summary
+from .referrals import get_or_create_referral_qr_url
 from .serializers import UserSerializer
 
 logger = logging.getLogger(__name__)
@@ -105,6 +107,7 @@ class PhoneLoginView(APIView):
         phone = request.data.get('phone')
         code = request.data.get('code')
         role = request.data.get('role')
+        referral_code = request.data.get('referral_code', '')
         if not phone:
             return Response({'detail': 'missing phone'}, status=status.HTTP_400_BAD_REQUEST)
         if not code:
@@ -119,6 +122,7 @@ class PhoneLoginView(APIView):
             user, _ = get_or_create_user_by_phone(
                 phone=phone,
                 role=existing_user.role if existing_user else role,
+                referral_code=referral_code if existing_user is None else '',
             )
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
@@ -140,6 +144,7 @@ class WeChatLoginView(APIView):
 
         code = request.data.get('code')
         role = request.data.get('role')
+        referral_code = request.data.get('referral_code', '')
         if not code:
             return Response({'detail': 'missing code'}, status=status.HTTP_400_BAD_REQUEST)
         try:
@@ -165,7 +170,7 @@ class WeChatLoginView(APIView):
                 user.save(update_fields=['role'])
             return _auth_response(user)
 
-        bind_token = build_wechat_bind_token(openid=openid, role=role, unionid=unionid)
+        bind_token = build_wechat_bind_token(openid=openid, role=role, unionid=unionid, referral_code=referral_code)
         return Response(
             {
                 'needs_phone_bind': True,
@@ -217,6 +222,7 @@ class WeChatBindView(APIView):
         bind_token = request.data.get('bind_token')
         phone = request.data.get('phone')
         code = request.data.get('code')
+        referral_code = request.data.get('referral_code', '')
         if not bind_token:
             return Response({'detail': 'missing bind_token'}, status=status.HTTP_400_BAD_REQUEST)
         if not phone:
@@ -229,7 +235,11 @@ class WeChatBindView(APIView):
             verify_phone_code(phone=phone, purpose=PhoneVerificationCode.Purpose.BIND, code=code)
             existing_user = get_user_by_phone(phone)
             role = existing_user.role if existing_user else _validate_role(payload.get('role'))
-            user, _ = get_or_create_user_by_phone(phone=phone, role=role)
+            user, _ = get_or_create_user_by_phone(
+                phone=phone,
+                role=role,
+                referral_code='' if existing_user else (referral_code or payload.get('referral_code', '')),
+            )
             ensure_wechat_binding(
                 user=user,
                 openid=payload['openid'],
@@ -250,3 +260,45 @@ class MeView(APIView):
         wallet_balance = str(wallet.balance) if wallet else '0.00'
         data = {**UserSerializer(user).data, 'wallet_balance': wallet_balance}
         return Response(data)
+
+
+class ReferralMeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from transactions.models import ReferralReward
+
+        user = request.user
+        if not user.invite_code:
+            user.save(update_fields=['invite_code'])
+
+        rewards = ReferralReward.objects.filter(inviter=user, status=ReferralReward.Status.ISSUED)
+        total_reward = rewards.aggregate(total=Sum('reward_amount'))['total'] or 0
+        recent_rewards = rewards.select_related('invitee', 'order').order_by('-issued_at', '-created_at')[:10]
+
+        qr_code_url = get_or_create_referral_qr_url(user)
+        if qr_code_url and qr_code_url.startswith('/'):
+            qr_code_url = request.build_absolute_uri(qr_code_url)
+
+        return Response(
+            {
+                'invite_code': user.invite_code,
+                'qr_code_url': qr_code_url,
+                'invited_count': user.referred_users.count(),
+                'issued_reward_total': str(total_reward),
+                'recent_rewards': [
+                    {
+                        'id': reward.id,
+                        'invitee': reward.invitee_id,
+                        'invitee_name': reward.invitee.nickname or reward.invitee.phone or '',
+                        'order': reward.order_id,
+                        'info_fee_amount': str(reward.info_fee_amount),
+                        'reward_amount': str(reward.reward_amount),
+                        'status': reward.status,
+                        'issued_at': reward.issued_at,
+                        'created_at': reward.created_at,
+                    }
+                    for reward in recent_rewards
+                ],
+            }
+        )

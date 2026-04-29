@@ -7,7 +7,7 @@ from django.utils.html import format_html
 from users.admin_audit import create_admin_audit_log
 from users.models import AdminAuditLog
 
-from .models import ContactUnlock, HireIntent, MatchOrder, OrderReport, VerifiedReview, WalletLedger
+from .models import ContactUnlock, HireIntent, MatchOrder, OrderReport, ReferralReward, VerifiedReview, WalletLedger
 from .services import resolve_report
 
 
@@ -163,6 +163,15 @@ class WalletLedgerAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
         if not obj.order_id:
             return '无'
         return format_html('<a href="{}">订单 #{}</a>', reverse('admin:transactions_matchorder_change', args=[obj.order_id]), obj.order_id)
+
+
+@admin.register(ReferralReward)
+class ReferralRewardAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
+    list_display = ('id', 'inviter', 'invitee', 'order', 'info_fee_amount', 'reward_amount', 'status', 'issued_at')
+    list_filter = ('status',)
+    raw_id_fields = ('inviter', 'invitee', 'order')
+    search_fields = ('inviter__phone', 'inviter__nickname', 'invitee__phone', 'invitee__nickname')
+    list_per_page = 20
 
 
 @admin.register(ContactUnlock)

@@ -89,6 +89,12 @@
           "style": {
             "navigationBarTitleText": "订单中心"
           }
+        },
+        {
+          "path": "referrals",
+          "style": {
+            "navigationBarTitleText": "邀请有奖"
+          }
         }
       ]
     },

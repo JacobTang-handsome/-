@@ -6,6 +6,7 @@ from .views import (
     PhoneLoginView,
     PhoneRequestCodeView,
     PlatformSettingsPublicView,
+    ReferralMeView,
     WeChatBindView,
     WeChatLoginView,
 )
@@ -18,4 +19,5 @@ urlpatterns = [
     path('auth/wechat/bind/', WeChatBindView.as_view(), name='auth-wechat-bind'),
     path('auth/token/refresh/', TokenRefreshView.as_view(), name='token-refresh'),
     path('users/me/', MeView.as_view(), name='users-me'),
+    path('referrals/me/', ReferralMeView.as_view(), name='referrals-me'),
 ]

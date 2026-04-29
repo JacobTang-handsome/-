@@ -154,6 +154,7 @@ import { ensurePrivacyConsent } from "@/utils/privacy-consent";
 import { phoneLogin, requestPhoneCode, wechatBind, wechatLogin } from "../../api/auth";
 import { useSessionStore } from "../../store/session";
 import { triggerHaptic } from "../../utils/haptics";
+import { captureReferralCode, clearPendingReferralCode, getPendingReferralCode } from "../../utils/referral";
 
 const session = useSessionStore();
 
@@ -180,6 +181,7 @@ export default {
       bindToken: "",
       wechatPreviewText: "",
       debugCode: "",
+      referralCode: "",
       roleOptions: [
         {
           value: "teacher",
@@ -228,7 +230,11 @@ export default {
   beforeUnmount() {
     this.clearCountdownTimer();
   },
+  onLoad(query) {
+    this.referralCode = captureReferralCode(query || {}) || getPendingReferralCode();
+  },
   onShow() {
+    this.referralCode = getPendingReferralCode();
     session.refreshPlatformSettings(true).catch((error) => {
       console.error("Login page refreshPlatformSettings failed", error);
     });
@@ -300,7 +306,7 @@ export default {
       this.submitting = true;
       try {
         const code = await requestWeChatCode();
-        const authResult = await wechatLogin(code, this.role);
+        const authResult = await wechatLogin(code, this.role, this.referralCode);
         if (authResult?.needs_phone_bind) {
           this.bindToken = authResult.bind_token || "";
           this.wechatPreviewText = authResult?.wechat_profile_preview?.identifier_suffix
@@ -319,6 +325,8 @@ export default {
           },
           authResult.user || null,
         );
+        clearPendingReferralCode();
+        this.referralCode = "";
         triggerHaptic("success");
         uni.showToast({ title: "登录成功", icon: "success" });
         uni.switchTab({ url: "/pages/index/index" });
@@ -358,8 +366,8 @@ export default {
       try {
         const wasBindMode = this.bindMode;
         const authResult = this.bindMode
-          ? await wechatBind(this.bindToken, phone, String(this.code).trim())
-          : await phoneLogin(phone, String(this.code).trim(), this.role);
+          ? await wechatBind(this.bindToken, phone, String(this.code).trim(), this.referralCode)
+          : await phoneLogin(phone, String(this.code).trim(), this.role, this.referralCode);
 
         await session.loginWithTokens(
           {
@@ -372,6 +380,8 @@ export default {
         this.bindToken = "";
         this.wechatPreviewText = "";
         this.debugCode = "";
+        clearPendingReferralCode();
+        this.referralCode = "";
         triggerHaptic("success");
         uni.showToast({ title: wasBindMode ? "绑定成功" : "登录成功", icon: "success" });
         uni.switchTab({ url: "/pages/index/index" });

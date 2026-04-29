@@ -1,5 +1,5 @@
 from datetime import timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.db import transaction
 from django.db.models import Avg, Q
@@ -14,12 +14,13 @@ from users.ranking import enqueue_teacher_score_refresh_for_order
 from users.models import CustomUser
 from wallet.models import Wallet
 
-from .models import ContactUnlock, HireIntent, MatchOrder, OrderReport, VerifiedReview, WalletLedger
+from .models import ContactUnlock, HireIntent, MatchOrder, OrderReport, ReferralReward, VerifiedReview, WalletLedger
 
 
 COOLING_OFF_DAYS = 2
 TEACHER_FREEZE_THRESHOLD = 2
 TEACHER_FREEZE_DAYS = 7
+REFERRAL_REWARD_RATE = Decimal('0.30')
 
 ACTIVE_ORDER_STATUSES = {
     MatchOrder.Status.AWAITING_PUBLISHER_DEPOSIT,
@@ -220,6 +221,61 @@ def create_wallet_ledger(*, user=None, order=None, entry_type, amount, descripti
         description=description,
         metadata=metadata or {},
     )
+
+
+def issue_referral_reward_for_order(order):
+    invitee = order.candidate_user
+    inviter = invitee.referred_by
+    if not inviter:
+        return None
+    if order.fraud_confirmed or invitee.is_demo or inviter.is_demo or invitee.is_blacklisted or inviter.is_blacklisted:
+        return None
+    if inviter.id == invitee.id:
+        return None
+    if ReferralReward.objects.filter(invitee=invitee).exists():
+        return None
+    if ReferralReward.objects.filter(order=order).exists():
+        return None
+
+    info_fee_amount = Decimal(order.candidate_deposit_amount or 0).quantize(Decimal('0.01'))
+    if info_fee_amount <= 0:
+        return None
+    reward_amount = (info_fee_amount * REFERRAL_REWARD_RATE).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    if reward_amount <= 0:
+        return None
+
+    inviter_wallet, _ = Wallet.objects.select_for_update().get_or_create(user=inviter)
+    now = timezone.now()
+    reward = ReferralReward.objects.create(
+        inviter=inviter,
+        invitee=invitee,
+        order=order,
+        info_fee_amount=info_fee_amount,
+        reward_rate=REFERRAL_REWARD_RATE,
+        reward_amount=reward_amount,
+        status=ReferralReward.Status.ISSUED,
+        issued_at=now,
+    )
+    inviter_wallet.balance += reward_amount
+    inviter_wallet.save(update_fields=['balance', 'updated_at'])
+    create_wallet_ledger(
+        user=inviter,
+        order=order,
+        entry_type=WalletLedger.EntryType.REFERRAL_REWARD,
+        amount=reward_amount,
+        description='被邀请用户首次完成信息服务费支付，推荐奖励已发放。',
+        metadata={
+            'invitee_id': invitee.id,
+            'reward_rate': str(REFERRAL_REWARD_RATE),
+            'info_fee_amount': str(info_fee_amount),
+        },
+    )
+    create_system_message(
+        recipient=inviter,
+        title='推荐奖励已到账',
+        content=f'你邀请的用户已完成首笔信息服务费支付，推荐奖励 {reward_amount} 元已进入余额。',
+    )
+    return reward
 
 
 def get_order_side(order, user):
@@ -565,6 +621,7 @@ def confirm_success(*, order, actor):
             amount=order.candidate_deposit_amount,
             description='平台已收取本次订单的信息费。',
         )
+        issue_referral_reward_for_order(order)
 
         order.post.is_active = False
         order.post.save(update_fields=['is_active', 'updated_at'])

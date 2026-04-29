@@ -10,6 +10,7 @@ from rest_framework.test import APIClient
 from posts.models import Post
 from profiles.models import Resume, UserProfile
 from transactions.models import MatchOrder, VerifiedReview
+from users.auth_services import get_or_create_user_by_phone
 from users.models import AdminAuditLog, TeacherScoreRefreshJob
 from users.ranking import build_teacher_score_payload, enqueue_teacher_score_refresh
 from wallet.models import Wallet
@@ -282,6 +283,33 @@ class CustomUserManagerTests(TestCase):
         self.assertEqual(user.wechat_openid, 'wx_admin_test')
         self.assertTrue(user.is_staff)
         self.assertTrue(user.is_superuser)
+
+    def test_new_phone_user_can_bind_referrer_by_invite_code(self):
+        inviter = self.create_user(301, role='teacher')
+
+        invitee, created = get_or_create_user_by_phone(
+            phone='13600000301',
+            role='employer',
+            referral_code=inviter.invite_code,
+        )
+
+        self.assertTrue(created)
+        self.assertEqual(invitee.referred_by_id, inviter.id)
+        self.assertIsNotNone(invitee.referred_at)
+
+    def test_existing_phone_user_does_not_bind_new_referrer(self):
+        inviter = self.create_user(302, role='teacher')
+        existing = self.create_user(303, role='employer')
+
+        user, created = get_or_create_user_by_phone(
+            phone=existing.phone,
+            role='employer',
+            referral_code=inviter.invite_code,
+        )
+
+        self.assertFalse(created)
+        self.assertEqual(user.id, existing.id)
+        self.assertIsNone(user.referred_by_id)
 
     def test_blacklisted_teacher_is_filtered_out_of_employer_posts(self):
         employer_viewer = self.create_user(110, role='employer')

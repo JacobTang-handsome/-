@@ -1,0 +1,359 @@
+<template>
+  <view class="referrals-page">
+    <view class="hero feedback-card">
+      <view>
+        <text class="eyebrow">邀请有奖</text>
+        <text class="title">推荐奖励 30%</text>
+      </view>
+      <view class="total-box">
+        <text class="total-label">累计奖励</text>
+        <text class="total-value">¥{{ money(summary.issued_reward_total) }}</text>
+      </view>
+    </view>
+
+    <view class="qr-panel feedback-card">
+      <view v-if="loading" class="qr-placeholder feedback-skeleton">
+        <view class="qr-skeleton feedback-skeleton-block"></view>
+      </view>
+      <image v-else-if="summary.qr_code_url" class="qr-image" :src="summary.qr_code_url" mode="aspectFit" />
+      <view v-else class="qr-empty">
+        <text class="qr-empty-title">小程序码暂不可用</text>
+        <text class="qr-empty-text">请确认后端已配置微信小程序 AppID 和 Secret。</text>
+      </view>
+
+      <view class="code-row">
+        <view>
+          <text class="code-label">邀请码</text>
+          <text class="code-value">{{ summary.invite_code || "--" }}</text>
+        </view>
+        <button class="copy-btn feedback-button" @click="copyCode">复制</button>
+      </view>
+    </view>
+
+    <view class="rule-card feedback-card">
+      <text class="rule-text">新用户通过你的专属小程序码注册，并首次完成信息服务费支付后，你将获得该笔实际支付信息服务费 30% 的推荐奖励。</text>
+      <text class="rule-text">奖励在订单完成核验后直接进入余额。每位新用户仅可产生一次推荐奖励，异常、虚假或违规订单不发放。</text>
+    </view>
+
+    <view class="summary-grid">
+      <view class="summary-card feedback-card">
+        <text class="summary-value">{{ summary.invited_count || 0 }}</text>
+        <text class="summary-label">已邀请</text>
+      </view>
+      <view class="summary-card feedback-card">
+        <text class="summary-value">30%</text>
+        <text class="summary-label">奖励比例</text>
+      </view>
+    </view>
+
+    <view class="list-card feedback-card">
+      <view class="section-head">
+        <text class="section-title">最近奖励</text>
+        <button class="refresh-btn feedback-button" :disabled="loading" @click="loadSummary">刷新</button>
+      </view>
+
+      <view v-if="loading" class="reward-row">
+        <view class="line-skeleton wide feedback-skeleton-block"></view>
+        <view class="line-skeleton feedback-skeleton-block"></view>
+      </view>
+      <view v-else-if="recentRewards.length === 0" class="empty-box">
+        <text class="empty-text">暂无推荐奖励</text>
+      </view>
+      <view v-else>
+        <view v-for="reward in recentRewards" :key="reward.id" class="reward-row">
+          <view>
+            <text class="reward-title">{{ reward.invitee_name || `用户 #${reward.invitee}` }}</text>
+            <text class="reward-meta">信息服务费 ¥{{ money(reward.info_fee_amount) }} · {{ formatTime(reward.issued_at || reward.created_at) }}</text>
+          </view>
+          <text class="reward-amount">+¥{{ money(reward.reward_amount) }}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script>
+import { getMyReferralSummary } from "../api/referrals";
+import { triggerHaptic } from "../utils/haptics";
+
+export default {
+  data() {
+    return {
+      loading: false,
+      summary: {
+        invite_code: "",
+        qr_code_url: "",
+        invited_count: 0,
+        issued_reward_total: "0.00",
+        recent_rewards: [],
+      },
+    };
+  },
+  computed: {
+    recentRewards() {
+      return this.summary.recent_rewards || [];
+    },
+  },
+  onShow() {
+    this.loadSummary();
+  },
+  methods: {
+    async loadSummary() {
+      if (this.loading) return;
+      this.loading = true;
+      try {
+        this.summary = await getMyReferralSummary();
+      } catch (error) {
+        uni.showToast({ title: error.message || "加载失败", icon: "none" });
+      } finally {
+        this.loading = false;
+      }
+    },
+    money(value) {
+      const number = Number(value || 0);
+      return Number.isFinite(number) ? number.toFixed(2) : "0.00";
+    },
+    formatTime(value) {
+      if (!value) return "";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return "";
+      return date.toLocaleDateString("zh-CN");
+    },
+    copyCode() {
+      if (!this.summary.invite_code) return;
+      triggerHaptic("tap");
+      uni.setClipboardData({
+        data: this.summary.invite_code,
+        success: () => {
+          triggerHaptic("success");
+          uni.showToast({ title: "已复制邀请码", icon: "success" });
+        },
+      });
+    },
+  },
+};
+</script>
+
+<style scoped>
+.referrals-page {
+  min-height: 100vh;
+  padding: 24rpx;
+  box-sizing: border-box;
+  background: var(--brand-page-end-soft);
+}
+
+.hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24rpx;
+  padding: 32rpx;
+  border-radius: 28rpx;
+  background: linear-gradient(135deg, #2e1065, var(--brand-primary-strong));
+  color: #ffffff;
+}
+
+.eyebrow,
+.total-label,
+.code-label,
+.summary-label,
+.reward-meta {
+  display: block;
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.title {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 40rpx;
+  font-weight: 800;
+}
+
+.total-box {
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.total-value {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 32rpx;
+  font-weight: 800;
+}
+
+.qr-panel,
+.rule-card,
+.list-card {
+  margin-top: 24rpx;
+  padding: 28rpx;
+  border-radius: 24rpx;
+  background: #ffffff;
+}
+
+.qr-image,
+.qr-placeholder,
+.qr-empty {
+  width: 360rpx;
+  height: 360rpx;
+  margin: 0 auto;
+  border-radius: 24rpx;
+  background: var(--brand-surface-soft);
+}
+
+.qr-image {
+  display: block;
+}
+
+.qr-placeholder,
+.qr-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qr-skeleton {
+  width: 260rpx;
+  height: 260rpx;
+  border-radius: 20rpx;
+}
+
+.qr-empty {
+  flex-direction: column;
+  padding: 28rpx;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.qr-empty-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #2e1065;
+}
+
+.qr-empty-text,
+.rule-text,
+.empty-text {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  line-height: 1.7;
+  color: #6b7280;
+}
+
+.code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+  margin-top: 28rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 18rpx;
+  background: var(--brand-surface-soft);
+}
+
+.code-label {
+  color: #6b7280;
+}
+
+.code-value {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 32rpx;
+  font-weight: 800;
+  color: #2e1065;
+}
+
+.copy-btn,
+.refresh-btn {
+  flex-shrink: 0;
+  padding: 14rpx 22rpx;
+  border-radius: 16rpx;
+  background: var(--brand-primary-strong);
+  color: #ffffff;
+  font-size: 24rpx;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16rpx;
+  margin-top: 24rpx;
+}
+
+.summary-card {
+  padding: 28rpx 24rpx;
+  border-radius: 24rpx;
+  background: #ffffff;
+}
+
+.summary-value {
+  display: block;
+  font-size: 34rpx;
+  font-weight: 800;
+  color: var(--brand-primary-strong);
+}
+
+.summary-label {
+  margin-top: 8rpx;
+  color: #6b7280;
+}
+
+.section-head,
+.reward-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18rpx;
+}
+
+.section-title {
+  font-size: 30rpx;
+  font-weight: 800;
+  color: #2e1065;
+}
+
+.reward-row {
+  padding: 24rpx 0;
+  border-top: 1rpx solid rgba(var(--brand-primary-rgb), 0.12);
+}
+
+.section-head + .reward-row,
+.section-head + view .reward-row:first-child {
+  margin-top: 16rpx;
+}
+
+.reward-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.reward-meta {
+  margin-top: 8rpx;
+  color: #6b7280;
+}
+
+.reward-amount {
+  flex-shrink: 0;
+  font-size: 30rpx;
+  font-weight: 800;
+  color: #16a34a;
+}
+
+.empty-box {
+  padding: 40rpx 0 16rpx;
+  text-align: center;
+}
+
+.line-skeleton {
+  width: 180rpx;
+  height: 28rpx;
+  border-radius: 18rpx;
+}
+
+.line-skeleton.wide {
+  width: 320rpx;
+}
+</style>

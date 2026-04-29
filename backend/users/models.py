@@ -8,6 +8,10 @@ from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 
+def generate_invite_code():
+    return secrets.token_urlsafe(9).replace('-', '').replace('_', '')[:10]
+
+
 class CustomUserManager(UserManager):
     def _generate_internal_wechat_openid(self, phone=''):
         suffix = ''.join(ch for ch in str(phone or '') if ch.isdigit())[-4:]
@@ -90,6 +94,16 @@ class CustomUser(AbstractUser):
     report_confirmed_count = models.PositiveIntegerField(default=0, verbose_name='举报成立次数')
     cancel_or_fail_count = models.PositiveIntegerField(default=0, verbose_name='取消或失败次数')
     exposure_score = models.DecimalField(max_digits=8, decimal_places=2, default=0, db_index=True, verbose_name='曝光分')
+    invite_code = models.CharField(max_length=24, unique=True, null=True, blank=True, db_index=True, verbose_name='邀请码')
+    referred_by = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='referred_users',
+        verbose_name='邀请人',
+    )
+    referred_at = models.DateTimeField(null=True, blank=True, verbose_name='被邀请时间')
 
     objects = CustomUserManager()
 
@@ -103,6 +117,11 @@ class CustomUser(AbstractUser):
 
     def __str__(self):
         return self.nickname or self.phone or self.wechat_openid
+
+    def save(self, *args, **kwargs):
+        if not self.invite_code:
+            self.invite_code = generate_invite_code()
+        return super().save(*args, **kwargs)
 
 
 class TeacherScoreRefreshJob(models.Model):

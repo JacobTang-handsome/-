@@ -5,7 +5,7 @@ ROLE="${1:-${SERVICE_ROLE:-web}}"
 
 case "$ROLE" in
   web)
-    if [ "${MIGRATE_ON_STARTUP:-True}" = "True" ]; then
+    if [ "${MIGRATE_ON_STARTUP:-False}" = "True" ]; then
       echo "Running Django migrations before starting web service..."
       python manage.py migrate --noinput
     fi

@@ -308,6 +308,7 @@ export default {
         { label: "我的收藏", desc: "查看收藏的帖子", url: "/packageProfile/favorites" },
         { label: "我的消息", desc: "查看系统消息和用户消息", url: "/packageProfile/messages" },
         { label: "合作进度", desc: "管理联系记录、合作流程、评价和反馈", url: "/packageProfile/matches" },
+        { label: "邀请有奖", desc: "生成专属小程序码，查看推荐奖励", url: "/packageProfile/referrals" },
       ];
       if (this.role === "teacher") {
         common.splice(1, 0, { label: "我的简历", desc: "维护老师简历与学历认证", url: "/packageProfile/resume" });
