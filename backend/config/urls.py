@@ -24,6 +24,7 @@ urlpatterns = [
     path('api/v1/', include('posts.urls')),
     path('api/v1/', include('interactions.urls')),
     path('api/v1/', include('transactions.urls')),
+    path('api/v1/', include('payments.urls')),
 ]
 
 if settings.DEBUG:

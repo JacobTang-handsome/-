@@ -9,6 +9,7 @@ from .views import (
     ReferralMeView,
     WeChatBindView,
     WeChatLoginView,
+    WeChatPhoneLoginView,
 )
 
 urlpatterns = [
@@ -17,6 +18,7 @@ urlpatterns = [
     path('auth/phone/login/', PhoneLoginView.as_view(), name='auth-phone-login'),
     path('auth/wechat/', WeChatLoginView.as_view(), name='auth-wechat'),
     path('auth/wechat/bind/', WeChatBindView.as_view(), name='auth-wechat-bind'),
+    path('auth/wechat/phone-login/', WeChatPhoneLoginView.as_view(), name='auth-wechat-phone-login'),
     path('auth/token/refresh/', TokenRefreshView.as_view(), name='token-refresh'),
     path('users/me/', MeView.as_view(), name='users-me'),
     path('referrals/me/', ReferralMeView.as_view(), name='referrals-me'),

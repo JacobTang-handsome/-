@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from typing import Mapping
 
 import requests
@@ -11,6 +12,10 @@ logger = logging.getLogger(__name__)
 
 WECHAT_ACCESS_TOKEN_CACHE_KEY = "wechat:mini-program:access-token"
 WECHAT_VIOLATION_ERRCODES = {87014}
+CONTACT_INFO_PATTERNS = [
+    re.compile(r"1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}"),
+    re.compile(r"(微信|微\s*信|wx|wechat|v信|加我|私聊|二维码|qrcode|qq)\s*[:：]?\s*[a-zA-Z0-9_-]{4,}", re.IGNORECASE),
+]
 
 
 class WeChatContentSecurityViolation(exceptions.PermissionDenied):
@@ -48,6 +53,20 @@ def ensure_text_fields_safe(fields: Mapping[str, object]) -> None:
         checked_texts.add(text)
         payload = _call_wechat_json_api("/wxa/msg_sec_check", {"content": text})
         _raise_for_violation(payload, field_name=field_name, check_name="msgSecCheck")
+
+
+def ensure_no_public_contact_info(fields: Mapping[str, object]) -> None:
+    for field_name, raw_value in fields.items():
+        text = _normalize_text(raw_value)
+        if not text:
+            continue
+        for pattern in CONTACT_INFO_PATTERNS:
+            if pattern.search(text):
+                raise WeChatContentSecurityViolation(
+                    detail=f"Public contact information is not allowed in {field_name}.",
+                    field_name=field_name,
+                    check_name="local contact screening",
+                )
 
 
 def ensure_image_file_safe(file_obj, *, field_name="image") -> None:

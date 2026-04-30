@@ -258,6 +258,7 @@ import { createPost, deactivatePost, getPost, updatePost } from "@/api/posts";
 import { getMyProfile, getMyResume } from "@/api/profiles";
 import { useSessionStore } from "@/store/session";
 import { triggerHaptic } from "@/utils/haptics";
+import { authorizeLocation, getCurrentCoordinates } from "@/utils/location";
 import { ensurePrivacyConsent } from "@/utils/privacy-consent";
 import { buildPostTags } from "@/utils/tags";
 
@@ -679,31 +680,6 @@ function normalizeLocationPayload(raw) {
     source: String(raw.location_source || raw.source || "search").trim() || "search",
     provider: String(raw.location_provider || raw.provider || "tencent").trim() || "tencent",
   };
-}
-
-function authorizeLocation() {
-  return new Promise((resolve, reject) => {
-    uni.authorize({
-      scope: "scope.userLocation",
-      success: () => resolve(),
-      fail: () => reject(new Error("定位权限未开启，请改用手动搜索地点")),
-    });
-  });
-}
-
-function getCurrentCoordinates() {
-  return new Promise((resolve, reject) => {
-    uni.getLocation({
-      type: "gcj02",
-      success: (res) => {
-        resolve({
-          latitude: res.latitude,
-          longitude: res.longitude,
-        });
-      },
-      fail: () => reject(new Error("没有拿到当前位置")),
-    });
-  });
 }
 
 function inferGoalLabel(texts = []) {

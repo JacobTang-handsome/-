@@ -85,6 +85,7 @@ INSTALLED_APPS = [
     "posts",
     "interactions",
     "transactions",
+    "payments",
     "wallet",
 ]
 
@@ -199,6 +200,14 @@ WECHAT_CONTENT_SECURITY_ENABLED = env_bool(
     bool(WECHAT_MINI_APPID and WECHAT_MINI_SECRET),
 )
 WECHAT_API_TIMEOUT_SECONDS = env_int("WECHAT_API_TIMEOUT_SECONDS", 10)
+WECHAT_PAY_MODE = os.environ.get("WECHAT_PAY_MODE", "mock" if not IS_PRODUCTION else "wechat").strip().lower()
+WECHAT_PAY_MCH_ID = os.environ.get("WECHAT_PAY_MCH_ID", "")
+WECHAT_PAY_SERIAL_NO = os.environ.get("WECHAT_PAY_SERIAL_NO", "")
+WECHAT_PAY_PRIVATE_KEY_PATH = os.environ.get("WECHAT_PAY_PRIVATE_KEY_PATH", "")
+WECHAT_PAY_PLATFORM_CERT_PATH = os.environ.get("WECHAT_PAY_PLATFORM_CERT_PATH", "")
+WECHAT_PAY_API_V3_KEY = os.environ.get("WECHAT_PAY_API_V3_KEY", "")
+WECHAT_PAY_NOTIFY_URL = os.environ.get("WECHAT_PAY_NOTIFY_URL", "")
+WECHAT_PAY_REFUND_NOTIFY_URL = os.environ.get("WECHAT_PAY_REFUND_NOTIFY_URL", "")
 SMS_DELIVERY_BACKEND = os.environ.get("SMS_DELIVERY_BACKEND", "console")
 TENCENT_MAP_KEY = os.environ.get("TENCENT_MAP_KEY", "")
 TENCENT_MAP_TIMEOUT_SECONDS = env_int("TENCENT_MAP_TIMEOUT_SECONDS", 6)
@@ -273,6 +282,10 @@ CELERY_BEAT_SCHEDULE = {
     "finalize-expired-orders": {
         "task": "transactions.finalize_expired_orders",
         "schedule": max(env_int("ORDER_TIMEOUT_SWEEP_INTERVAL", 60), 5),
+    },
+    "release-pending-referral-rewards": {
+        "task": "transactions.release_pending_referral_rewards",
+        "schedule": max(env_int("REFERRAL_REWARD_RELEASE_INTERVAL", 300), 30),
     },
     "process-teacher-score-jobs": {
         "task": "users.process_teacher_score_jobs",

@@ -181,6 +181,7 @@ import {
 } from "@/api/profiles";
 import { useSessionStore } from "@/store/session";
 import { triggerHaptic } from "@/utils/haptics";
+import { chooseSingleImage } from "@/utils/wechat";
 
 const session = useSessionStore();
 const role = computed(() => session.state.role);
@@ -323,34 +324,32 @@ const removeMaterialUrl = (index) => {
   );
 };
 
-const chooseAndUploadMaterial = () => {
+const chooseAndUploadMaterial = async () => {
   if (uploadingMaterial.value) return;
-  uni.chooseImage({
-    count: 1,
-    sizeType: ["compressed"],
-    sourceType: ["album", "camera"],
-    success: async (res) => {
-      const filePath = res.tempFilePaths?.[0];
-      if (!filePath) return;
-      uploadingMaterial.value = true;
-      try {
-        const result = await uploadEducationVerificationMaterial(filePath);
-        if (result?.url) {
-          form.value.education_verification_materials = [
-            ...form.value.education_verification_materials,
-            result.url,
-          ].slice(0, 6);
-          triggerHaptic("success");
-          uni.showToast({ title: "上传成功", icon: "success" });
-        }
-      } catch (error) {
-        triggerHaptic("error");
-        uni.showToast({ title: "上传失败", icon: "none" });
-      } finally {
-        uploadingMaterial.value = false;
-      }
-    },
-  });
+
+  try {
+    const filePath = await chooseSingleImage({
+      sizeType: ["compressed"],
+      sourceType: ["album", "camera"],
+    });
+    if (!filePath) return;
+
+    uploadingMaterial.value = true;
+    const result = await uploadEducationVerificationMaterial(filePath);
+    if (result?.url) {
+      form.value.education_verification_materials = [
+        ...form.value.education_verification_materials,
+        result.url,
+      ].slice(0, 6);
+      triggerHaptic("success");
+      uni.showToast({ title: "Upload success", icon: "success" });
+    }
+  } catch (error) {
+    triggerHaptic("error");
+    uni.showToast({ title: "Upload failed", icon: "none" });
+  } finally {
+    uploadingMaterial.value = false;
+  }
 };
 
 const saveResume = async () => {

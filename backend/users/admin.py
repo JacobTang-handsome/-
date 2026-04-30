@@ -3,6 +3,7 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.shortcuts import redirect
 from django.utils.translation import gettext_lazy as _
 
+from .admin_audit import create_admin_audit_log
 from .models import (
     AdminAuditLog,
     CustomUser,
@@ -22,9 +23,10 @@ class UserLoginBindingInline(admin.TabularInline):
 
 @admin.register(CustomUser)
 class CustomUserAdmin(BaseUserAdmin):
+    actions = ['mark_manual_review_required', 'clear_manual_review_required', 'blacklist_users']
     ordering = ('-date_joined',)
-    list_display = ('wechat_openid', 'phone', 'nickname', 'role', 'invite_code', 'referred_by', 'total_score', 'is_staff', 'is_active', 'date_joined')
-    list_filter = ('role', 'is_staff', 'is_superuser', 'is_active', 'is_blacklisted')
+    list_display = ('wechat_openid', 'phone', 'nickname', 'role', 'invite_code', 'referred_by', 'total_score', 'manual_review_required', 'is_blacklisted', 'is_staff', 'is_active', 'date_joined')
+    list_filter = ('role', 'is_staff', 'is_superuser', 'is_active', 'is_blacklisted', 'manual_review_required')
     search_fields = ('wechat_openid', 'phone', 'nickname', 'wechat_unionid', 'invite_code')
     inlines = [UserLoginBindingInline]
     fieldsets = (
@@ -46,6 +48,8 @@ class CustomUserAdmin(BaseUserAdmin):
                     'teacher_failure_streak',
                     'teacher_freeze_until',
                     'teacher_freeze_reason',
+                    'manual_review_required',
+                    'manual_review_reason',
                     'is_blacklisted',
                     'blacklist_reason',
                 )
@@ -63,6 +67,39 @@ class CustomUserAdmin(BaseUserAdmin):
             },
         ),
     )
+
+    @admin.action(description='设为人工审核')
+    def mark_manual_review_required(self, request, queryset):
+        count = 0
+        for user in queryset:
+            user.manual_review_required = True
+            user.manual_review_reason = '后台标记需要人工审核'
+            user.save(update_fields=['manual_review_required', 'manual_review_reason'])
+            create_admin_audit_log(actor=request.user, obj=user, action_type='mark_user_manual_review', note=user.manual_review_reason)
+            count += 1
+        self.message_user(request, f'已标记 {count} 个用户需要人工审核。')
+
+    @admin.action(description='解除人工审核')
+    def clear_manual_review_required(self, request, queryset):
+        count = 0
+        for user in queryset:
+            user.manual_review_required = False
+            user.manual_review_reason = ''
+            user.save(update_fields=['manual_review_required', 'manual_review_reason'])
+            create_admin_audit_log(actor=request.user, obj=user, action_type='clear_user_manual_review', note='后台解除人工审核')
+            count += 1
+        self.message_user(request, f'已解除 {count} 个用户的人工审核标记。')
+
+    @admin.action(description='拉黑用户')
+    def blacklist_users(self, request, queryset):
+        count = 0
+        for user in queryset:
+            user.is_blacklisted = True
+            user.blacklist_reason = user.blacklist_reason or '后台拉黑'
+            user.save(update_fields=['is_blacklisted', 'blacklist_reason'])
+            create_admin_audit_log(actor=request.user, obj=user, action_type='blacklist_user', note=user.blacklist_reason)
+            count += 1
+        self.message_user(request, f'已拉黑 {count} 个用户。')
 
 
 @admin.register(TeacherScoreRefreshJob)

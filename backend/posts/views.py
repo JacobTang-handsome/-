@@ -8,9 +8,11 @@ from rest_framework.response import Response
 from interactions.services import create_system_message
 from profiles.completion import build_profile_completion
 from transactions.services import touch_user_activity
+from transactions.models import RiskEvent
+from transactions.services import assert_daily_action_limit, record_risk_event
 from users.models import CustomUser
 from users.platform import get_platform_settings
-from users.wechat_security import ensure_text_fields_safe
+from users.wechat_security import ensure_no_public_contact_info, ensure_text_fields_safe
 
 from .models import Post
 from .query import annotate_post_queryset, bump_post_list_cache_version, get_post_list_cache_key, get_post_list_cache_ttl
@@ -115,20 +117,21 @@ class PostViewSet(viewsets.ModelViewSet):
                 return getattr(instance, field_name, default)
             return default
 
-        ensure_text_fields_safe(
-            {
-                'subject': pick('subject'),
-                'content': pick('content'),
-                'location_text': selected_location.get('text') or pick('location_text'),
-                'location_poi_name': selected_location.get('poi_name') or pick('location_poi_name'),
-                'location_address': selected_location.get('address') or pick('location_address'),
-                'subject_tag': pick('subject_tag'),
-                'goal_text': pick('goal_text'),
-            }
-        )
+        fields = {
+            'subject': pick('subject'),
+            'content': pick('content'),
+            'location_text': selected_location.get('text') or pick('location_text'),
+            'location_poi_name': selected_location.get('poi_name') or pick('location_poi_name'),
+            'location_address': selected_location.get('address') or pick('location_address'),
+            'subject_tag': pick('subject_tag'),
+            'goal_text': pick('goal_text'),
+        }
+        ensure_text_fields_safe(fields)
+        ensure_no_public_contact_info(fields)
 
     def perform_create(self, serializer):
         self._ensure_can_publish()
+        assert_daily_action_limit(user=self.request.user, event_type=RiskEvent.EventType.POST_CREATE)
         self._run_content_security_checks(serializer)
         platform_settings = get_platform_settings()
         review_status = (
@@ -145,6 +148,7 @@ class PostViewSet(viewsets.ModelViewSet):
             is_active=not platform_settings.require_post_review,
         )
         touch_user_activity(self.request.user)
+        record_risk_event(user=self.request.user, event_type=RiskEvent.EventType.POST_CREATE, request=self.request, metadata={'post_id': post.id})
         bump_post_list_cache_version()
         create_system_message(
             recipient=self.request.user,
@@ -177,6 +181,7 @@ class PostViewSet(viewsets.ModelViewSet):
             is_active=not platform_settings.require_post_review,
         )
         touch_user_activity(self.request.user)
+        record_risk_event(user=self.request.user, event_type=RiskEvent.EventType.POST_UPDATE, request=self.request, metadata={'post_id': post.id})
         bump_post_list_cache_version()
         create_system_message(
             recipient=self.request.user,

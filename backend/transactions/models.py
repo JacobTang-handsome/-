@@ -99,6 +99,10 @@ class MatchOrder(models.Model):
     contact_unlocked_at = models.DateTimeField(null=True, blank=True, verbose_name='联系方式解锁时间')
     report_window_open = models.BooleanField(default=False, db_index=True, verbose_name='举报窗口开启')
     fraud_confirmed = models.BooleanField(default=False, db_index=True, verbose_name='是否确认违规')
+    risk_score = models.IntegerField(default=0, db_index=True, verbose_name='风险分')
+    risk_flags = models.JSONField(default=list, blank=True, verbose_name='风险标签')
+    risk_level = models.CharField(max_length=20, default='normal', db_index=True, verbose_name='风险等级')
+    manual_review_required = models.BooleanField(default=False, db_index=True, verbose_name='需要人工审核')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
 
@@ -164,7 +168,8 @@ class WalletLedger(models.Model):
 
 class ReferralReward(models.Model):
     class Status(models.TextChoices):
-        ISSUED = 'issued', '已发放'
+        PENDING = 'pending', '待解冻'
+        AVAILABLE = 'available', '可用'
         CANCELLED = 'cancelled', '已取消'
 
     inviter = models.ForeignKey(
@@ -189,8 +194,11 @@ class ReferralReward(models.Model):
     info_fee_amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='信息服务费')
     reward_rate = models.DecimalField(max_digits=5, decimal_places=4, default=Decimal('0.30'), verbose_name='奖励比例')
     reward_amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='奖励金额')
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ISSUED, db_index=True, verbose_name='状态')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True, verbose_name='状态')
     issued_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='发放时间')
+    available_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='可用时间')
+    cancelled_at = models.DateTimeField(null=True, blank=True, verbose_name='取消时间')
+    risk_flags = models.JSONField(default=list, blank=True, verbose_name='风险标签')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
 
@@ -218,6 +226,62 @@ class ContactUnlock(models.Model):
 
     def __str__(self):
         return f'联系方式解锁#{self.pk}'
+
+
+class RiskEvent(models.Model):
+    class EventType(models.TextChoices):
+        REGISTER = 'register', '注册'
+        LOGIN = 'login', '登录'
+        POST_CREATE = 'post_create', '发帖'
+        POST_UPDATE = 'post_update', '更新帖子'
+        HIRE_INTENT_CREATE = 'hire_intent_create', '接单意向'
+        ORDER_SELECTED = 'order_selected', '选中候选人'
+        PAY_PUBLISHER_DEPOSIT = 'pay_publisher_deposit', '发布方付押金'
+        PAY_CANDIDATE_DEPOSIT = 'pay_candidate_deposit', '接单方付押金'
+        CONFIRM_SUCCESS = 'confirm_success', '确认成功'
+        CONFIRM_FAIL = 'confirm_fail', '确认失败'
+        REPORT_CREATE = 'report_create', '举报'
+        REFERRAL_REWARD_CREATED = 'referral_reward_created', '推荐奖励创建'
+        REFERRAL_REWARD_RELEASED = 'referral_reward_released', '推荐奖励释放'
+        REFERRAL_REWARD_CANCELLED = 'referral_reward_cancelled', '推荐奖励取消'
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='risk_events',
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name='用户',
+    )
+    order = models.ForeignKey(
+        MatchOrder,
+        on_delete=models.SET_NULL,
+        related_name='risk_events',
+        null=True,
+        blank=True,
+        verbose_name='订单',
+    )
+    event_type = models.CharField(max_length=40, choices=EventType.choices, db_index=True, verbose_name='事件类型')
+    ip_hash = models.CharField(max_length=64, blank=True, default='', db_index=True, verbose_name='IP 哈希')
+    device_hash = models.CharField(max_length=64, blank=True, default='', db_index=True, verbose_name='设备哈希')
+    user_agent = models.CharField(max_length=255, blank=True, default='', verbose_name='User-Agent')
+    metadata = models.JSONField(blank=True, default=dict, verbose_name='附加数据')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True, verbose_name='创建时间')
+
+    class Meta:
+        db_table = 'transactions_risk_event'
+        indexes = [
+            models.Index(fields=['event_type', '-created_at'], name='riskevent_type_created_idx'),
+            models.Index(fields=['ip_hash', 'event_type', '-created_at'], name='riskevent_ip_type_idx'),
+            models.Index(fields=['device_hash', 'event_type', '-created_at'], name='riskevent_dev_type_idx'),
+        ]
+        ordering = ['-created_at']
+        verbose_name = '风控事件'
+        verbose_name_plural = '风控事件'
+
+    def __str__(self):
+        return f'{self.event_type}#{self.pk}'
 
 
 class VerifiedReview(models.Model):
@@ -296,3 +360,64 @@ class OrderReport(models.Model):
 
     def __str__(self):
         return f'举报#{self.pk}'
+
+
+class OrderComplaint(models.Model):
+    class ComplaintType(models.TextChoices):
+        NO_SHOW = 'no_show', 'No show or late'
+        SERVICE_QUALITY = 'service_quality', 'Service quality'
+        INACCURATE_INFO = 'inaccurate_info', 'Inaccurate information'
+        COMMUNICATION = 'communication', 'Communication attitude'
+        PAYMENT_DEPOSIT = 'payment_deposit', 'Payment or deposit'
+        CONTACT_ISSUE = 'contact_issue', 'Contact issue'
+        BYPASS_OR_FRAUD = 'bypass_or_fraud', 'Bypass platform or fraud'
+        SAFETY_PRIVACY = 'safety_privacy', 'Safety or privacy'
+        PLATFORM_ISSUE = 'platform_issue', 'Platform issue'
+        OTHER = 'other', 'Other'
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        PROCESSING = 'processing', 'Processing'
+        RESOLVED = 'resolved', 'Resolved'
+        REJECTED = 'rejected', 'Rejected'
+
+    order = models.ForeignKey(MatchOrder, on_delete=models.CASCADE, related_name='complaints', verbose_name='Order')
+    submitter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='submitted_order_complaints',
+        verbose_name='Submitter',
+    )
+    target_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='order_complaints_against_me',
+        null=True,
+        blank=True,
+        verbose_name='Target user',
+    )
+    complaint_type = models.CharField(max_length=40, choices=ComplaintType.choices, db_index=True, verbose_name='Complaint type')
+    reason = models.TextField(verbose_name='Reason')
+    evidence_urls = models.JSONField(blank=True, default=list, verbose_name='Evidence URLs')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True, verbose_name='Status')
+    admin_reply = models.TextField(blank=True, default='', verbose_name='Admin reply')
+    internal_note = models.TextField(blank=True, default='', verbose_name='Internal note')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Created at')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='Updated at')
+
+    class Meta:
+        db_table = 'transactions_order_complaint'
+        indexes = [
+            models.Index(fields=['order', 'status'], name='ordcompl_order_status_idx'),
+            models.Index(fields=['submitter', 'status'], name='ordcompl_sub_status_idx'),
+            models.Index(fields=['target_user', 'status'], name='ordcompl_target_status_idx'),
+        ]
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['order', 'submitter'], name='uniq_order_complaint_per_submitter'),
+        ]
+        verbose_name = 'Order complaint'
+        verbose_name_plural = 'Order complaints'
+
+    def __str__(self):
+        return f'Order complaint #{self.pk}'

@@ -1,9 +1,12 @@
 <script>
 import { useSessionStore } from './store/session';
 import { ensureCloudContainerReady } from './utils/cloud-container';
+import { captureReferralFromLaunchOptions } from './utils/share';
 
 export default {
-  async onLaunch() {
+  async onLaunch(options) {
+    captureReferralFromLaunchOptions(options || {});
+
     try {
       await ensureCloudContainerReady();
     } catch (error) {

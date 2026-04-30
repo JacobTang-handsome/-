@@ -15,7 +15,7 @@ from posts.models import Post
 from posts.query import annotate_post_queryset
 from posts.serializers import PostSerializer
 from users.models import CustomUser
-from users.wechat_security import ensure_image_file_safe, ensure_text_fields_safe
+from users.wechat_security import ensure_image_file_safe, ensure_no_public_contact_info, ensure_text_fields_safe
 
 from .models import Resume, UserProfile
 from .serializers import (
@@ -47,19 +47,19 @@ class UserProfileViewSet(viewsets.ModelViewSet):
                 return getattr(instance, field_name, default)
             return default
 
-        ensure_text_fields_safe(
-            {
-                'real_name': pick('real_name'),
-                'chsi_code': pick('chsi_code'),
-                'location_text': location_payload.get('text') or pick('location_text'),
-                'location_poi_name': location_payload.get('poi_name') or pick('location_poi_name'),
-                'location_address': location_payload.get('address') or pick('location_address'),
-                'employer_student_grade': pick('employer_student_grade'),
-                'employer_target_subject': pick('employer_target_subject'),
-                'employer_budget_note': pick('employer_budget_note'),
-                'employer_requirements': pick('employer_requirements'),
-            }
-        )
+        fields = {
+            'real_name': pick('real_name'),
+            'chsi_code': pick('chsi_code'),
+            'location_text': location_payload.get('text') or pick('location_text'),
+            'location_poi_name': location_payload.get('poi_name') or pick('location_poi_name'),
+            'location_address': location_payload.get('address') or pick('location_address'),
+            'employer_student_grade': pick('employer_student_grade'),
+            'employer_target_subject': pick('employer_target_subject'),
+            'employer_budget_note': pick('employer_budget_note'),
+            'employer_requirements': pick('employer_requirements'),
+        }
+        ensure_text_fields_safe(fields)
+        ensure_no_public_contact_info(fields)
 
     def perform_create(self, serializer):
         self._run_content_security_checks(serializer)
@@ -93,20 +93,20 @@ class ResumeViewSet(viewsets.ModelViewSet):
                 return getattr(instance, field_name, default)
             return default
 
-        ensure_text_fields_safe(
-            {
-                'school': pick('school'),
-                'major': pick('major'),
-                'expected_subject': pick('expected_subject'),
-                'subject_tags': pick('subject_tags', []),
-                'intro': pick('intro'),
-                'experience': pick('experience'),
-                'teaching_cases': pick('teaching_cases'),
-                'personality_traits': pick('personality_traits'),
-                'hobbies': pick('hobbies'),
-                'cuhksz_identifier': pick('cuhksz_identifier'),
-            }
-        )
+        fields = {
+            'school': pick('school'),
+            'major': pick('major'),
+            'expected_subject': pick('expected_subject'),
+            'subject_tags': pick('subject_tags', []),
+            'intro': pick('intro'),
+            'experience': pick('experience'),
+            'teaching_cases': pick('teaching_cases'),
+            'personality_traits': pick('personality_traits'),
+            'hobbies': pick('hobbies'),
+            'cuhksz_identifier': pick('cuhksz_identifier'),
+        }
+        ensure_text_fields_safe(fields)
+        ensure_no_public_contact_info(fields)
 
     def perform_create(self, serializer):
         self._ensure_teacher()

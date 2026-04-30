@@ -40,3 +40,23 @@ export async function wechatBind(bindToken, phone, code, referralCode = '') {
     },
   });
 }
+
+export async function wechatPhoneLogin({
+  phoneCode,
+  loginCode = '',
+  bindToken = '',
+  role = '',
+  referralCode = '',
+}) {
+  return request({
+    url: '/api/auth/wechat/phone-login/',
+    method: 'POST',
+    data: {
+      phone_code: phoneCode,
+      login_code: loginCode || undefined,
+      bind_token: bindToken || undefined,
+      role: role || undefined,
+      referral_code: referralCode || undefined,
+    },
+  });
+}

@@ -10,9 +10,10 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 
+from payments.models import PaymentOrder, RefundOrder
 from posts.models import Post
 from profiles.models import Resume, UserProfile
-from transactions.models import ContactUnlock, HireIntent, MatchOrder, OrderReport, ReferralReward, VerifiedReview, WalletLedger
+from transactions.models import ContactUnlock, HireIntent, MatchOrder, OrderReport, ReferralReward, RiskEvent, VerifiedReview, WalletLedger
 from wallet.models import Wallet
 
 
@@ -109,12 +110,44 @@ class TransactionFlowTests(APITestCase):
 
         publisher_resp = publisher_client.post(reverse('match-orders-pay-publisher-deposit', args=[order.id]))
         self.assertEqual(publisher_resp.status_code, status.HTTP_200_OK)
+        self.simulate_payment_success(publisher_client, publisher_resp.data)
+        order.refresh_from_db()
 
         candidate_resp = candidate_client.post(reverse('match-orders-pay-candidate-deposit', args=[order.id]))
         self.assertEqual(candidate_resp.status_code, status.HTTP_200_OK)
+        self.simulate_payment_success(candidate_client, candidate_resp.data)
 
         order.refresh_from_db()
         return publisher_resp, candidate_resp
+
+    def simulate_payment_success(self, client, payload):
+        response = client.post(
+            reverse('payments-wechat-notify'),
+            {
+                'out_trade_no': payload['out_trade_no'],
+                'amount': payload['amount'],
+                'trade_state': 'SUCCESS',
+                'transaction_id': f"mock_txn_{payload['out_trade_no']}",
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return response
+
+    def simulate_refund_success(self, client, refund_order):
+        response = client.post(
+            reverse('payments-wechat-refund-notify'),
+            {
+                'out_trade_no': refund_order.payment_order.out_trade_no,
+                'out_refund_no': refund_order.out_refund_no,
+                'amount': str(refund_order.amount),
+                'refund_status': 'SUCCESS',
+                'refund_id': f'mock_refund_{refund_order.out_refund_no}',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return response
 
     def make_unlocked_order(self, *, publisher, candidate, unlock_fee='100.00'):
         _, order, publisher_client, candidate_client = self.create_selected_order(
@@ -136,7 +169,7 @@ class TransactionFlowTests(APITestCase):
         teacher = self.create_user(2, role='teacher')
         _, order, employer_client, teacher_client = self.create_selected_order(publisher=employer, candidate=teacher)
 
-        _, candidate_resp = self.pay_both_deposits(
+        self.pay_both_deposits(
             order=order,
             publisher=employer,
             candidate=teacher,
@@ -144,12 +177,40 @@ class TransactionFlowTests(APITestCase):
             candidate_client=teacher_client,
         )
         self.assertEqual(order.status, MatchOrder.Status.NEGOTIATING)
-        self.assertEqual(candidate_resp.data['contact_phone_visible'], employer.phone)
+        candidate_order_resp = teacher_client.get(reverse('match-orders-detail', args=[order.id]))
+        self.assertEqual(candidate_order_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(candidate_order_resp.data['contact_phone_visible'], employer.phone)
 
         publisher_order_resp = employer_client.get(reverse('match-orders-detail', args=[order.id]))
         self.assertEqual(publisher_order_resp.status_code, status.HTTP_200_OK)
         self.assertEqual(publisher_order_resp.data['contact_phone_visible'], teacher.phone)
         self.assertTrue(ContactUnlock.objects.filter(order=order).exists())
+
+    def test_same_device_order_is_flagged_for_manual_review(self):
+        employer = self.create_user(301, role='employer')
+        teacher = self.create_user(302, role='teacher')
+        post = self.create_post(employer)
+        teacher_client = self.api_client_for(teacher)
+        employer_client = self.api_client_for(employer)
+
+        intent_resp = teacher_client.post(
+            reverse('hire-intents-list'),
+            {'post': post.id},
+            format='json',
+            HTTP_X_DEVICE_ID='shared-device',
+        )
+        self.assertEqual(intent_resp.status_code, status.HTTP_201_CREATED)
+        select_resp = employer_client.post(
+            reverse('hire-intents-select', args=[intent_resp.data['id']]),
+            HTTP_X_DEVICE_ID='shared-device',
+        )
+        self.assertEqual(select_resp.status_code, status.HTTP_201_CREATED)
+
+        order = MatchOrder.objects.get(pk=select_resp.data['id'])
+        self.assertIn('suspicious_same_device', order.risk_flags)
+        self.assertEqual(order.risk_level, 'medium')
+        self.assertTrue(order.manual_review_required)
+        self.assertTrue(RiskEvent.objects.filter(event_type=RiskEvent.EventType.ORDER_SELECTED, order=order).exists())
 
     def test_success_requires_both_confirmations_and_keeps_candidate_deposit_as_info_fee(self):
         employer = self.create_user(3, role='employer')
@@ -177,7 +238,7 @@ class TransactionFlowTests(APITestCase):
 
         self.assertEqual(order.status, MatchOrder.Status.COMPLETED)
         self.assertEqual(Wallet.objects.get(user=employer).balance, Decimal('200.00'))
-        self.assertEqual(Wallet.objects.get(user=teacher).balance, Decimal('100.00'))
+        self.assertEqual(Wallet.objects.get(user=teacher).balance, Decimal('200.00'))
         self.assertEqual(employer.completed_order_count, 1)
         self.assertEqual(teacher.completed_order_count, 1)
         self.assertTrue(
@@ -218,15 +279,18 @@ class TransactionFlowTests(APITestCase):
         self.assertEqual(reward.invitee_id, teacher.id)
         self.assertEqual(reward.info_fee_amount, Decimal('100.00'))
         self.assertEqual(reward.reward_amount, Decimal('30.00'))
+        self.assertEqual(reward.status, ReferralReward.Status.PENDING)
+        self.assertIsNotNone(reward.available_at)
+        self.assertEqual(Wallet.objects.get(user=inviter).balance, Decimal('0.00'))
+        self.assertFalse(WalletLedger.objects.filter(order=order, entry_type=WalletLedger.EntryType.REFERRAL_REWARD).exists())
+
+        reward.available_at = timezone.now() - timedelta(minutes=1)
+        reward.save(update_fields=['available_at', 'updated_at'])
+        call_command('release_pending_referral_rewards')
+        reward.refresh_from_db()
+        self.assertEqual(reward.status, ReferralReward.Status.AVAILABLE)
         self.assertEqual(Wallet.objects.get(user=inviter).balance, Decimal('30.00'))
-        self.assertTrue(
-            WalletLedger.objects.filter(
-                order=order,
-                entry_type=WalletLedger.EntryType.REFERRAL_REWARD,
-                user=inviter,
-                amount=Decimal('30.00'),
-            ).exists()
-        )
+        self.assertTrue(WalletLedger.objects.filter(order=order, entry_type=WalletLedger.EntryType.REFERRAL_REWARD, user=inviter).exists())
 
         _, second_order, second_employer_client, teacher_client = self.create_selected_order(
             publisher=second_employer,
@@ -276,6 +340,42 @@ class TransactionFlowTests(APITestCase):
         self.assertFalse(ReferralReward.objects.exists())
         inviter_wallet = Wallet.objects.filter(user=inviter).first()
         self.assertEqual(inviter_wallet.balance if inviter_wallet else Decimal('0.00'), Decimal('0.00'))
+
+    def test_pending_referral_reward_is_cancelled_if_order_becomes_risky_before_release(self):
+        inviter = self.create_user(208, role='teacher')
+        employer = self.create_user(209, role='employer')
+        teacher = self.create_user(210, role='teacher')
+        teacher.referred_by = inviter
+        teacher.referred_at = timezone.now()
+        teacher.save(update_fields=['referred_by', 'referred_at'])
+
+        _, order, employer_client, teacher_client = self.create_selected_order(
+            publisher=employer,
+            candidate=teacher,
+            unlock_fee='100.00',
+        )
+        self.pay_both_deposits(
+            order=order,
+            publisher=employer,
+            candidate=teacher,
+            publisher_client=employer_client,
+            candidate_client=teacher_client,
+        )
+        employer_client.post(reverse('match-orders-confirm-success', args=[order.id]))
+        teacher_client.post(reverse('match-orders-confirm-success', args=[order.id]))
+
+        reward = ReferralReward.objects.get()
+        reward.available_at = timezone.now() - timedelta(minutes=1)
+        reward.save(update_fields=['available_at', 'updated_at'])
+        order.fraud_confirmed = True
+        order.save(update_fields=['fraud_confirmed', 'updated_at'])
+
+        call_command('release_pending_referral_rewards')
+
+        reward.refresh_from_db()
+        self.assertEqual(reward.status, ReferralReward.Status.CANCELLED)
+        self.assertEqual(Wallet.objects.get(user=inviter).balance, Decimal('0.00'))
+        self.assertFalse(WalletLedger.objects.filter(order=order, entry_type=WalletLedger.EntryType.REFERRAL_REWARD).exists())
 
     def test_failed_order_auto_refunds_after_cooling_period_and_penalizes_both_sides(self):
         employer = self.create_user(5, role='employer')
@@ -517,6 +617,23 @@ class TransactionFlowTests(APITestCase):
         self.assertEqual([item['id'] for item in teacher_results], [employer_post.id])
         self.assertEqual(employer_results[0]['author_total_score'], '88.00')
 
+    def test_public_post_contact_information_is_rejected(self):
+        teacher = self.create_user(303, role='teacher')
+        client = self.api_client_for(teacher)
+
+        response = client.post(
+            reverse('posts-list'),
+            {
+                'subject': '数学家教',
+                'content': '加我微信 wx_demo1234 详聊',
+                'unlock_fee': '100.00',
+                'selected_location': {'latitude': 22.5431, 'longitude': 114.0579, 'text': '深圳', 'address': '深圳市'},
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
     @override_settings(POST_LIST_CACHE_TTL=0)
     def test_posts_list_query_count_stays_constant_for_paginated_results(self):
         employer_viewer = self.create_user(25, role='employer')
@@ -630,6 +747,7 @@ class TransactionFlowTests(APITestCase):
         Wallet.objects.update_or_create(user=employer, defaults={'balance': Decimal('200.00')})
         pay_resp = employer_client.post(reverse('match-orders-pay-publisher-deposit', args=[order.id]))
         self.assertEqual(pay_resp.status_code, status.HTTP_200_OK)
+        self.simulate_payment_success(employer_client, pay_resp.data)
 
         fail_resp = employer_client.post(reverse('match-orders-confirm-fail', args=[order.id]))
         self.assertEqual(fail_resp.status_code, status.HTTP_200_OK)

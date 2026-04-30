@@ -26,13 +26,17 @@
           <text class="code-label">邀请码</text>
           <text class="code-value">{{ summary.invite_code || "--" }}</text>
         </view>
-        <button class="copy-btn feedback-button" @click="copyCode">复制</button>
+        <view class="code-actions">
+          <button class="copy-btn feedback-button" @click="copyCode">Copy</button>
+          <button class="copy-btn feedback-button" open-type="share">Share</button>
+        </view>
       </view>
     </view>
 
     <view class="rule-card feedback-card">
       <text class="rule-text">新用户通过你的专属小程序码注册，并首次完成信息服务费支付后，你将获得该笔实际支付信息服务费 30% 的推荐奖励。</text>
       <text class="rule-text">奖励在订单完成核验后直接进入余额。每位新用户仅可产生一次推荐奖励，异常、虚假或违规订单不发放。</text>
+      <text class="rule-text">推荐奖励属于平台活动奖励，平台有权对异常邀请、虚假交易、刷单、跳单、恶意操作等行为进行冻结、取消或追回奖励。</text>
     </view>
 
     <view class="summary-grid">
@@ -75,6 +79,7 @@
 <script>
 import { getMyReferralSummary } from "../api/referrals";
 import { triggerHaptic } from "../utils/haptics";
+import { createReferralShareMessage } from "../utils/share";
 
 export default {
   data() {
@@ -96,6 +101,12 @@ export default {
   },
   onShow() {
     this.loadSummary();
+  },
+  onShareAppMessage() {
+    return createReferralShareMessage({
+      title: "Find a reliable tutor",
+      referralCode: this.summary.invite_code,
+    });
   },
   methods: {
     async loadSummary() {
@@ -250,6 +261,12 @@ export default {
   padding: 20rpx 24rpx;
   border-radius: 18rpx;
   background: var(--brand-surface-soft);
+}
+
+.code-actions {
+  display: flex;
+  gap: 12rpx;
+  flex-shrink: 0;
 }
 
 .code-label {

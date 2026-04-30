@@ -9,22 +9,26 @@ from posts.models import Post
 from posts.query import annotate_post_queryset, bump_post_list_cache_version
 from users.platform import get_platform_settings
 from users.ranking import enqueue_teacher_score_refresh
+from users.wechat_security import ensure_no_public_contact_info, ensure_text_fields_safe
 
-from .models import HireIntent, MatchOrder, OrderReport, VerifiedReview, WalletLedger
+from .models import HireIntent, MatchOrder, OrderComplaint, OrderReport, RiskEvent, VerifiedReview, WalletLedger
 from .serializers import (
     HireIntentSerializer,
     MatchOrderSerializer,
+    OrderComplaintSerializer,
     OrderReportSerializer,
     VerifiedReviewSerializer,
     WalletLedgerSerializer,
 )
 from .services import (
     ACTIVE_ORDER_STATUSES,
+    assert_daily_action_limit,
     confirm_fail,
     confirm_success,
     is_teacher_temporarily_frozen,
     pay_candidate_deposit,
     pay_publisher_deposit,
+    record_risk_event,
     resolve_report,
     schedule_user_metrics_refresh,
     select_hire_intent,
@@ -109,12 +113,22 @@ class HireIntentViewSet(viewsets.ModelViewSet):
         ]
         if HireIntent.objects.filter(post=post, candidate_user=request.user, status__in=active_statuses).exists():
             return Response({'detail': 'You already have an active intent for this post.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            assert_daily_action_limit(user=request.user, event_type=RiskEvent.EventType.HIRE_INTENT_CREATE)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         has_active_order = MatchOrder.objects.filter(post=post, status__in=ACTIVE_ORDER_STATUSES).exists()
         intent = serializer.save(
             candidate_user=request.user,
             publisher_user=post.author,
             status=HireIntent.Status.FROZEN if has_active_order else HireIntent.Status.PENDING,
+        )
+        record_risk_event(
+            user=request.user,
+            event_type=RiskEvent.EventType.HIRE_INTENT_CREATE,
+            request=request,
+            metadata={'post_id': post.id, 'intent_id': intent.id},
         )
         bump_post_list_cache_version()
         create_system_message(
@@ -130,7 +144,7 @@ class HireIntentViewSet(viewsets.ModelViewSet):
     def select(self, request, pk=None):
         intent = self.get_object()
         try:
-            order = select_hire_intent(intent=intent, actor=request.user)
+            order = select_hire_intent(intent=intent, actor=request.user, request=request)
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(MatchOrderSerializer(order, context={'request': request}).data, status=status.HTTP_201_CREATED)
@@ -193,27 +207,25 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
     def pay_publisher_deposit(self, request, pk=None):
         order = self.get_object()
         try:
-            pay_publisher_deposit(order=order, actor=request.user)
+            payload = pay_publisher_deposit(order=order, actor=request.user, request=request)
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        order.refresh_from_db()
-        return Response(self.get_serializer(order).data)
+        return Response(payload)
 
     @action(detail=True, methods=['post'], url_path='pay-candidate-deposit')
     def pay_candidate_deposit(self, request, pk=None):
         order = self.get_object()
         try:
-            pay_candidate_deposit(order=order, actor=request.user)
+            payload = pay_candidate_deposit(order=order, actor=request.user, request=request)
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        order.refresh_from_db()
-        return Response(self.get_serializer(order).data)
+        return Response(payload)
 
     @action(detail=True, methods=['post'], url_path='confirm-success')
     def confirm_success(self, request, pk=None):
         order = self.get_object()
         try:
-            confirm_success(order=order, actor=request.user)
+            confirm_success(order=order, actor=request.user, request=request)
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         order.refresh_from_db()
@@ -223,7 +235,7 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
     def confirm_fail(self, request, pk=None):
         order = self.get_object()
         try:
-            confirm_fail(order=order, actor=request.user)
+            confirm_fail(order=order, actor=request.user, request=request)
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         order.refresh_from_db()
@@ -237,6 +249,13 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
         serializer = OrderReportSerializer(data=payload, context={'request': request})
         serializer.is_valid(raise_exception=True)
         report = serializer.save(reporter=request.user)
+        record_risk_event(
+            user=request.user,
+            order=order,
+            event_type=RiskEvent.EventType.REPORT_CREATE,
+            request=request,
+            metadata={'report_id': report.id},
+        )
         order.status = MatchOrder.Status.REPORTED
         order.save(update_fields=['status', 'updated_at'])
         create_system_message(
@@ -246,6 +265,33 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
         )
         bump_post_list_cache_version()
         return Response(OrderReportSerializer(report, context={'request': request}).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['get', 'post'], url_path='complaints')
+    def complaints(self, request, pk=None):
+        order = self.get_object()
+        if request.method.lower() == 'get':
+            queryset = order.complaints.select_related(
+                'submitter',
+                'submitter__profile',
+                'submitter__resume',
+                'target_user',
+                'target_user__profile',
+                'target_user__resume',
+            )
+            serializer = OrderComplaintSerializer(queryset, many=True, context={'request': request})
+            return Response(serializer.data)
+
+        payload = dict(request.data)
+        payload['order'] = order.id
+        serializer = OrderComplaintSerializer(data=payload, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        complaint = serializer.save(submitter=request.user)
+        create_system_message(
+            recipient=order.candidate_user if request.user.id == order.publisher_user_id else order.publisher_user,
+            title='Order feedback submitted',
+            content='The counterparty submitted feedback for this order.',
+        )
+        return Response(OrderComplaintSerializer(complaint, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
 
 class VerifiedReviewViewSet(viewsets.ModelViewSet):
@@ -279,6 +325,8 @@ class VerifiedReviewViewSet(viewsets.ModelViewSet):
         return queryset
 
     def perform_create(self, serializer):
+        ensure_text_fields_safe({'content': serializer.validated_data.get('content', ''), 'tags': serializer.validated_data.get('tags', [])})
+        ensure_no_public_contact_info({'content': serializer.validated_data.get('content', ''), 'tags': serializer.validated_data.get('tags', [])})
         review = serializer.save(reviewer=self.request.user, is_verified=True)
         schedule_user_metrics_refresh(review.reviewee_id, review.reviewer_id)
         enqueue_teacher_score_refresh(review.reviewee, trigger_reason='review_submitted')
@@ -305,6 +353,13 @@ class OrderReportViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         report = serializer.save(reporter=self.request.user)
         order = report.order
+        record_risk_event(
+            user=self.request.user,
+            order=order,
+            event_type=RiskEvent.EventType.REPORT_CREATE,
+            request=self.request,
+            metadata={'report_id': report.id},
+        )
         order.status = MatchOrder.Status.REPORTED
         order.save(update_fields=['status', 'updated_at'])
         create_system_message(
@@ -325,6 +380,33 @@ class OrderReportViewSet(viewsets.ModelViewSet):
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         report.refresh_from_db()
         return Response(self.get_serializer(report).data)
+
+
+class OrderComplaintViewSet(viewsets.ModelViewSet):
+    serializer_class = OrderComplaintSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        queryset = OrderComplaint.objects.select_related(
+            'order',
+            'submitter',
+            'submitter__profile',
+            'submitter__resume',
+            'target_user',
+            'target_user__profile',
+            'target_user__resume',
+        )
+        if self.request.user.is_staff:
+            return queryset
+        return queryset.filter(
+            Q(submitter=self.request.user)
+            | Q(target_user=self.request.user)
+            | Q(order__publisher_user=self.request.user)
+            | Q(order__candidate_user=self.request.user)
+        ).distinct()
+
+    def perform_create(self, serializer):
+        serializer.save(submitter=self.request.user)
 
 
 class WalletLedgerViewSet(viewsets.ReadOnlyModelViewSet):

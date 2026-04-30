@@ -1,7 +1,5 @@
 import { request } from '../utils/request';
-import { API_BASE_URL } from '../config';
-import { callCloudContainer, canUseCloudContainer } from '../utils/cloud-container';
-import { getAccessToken } from '../utils/token';
+import { readWechatFileAsBase64, uploadWechatFile } from '../utils/wechat';
 
 export async function getMyProfile() {
   return request({
@@ -64,49 +62,15 @@ export async function verifyChsi(payload) {
 }
 
 export async function uploadEducationVerificationMaterial(filePath) {
-  const access = getAccessToken();
-
-  if (canUseCloudContainer()) {
-    const response = await callCloudContainer({
-      path: '/api/v1/resumes/upload_verification_material/',
-      method: 'POST',
-      header: {
-        ...(access ? { Authorization: `Bearer ${access}` } : {}),
-        'content-type': 'application/json',
-      },
-      data: {
-        file_name: extractFileName(filePath),
-        content_type: inferImageContentType(filePath),
-        file_base64: await readFileAsBase64(filePath),
-      },
-    });
-
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw new Error(`Upload failed: ${response.statusCode}`);
-    }
-
-    return response.data;
-  }
-
-  return new Promise((resolve, reject) => {
-    uni.uploadFile({
-      url: `${API_BASE_URL}/api/v1/resumes/upload_verification_material/`,
-      filePath,
-      name: 'file',
-      header: access ? { Authorization: `Bearer ${access}` } : {},
-      success: (res) => {
-        if (res.statusCode < 200 || res.statusCode >= 300) {
-          reject(new Error(`上传失败：${res.statusCode}`));
-          return;
-        }
-        try {
-          resolve(JSON.parse(res.data || '{}'));
-        } catch (error) {
-          reject(error);
-        }
-      },
-      fail: reject,
-    });
+  return uploadWechatFile({
+    url: '/api/v1/resumes/upload_verification_material/',
+    filePath,
+    name: 'file',
+    cloudContainerPayload: async () => ({
+      file_name: extractFileName(filePath),
+      content_type: inferImageContentType(filePath),
+      file_base64: await readWechatFileAsBase64(filePath),
+    }),
   });
 }
 
@@ -121,22 +85,6 @@ function inferImageContentType(filePath) {
   if (lowerName.endsWith('.png')) return 'image/png';
   if (lowerName.endsWith('.webp')) return 'image/webp';
   return 'image/jpeg';
-}
-
-function readFileAsBase64(filePath) {
-  return new Promise((resolve, reject) => {
-    if (typeof wx === 'undefined' || typeof wx.getFileSystemManager !== 'function') {
-      reject(new Error('Current runtime does not support wx.getFileSystemManager.'));
-      return;
-    }
-
-    wx.getFileSystemManager().readFile({
-      filePath,
-      encoding: 'base64',
-      success: (res) => resolve(res.data),
-      fail: reject,
-    });
-  });
 }
 
 export async function getPublicProfile(userId) {

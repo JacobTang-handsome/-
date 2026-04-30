@@ -109,6 +109,73 @@ class PlatformAuthFlowTests(TestCase):
             ).exists()
         )
 
+    @override_settings(WECHAT_MOCK_LOGIN=True)
+    def test_wechat_phone_login_creates_user_and_binds_wechat(self):
+        response = self.client.post(
+            reverse("auth-wechat-phone-login"),
+            {
+                "phone_code": "mock-phone-13900001234",
+                "login_code": "mock-wechat-phone-login",
+                "role": "teacher",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["user"]["phone"], "13900001234")
+        self.assertEqual(response.data["user"]["role"], "teacher")
+        user = User.objects.get(id=response.data["user"]["id"])
+        self.assertTrue(
+            UserLoginBinding.objects.filter(
+                user=user,
+                provider=UserLoginBinding.Provider.PHONE,
+                identifier="13900001234",
+            ).exists()
+        )
+        self.assertTrue(
+            UserLoginBinding.objects.filter(
+                user=user,
+                provider=UserLoginBinding.Provider.WECHAT_MP,
+            ).exists()
+        )
+
+    @override_settings(WECHAT_MOCK_LOGIN=True)
+    def test_wechat_phone_login_with_bind_token_reuses_existing_phone_account(self):
+        user = User.objects.create_user(
+            phone="13800000002",
+            nickname="phone-user",
+            role="employer",
+        )
+
+        login_response = self.client.post(
+            reverse("auth-wechat"),
+            {
+                "code": "mock-bind-phone-login",
+                "role": "teacher",
+            },
+            format="json",
+        )
+        self.assertEqual(login_response.status_code, 200)
+        self.assertTrue(login_response.data["needs_phone_bind"])
+
+        response = self.client.post(
+            reverse("auth-wechat-phone-login"),
+            {
+                "phone_code": "mock-phone-13800000002",
+                "bind_token": login_response.data["bind_token"],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["user"]["id"], user.id)
+        self.assertTrue(
+            UserLoginBinding.objects.filter(
+                user=user,
+                provider=UserLoginBinding.Provider.WECHAT_MP,
+            ).exists()
+        )
+
 
 class TokenAndPermissionTests(TestCase):
     def setUp(self):

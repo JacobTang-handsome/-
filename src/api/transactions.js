@@ -66,6 +66,13 @@ export async function payCandidateDeposit(orderId) {
   });
 }
 
+export async function getPaymentOrder(paymentOrderId) {
+  return request({
+    url: `/api/v1/payments/orders/${paymentOrderId}/`,
+    method: 'GET',
+  });
+}
+
 export async function confirmOrderSuccess(orderId) {
   return request({
     url: `/api/v1/match-orders/${orderId}/confirm-success/`,
@@ -83,6 +90,21 @@ export async function confirmOrderFail(orderId) {
 export async function reportMatchOrder(orderId, payload) {
   return request({
     url: `/api/v1/match-orders/${orderId}/report/`,
+    method: 'POST',
+    data: payload,
+  });
+}
+
+export async function listOrderComplaints(orderId) {
+  return request({
+    url: `/api/v1/match-orders/${orderId}/complaints/`,
+    method: 'GET',
+  });
+}
+
+export async function createOrderComplaint(orderId, payload) {
+  return request({
+    url: `/api/v1/match-orders/${orderId}/complaints/`,
     method: 'POST',
     data: payload,
   });

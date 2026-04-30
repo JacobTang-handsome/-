@@ -59,7 +59,26 @@
         >
           {{ submitting ? "登录中..." : "使用微信登录" }}
         </button>
-        <view v-else class="bind-status">
+        <button
+          v-if="agreementAccepted"
+          class="wechat-phone-btn feedback-button"
+          open-type="getPhoneNumber"
+          :class="{ 'is-pending': submitting, 'is-disabled': submitting }"
+          :disabled="submitting"
+          @getphonenumber="loginWithWeChatPhone"
+        >
+          {{ submitting ? "授权中..." : bindMode ? "微信手机号一键绑定" : "微信手机号快捷登录" }}
+        </button>
+        <button
+          v-else
+          class="wechat-phone-btn feedback-button"
+          :class="{ 'is-disabled': submitting }"
+          :disabled="submitting"
+          @click="showAgreementRequired"
+        >
+          {{ bindMode ? "微信手机号一键绑定" : "微信手机号快捷登录" }}
+        </button>
+        <view v-if="bindMode" class="bind-status">
           <text class="bind-status__text">微信待绑定：{{ wechatPreviewText }}</text>
         </view>
       </view>
@@ -128,6 +147,18 @@
         </button>
       </view>
 
+      <view class="agreement-row">
+        <checkbox-group @change="onAgreementChange">
+          <label class="agreement-label">
+            <checkbox class="agreement-checkbox" value="accepted" :checked="agreementAccepted" color="#8b5cf6" />
+            <text class="agreement-text">我已阅读并同意</text>
+          </label>
+        </checkbox-group>
+        <text class="agreement-link" @click.stop="openAgreement('user')">《用户服务协议》</text>
+        <text class="agreement-text">和</text>
+        <text class="agreement-link" @click.stop="openAgreement('privacy')">《隐私政策》</text>
+      </view>
+
       <view v-if="!loginConfigLoading && !hasAvailableEntry" class="disabled-box">
         <text class="disabled-title">当前暂未开放登录入口</text>
         <text class="disabled-text">请先到后台开启微信登录或手机号登录开关后再试。</text>
@@ -151,22 +182,13 @@
 <script>
 import { studentRoleBirdSrc, teacherRoleBirdSrc } from "@/constants/static-images";
 import { ensurePrivacyConsent } from "@/utils/privacy-consent";
-import { phoneLogin, requestPhoneCode, wechatBind, wechatLogin } from "../../api/auth";
+import { phoneLogin, requestPhoneCode, wechatBind, wechatLogin, wechatPhoneLogin } from "../../api/auth";
 import { useSessionStore } from "../../store/session";
 import { triggerHaptic } from "../../utils/haptics";
 import { captureReferralCode, clearPendingReferralCode, getPendingReferralCode } from "../../utils/referral";
+import { getPhoneCodeFromEvent, requestWeChatLoginCode } from "../../utils/wechat";
 
 const session = useSessionStore();
-
-function requestWeChatCode() {
-  return new Promise((resolve, reject) => {
-    uni.login({
-      provider: "weixin",
-      success: (res) => resolve(res.code),
-      fail: (error) => reject(error),
-    });
-  });
-}
 
 export default {
   data() {
@@ -182,6 +204,7 @@ export default {
       wechatPreviewText: "",
       debugCode: "",
       referralCode: "",
+      agreementAccepted: false,
       roleOptions: [
         {
           value: "teacher",
@@ -266,6 +289,8 @@ export default {
       return String(this.phone || "").replace(/\D/g, "");
     },
     async sendCode() {
+      if (!this.ensureAgreementAccepted()) return;
+
       if (!this.bindMode && !this.phoneLoginEnabled) {
         triggerHaptic("error");
         uni.showToast({ title: "手机号登录暂未开放", icon: "none" });
@@ -299,13 +324,32 @@ export default {
         uni.showToast({ title: error.message || "验证码发送失败", icon: "none" });
       }
     },
+    async completeAuth(authResult, successTitle = "登录成功") {
+      await session.loginWithTokens(
+        {
+          access: authResult.access,
+          refresh: authResult.refresh,
+        },
+        authResult.user || null,
+      );
+
+      this.bindToken = "";
+      this.wechatPreviewText = "";
+      this.debugCode = "";
+      clearPendingReferralCode();
+      this.referralCode = "";
+      triggerHaptic("success");
+      uni.showToast({ title: successTitle, icon: "success" });
+      uni.switchTab({ url: "/pages/index/index" });
+    },
     async loginWithWeChat() {
       if (!this.wechatEnabled || this.submitting) return;
+      if (!this.ensureAgreementAccepted()) return;
 
       triggerHaptic("tap");
       this.submitting = true;
       try {
-        const code = await requestWeChatCode();
+        const code = await requestWeChatLoginCode();
         const authResult = await wechatLogin(code, this.role, this.referralCode);
         if (authResult?.needs_phone_bind) {
           this.bindToken = authResult.bind_token || "";
@@ -318,18 +362,7 @@ export default {
           return;
         }
 
-        await session.loginWithTokens(
-          {
-            access: authResult.access,
-            refresh: authResult.refresh,
-          },
-          authResult.user || null,
-        );
-        clearPendingReferralCode();
-        this.referralCode = "";
-        triggerHaptic("success");
-        uni.showToast({ title: "登录成功", icon: "success" });
-        uni.switchTab({ url: "/pages/index/index" });
+        await this.completeAuth(authResult);
       } catch (error) {
         triggerHaptic("error");
         uni.showToast({ title: error.message || "微信登录失败", icon: "none" });
@@ -337,7 +370,43 @@ export default {
         this.submitting = false;
       }
     },
+    async loginWithWeChatPhone(event) {
+      if (!this.wechatEnabled || this.submitting) return;
+      if (!this.ensureAgreementAccepted()) return;
+
+      const phoneCode = getPhoneCodeFromEvent(event);
+      if (!phoneCode) {
+        triggerHaptic("warning");
+        uni.showToast({ title: "未获得手机号授权", icon: "none" });
+        return;
+      }
+      if (!(await ensurePrivacyConsent("phone"))) {
+        triggerHaptic("warning");
+        return;
+      }
+
+      triggerHaptic("tap");
+      this.submitting = true;
+      try {
+        const loginCode = this.bindMode ? "" : await requestWeChatLoginCode();
+        const authResult = await wechatPhoneLogin({
+          phoneCode,
+          loginCode,
+          bindToken: this.bindToken,
+          role: this.role,
+          referralCode: this.referralCode,
+        });
+        await this.completeAuth(authResult, this.bindMode ? "绑定成功" : "登录成功");
+      } catch (error) {
+        triggerHaptic("error");
+        uni.showToast({ title: error.message || "微信手机号登录失败", icon: "none" });
+      } finally {
+        this.submitting = false;
+      }
+    },
     async submitPhoneEntry() {
+      if (!this.ensureAgreementAccepted()) return;
+
       if (!this.bindMode && !this.phoneLoginEnabled) {
         triggerHaptic("error");
         uni.showToast({ title: "手机号登录暂未开放", icon: "none" });
@@ -369,22 +438,7 @@ export default {
           ? await wechatBind(this.bindToken, phone, String(this.code).trim(), this.referralCode)
           : await phoneLogin(phone, String(this.code).trim(), this.role, this.referralCode);
 
-        await session.loginWithTokens(
-          {
-            access: authResult.access,
-            refresh: authResult.refresh,
-          },
-          authResult.user || null,
-        );
-
-        this.bindToken = "";
-        this.wechatPreviewText = "";
-        this.debugCode = "";
-        clearPendingReferralCode();
-        this.referralCode = "";
-        triggerHaptic("success");
-        uni.showToast({ title: wasBindMode ? "绑定成功" : "登录成功", icon: "success" });
-        uni.switchTab({ url: "/pages/index/index" });
+        await this.completeAuth(authResult, wasBindMode ? "绑定成功" : "登录成功");
       } catch (error) {
         triggerHaptic("error");
         uni.showToast({ title: error.message || "登录失败", icon: "none" });
@@ -395,6 +449,25 @@ export default {
     navigateToRegister() {
       triggerHaptic("tap");
       uni.navigateTo({ url: `/pages/register/index?role=${this.role}` });
+    },
+    onAgreementChange(event) {
+      this.agreementAccepted = (event.detail.value || []).includes("accepted");
+    },
+    ensureAgreementAccepted() {
+      if (this.agreementAccepted) return true;
+      this.showAgreementRequired();
+      return false;
+    },
+    showAgreementRequired() {
+      triggerHaptic("warning");
+      uni.showToast({ title: "请先阅读并同意协议", icon: "none" });
+    },
+    openAgreement(type) {
+      triggerHaptic("tap");
+      const url = type === "privacy"
+        ? "/pages/agreement/privacy-policy"
+        : "/pages/agreement/user-agreement";
+      uni.navigateTo({ url });
     },
     goGuestHome() {
       triggerHaptic("tap");
@@ -574,6 +647,7 @@ export default {
 }
 
 .wechat-btn,
+.wechat-phone-btn,
 .primary-btn,
 .primary-inline-btn,
 .disabled-btn {
@@ -583,12 +657,18 @@ export default {
 }
 
 .wechat-btn,
+.wechat-phone-btn,
 .primary-btn {
   padding: 24rpx;
   border-radius: 20rpx;
   font-size: 28rpx;
   background: var(--brand-primary-strong);
   color: #ffffff;
+}
+
+.wechat-phone-btn {
+  margin-top: 16rpx;
+  background: #10b981;
 }
 
 .primary-btn {
@@ -702,6 +782,43 @@ export default {
   display: flex;
   justify-content: space-between;
   margin-top: 24rpx;
+}
+
+.agreement-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6rpx;
+  margin-top: 24rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 18rpx;
+  background: rgba(255, 255, 255, 0.76);
+  border: 2rpx solid var(--brand-surface-strong);
+}
+
+.agreement-label {
+  display: flex;
+  align-items: center;
+}
+
+.agreement-checkbox {
+  transform: scale(0.78);
+  margin-right: 2rpx;
+}
+
+.agreement-text,
+.agreement-link {
+  font-size: 23rpx;
+  line-height: 1.7;
+}
+
+.agreement-text {
+  color: #6b7280;
+}
+
+.agreement-link {
+  color: var(--brand-primary-strong);
+  font-weight: 700;
 }
 
 .text-btn {

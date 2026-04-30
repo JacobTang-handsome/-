@@ -2,13 +2,14 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.helpers import ActionForm
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import format_html
 
 from users.admin_audit import create_admin_audit_log
 from users.models import AdminAuditLog
 
-from .models import ContactUnlock, HireIntent, MatchOrder, OrderReport, ReferralReward, VerifiedReview, WalletLedger
-from .services import resolve_report
+from .models import ContactUnlock, HireIntent, MatchOrder, OrderComplaint, OrderReport, ReferralReward, RiskEvent, VerifiedReview, WalletLedger
+from .services import cancel_pending_referral_rewards_for_order, evaluate_order_risk, release_pending_referral_reward, resolve_report
 
 
 class ReviewActionForm(ActionForm):
@@ -50,8 +51,12 @@ class MatchOrderAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
         'contact_unlocked_at',
         'cooling_off_until',
         'fraud_confirmed',
+        'risk_score',
+        'risk_level',
+        'manual_review_required',
     )
-    list_filter = ('status', 'fraud_confirmed', 'report_window_open')
+    list_filter = ('status', 'fraud_confirmed', 'report_window_open', 'risk_level', 'manual_review_required')
+    actions = ['mark_manual_review_required', 'mark_order_fraud', 'recalculate_risk']
     raw_id_fields = ('post', 'intent', 'publisher_user', 'candidate_user')
     readonly_fields = (
         'post_link',
@@ -61,6 +66,8 @@ class MatchOrderAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
         'related_reports',
         'related_reviews',
         'related_ledgers',
+        'related_payments',
+        'related_refunds',
     )
     fields = (
         'post_link',
@@ -80,12 +87,18 @@ class MatchOrderAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
         'contact_unlocked_at',
         'report_window_open',
         'fraud_confirmed',
+        'risk_score',
+        'risk_level',
+        'risk_flags',
+        'manual_review_required',
         'created_at',
         'updated_at',
         'related_contact_unlock',
         'related_reports',
         'related_reviews',
         'related_ledgers',
+        'related_payments',
+        'related_refunds',
     )
     list_per_page = 20
 
@@ -142,6 +155,59 @@ class MatchOrderAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
         ]
         return format_html('<br>'.join(str(link) for link in links))
 
+    @admin.action(description='标记为需要人工审核')
+    def mark_manual_review_required(self, request, queryset):
+        count = queryset.update(manual_review_required=True, risk_level='high')
+        for order in queryset:
+            create_admin_audit_log(actor=request.user, obj=order, action_type='mark_order_manual_review', note='后台标记订单需要人工审核')
+        self.message_user(request, f'已标记 {count} 个订单需要人工审核。', level=messages.SUCCESS)
+
+    @admin.action(description='标记订单欺诈并取消待解冻奖励')
+    def mark_order_fraud(self, request, queryset):
+        count = 0
+        for order in queryset:
+            order.fraud_confirmed = True
+            order.manual_review_required = True
+            order.risk_level = 'high'
+            order.save(update_fields=['fraud_confirmed', 'manual_review_required', 'risk_level', 'updated_at'])
+            cancel_pending_referral_rewards_for_order(order, reason='admin_marked_fraud')
+            create_admin_audit_log(actor=request.user, obj=order, action_type='mark_order_fraud', note='后台标记订单欺诈')
+            count += 1
+        self.message_user(request, f'已标记 {count} 个订单为欺诈。', level=messages.SUCCESS)
+
+    @admin.action(description='重新计算订单风险')
+    def recalculate_risk(self, request, queryset):
+        count = 0
+        for order in queryset:
+            evaluate_order_risk(order, event='admin_recalculate')
+            create_admin_audit_log(actor=request.user, obj=order, action_type='recalculate_order_risk', note='后台重新计算风险')
+            count += 1
+        self.message_user(request, f'已重新计算 {count} 个订单风险。', level=messages.SUCCESS)
+
+    @admin.display(description='支付单')
+    def related_payments(self, obj):
+        payments = obj.payment_orders.all()
+        if not payments:
+            return '无'
+        links = [
+            format_html('<a href="{}">支付单 #{}</a>', reverse('admin:payments_paymentorder_change', args=[payment.id]), payment.id)
+            for payment in payments
+        ]
+        return format_html('<br>'.join(str(link) for link in links))
+
+    @admin.display(description='退款单')
+    def related_refunds(self, obj):
+        refunds = []
+        for payment in obj.payment_orders.all():
+            refunds.extend(payment.refund_orders.all())
+        if not refunds:
+            return '无'
+        links = [
+            format_html('<a href="{}">退款单 #{}</a>', reverse('admin:payments_refundorder_change', args=[refund.id]), refund.id)
+            for refund in refunds
+        ]
+        return format_html('<br>'.join(str(link) for link in links))
+
 
 @admin.register(WalletLedger)
 class WalletLedgerAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
@@ -167,11 +233,42 @@ class WalletLedgerAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
 
 @admin.register(ReferralReward)
 class ReferralRewardAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
-    list_display = ('id', 'inviter', 'invitee', 'order', 'info_fee_amount', 'reward_amount', 'status', 'issued_at')
+    actions = ['release_rewards', 'cancel_rewards']
+    list_display = ('id', 'inviter', 'invitee', 'order', 'info_fee_amount', 'reward_amount', 'status', 'available_at', 'issued_at')
     list_filter = ('status',)
     raw_id_fields = ('inviter', 'invitee', 'order')
     search_fields = ('inviter__phone', 'inviter__nickname', 'invitee__phone', 'invitee__nickname')
     list_per_page = 20
+
+    @admin.action(description='释放待解冻推荐奖励')
+    def release_rewards(self, request, queryset):
+        count = 0
+        for reward in queryset.filter(status=ReferralReward.Status.PENDING):
+            if release_pending_referral_reward(reward):
+                create_admin_audit_log(actor=request.user, obj=reward, action_type='release_referral_reward', note='后台释放推荐奖励')
+                count += 1
+        self.message_user(request, f'已释放 {count} 条推荐奖励。', level=messages.SUCCESS)
+
+    @admin.action(description='取消待解冻推荐奖励')
+    def cancel_rewards(self, request, queryset):
+        count = 0
+        for reward in queryset.filter(status=ReferralReward.Status.PENDING):
+            reward.status = ReferralReward.Status.CANCELLED
+            reward.cancelled_at = timezone.now()
+            reward.risk_flags = sorted(set(list(reward.risk_flags or []) + ['admin_cancelled']))
+            reward.save(update_fields=['status', 'cancelled_at', 'risk_flags', 'updated_at'])
+            create_admin_audit_log(actor=request.user, obj=reward, action_type='cancel_referral_reward', note='后台取消推荐奖励')
+            count += 1
+        self.message_user(request, f'已取消 {count} 条推荐奖励。', level=messages.SUCCESS)
+
+
+@admin.register(RiskEvent)
+class RiskEventAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
+    list_display = ('id', 'event_type', 'user', 'order', 'ip_hash', 'device_hash', 'created_at')
+    list_filter = ('event_type',)
+    raw_id_fields = ('user', 'order')
+    search_fields = ('ip_hash', 'device_hash', 'user__phone', 'user__nickname')
+    list_per_page = 30
 
 
 @admin.register(ContactUnlock)
@@ -299,3 +396,21 @@ class OrderReportAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
             create_admin_audit_log(actor=request.user, obj=report, action_type='reject_report', note=note)
             count += 1
         self.message_user(request, f'已驳回 {count} 条举报。', level=messages.SUCCESS)
+
+
+@admin.register(OrderComplaint)
+class OrderComplaintAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
+    list_display = (
+        'id',
+        'order',
+        'submitter',
+        'target_user',
+        'complaint_type',
+        'status',
+        'created_at',
+        'updated_at',
+    )
+    list_filter = ('status', 'complaint_type')
+    raw_id_fields = ('order', 'submitter', 'target_user')
+    search_fields = ('reason', 'admin_reply', 'submitter__phone', 'submitter__nickname', 'target_user__phone', 'target_user__nickname')
+    list_per_page = 20

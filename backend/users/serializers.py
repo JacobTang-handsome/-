@@ -31,6 +31,8 @@ class UserSerializer(serializers.ModelSerializer):
             'is_demo',
             'date_joined',
             'is_blacklisted',
+            'manual_review_required',
+            'manual_review_reason',
             'is_temporarily_frozen',
             'freeze_until',
             'freeze_reason',

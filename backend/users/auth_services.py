@@ -3,7 +3,9 @@ import logging
 import random
 from datetime import timedelta
 
+import requests
 from django.conf import settings
+from django.core.cache import cache
 from django.core import signing
 from django.db import transaction
 from django.utils import timezone
@@ -19,6 +21,7 @@ PHONE_CODE_RESEND_SECONDS = 60
 PHONE_CODE_MAX_ATTEMPTS = 5
 WECHAT_BIND_TOKEN_TTL_SECONDS = 600
 WECHAT_BIND_TOKEN_SALT = 'users.wechat-bind'
+WECHAT_ACCESS_TOKEN_CACHE_KEY = 'users:wechat-mini-access-token'
 
 
 def normalize_phone(phone):
@@ -145,6 +148,23 @@ def ensure_phone_binding(user):
     return binding
 
 
+def set_user_phone_binding(user, phone):
+    normalized_phone = normalize_phone(phone)
+    binding, created = UserLoginBinding.objects.get_or_create(
+        provider=UserLoginBinding.Provider.PHONE,
+        identifier=normalized_phone,
+        defaults={'user': user},
+    )
+    if binding.user_id != user.id:
+        raise ValueError('This phone number is already bound to another account.')
+
+    if user.phone != normalized_phone:
+        user.phone = normalized_phone
+        user.save(update_fields=['phone'])
+
+    return binding, created
+
+
 def ensure_wechat_binding(*, user, openid, unionid=''):
     binding, created = UserLoginBinding.objects.get_or_create(
         provider=UserLoginBinding.Provider.WECHAT_MP,
@@ -248,3 +268,72 @@ def parse_wechat_bind_token(token):
     except signing.BadSignature as exc:
         raise ValueError('Invalid or expired bind token.') from exc
     return payload
+
+
+def get_wechat_mini_access_token():
+    cached_token = cache.get(WECHAT_ACCESS_TOKEN_CACHE_KEY)
+    if cached_token:
+        return cached_token
+
+    if not (settings.WECHAT_MINI_APPID and settings.WECHAT_MINI_SECRET):
+        raise ValueError('WeChat Mini Program credentials are not configured.')
+
+    try:
+        response = requests.get(
+            'https://api.weixin.qq.com/cgi-bin/token',
+            params={
+                'grant_type': 'client_credential',
+                'appid': settings.WECHAT_MINI_APPID,
+                'secret': settings.WECHAT_MINI_SECRET,
+            },
+            timeout=settings.WECHAT_API_TIMEOUT_SECONDS,
+        )
+        data = response.json()
+    except requests.RequestException as exc:
+        logger.exception('WeChat access_token request failed: %s', exc)
+        raise ValueError('WeChat access token request failed.') from exc
+
+    access_token = data.get('access_token')
+    if not access_token:
+        logger.warning('WeChat access_token response error: %s', data)
+        raise ValueError('WeChat access token request failed.')
+
+    expires_in = max(int(data.get('expires_in') or 7200) - 300, 60)
+    cache.set(WECHAT_ACCESS_TOKEN_CACHE_KEY, access_token, expires_in)
+    return access_token
+
+
+def get_wechat_phone_number(phone_code):
+    if not phone_code:
+        raise ValueError('missing phone_code')
+
+    if settings.WECHAT_MOCK_LOGIN:
+        digits = ''.join(ch for ch in str(phone_code) if ch.isdigit())
+        if len(digits) >= 11 and digits[-11:].startswith('1'):
+            return normalize_phone(digits[-11:])
+        suffix = (digits[-4:] if digits else '0000').rjust(4, '0')
+        return normalize_phone(f'1390000{suffix}')
+
+    access_token = get_wechat_mini_access_token()
+    try:
+        response = requests.post(
+            'https://api.weixin.qq.com/wxa/business/getuserphonenumber',
+            params={'access_token': access_token},
+            json={'code': phone_code},
+            timeout=settings.WECHAT_API_TIMEOUT_SECONDS,
+        )
+        data = response.json()
+    except requests.RequestException as exc:
+        logger.exception('WeChat getuserphonenumber request failed: %s', exc)
+        raise ValueError('WeChat phone authorization failed.') from exc
+
+    if data.get('errcode'):
+        logger.warning('WeChat getuserphonenumber returned an error: %s', data)
+        raise ValueError('WeChat phone authorization failed.')
+
+    phone_info = data.get('phone_info') or {}
+    phone = phone_info.get('purePhoneNumber') or phone_info.get('phoneNumber')
+    if not phone:
+        logger.warning('WeChat getuserphonenumber response missed phone_info: %s', data)
+        raise ValueError('WeChat phone authorization failed.')
+    return normalize_phone(phone)

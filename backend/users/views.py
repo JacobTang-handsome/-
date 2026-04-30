@@ -10,15 +10,19 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from wallet.models import Wallet
+from transactions.models import RiskEvent
+from transactions.services import record_risk_event
 
 from .auth_services import (
     build_wechat_bind_token,
     ensure_wechat_binding,
     get_or_create_user_by_phone,
+    get_wechat_phone_number,
     get_user_by_phone,
     get_user_by_wechat_openid,
     issue_phone_verification_code,
     parse_wechat_bind_token,
+    set_user_phone_binding,
     verify_phone_code,
 )
 from .models import CustomUser, PhoneVerificationCode
@@ -44,6 +48,30 @@ def _auth_response(user):
             'user': UserSerializer(user).data,
         }
     )
+
+
+def _code_to_wechat_session(code):
+    if not (settings.WECHAT_MINI_APPID and settings.WECHAT_MINI_SECRET):
+        logger.warning('WeChat login rejected because Mini Program credentials are not configured.')
+        return None
+
+    url = 'https://api.weixin.qq.com/sns/jscode2session'
+    params = {
+        'appid': settings.WECHAT_MINI_APPID,
+        'secret': settings.WECHAT_MINI_SECRET,
+        'js_code': code,
+        'grant_type': 'authorization_code',
+    }
+    try:
+        response = requests.get(url, params=params, timeout=settings.WECHAT_API_TIMEOUT_SECONDS)
+        data = response.json()
+    except requests.RequestException as exc:
+        logger.exception('jscode2session request failed: %s', exc)
+        return None
+    if data.get('errcode'):
+        logger.warning('WeChat returned an error: %s', data)
+        return None
+    return data
 
 
 class PlatformSettingsPublicView(APIView):
@@ -119,7 +147,7 @@ class PhoneLoginView(APIView):
             if existing_user is None:
                 role = _validate_role(role)
             verify_phone_code(phone=phone, purpose=PhoneVerificationCode.Purpose.LOGIN, code=code)
-            user, _ = get_or_create_user_by_phone(
+            user, created = get_or_create_user_by_phone(
                 phone=phone,
                 role=existing_user.role if existing_user else role,
                 referral_code=referral_code if existing_user is None else '',
@@ -127,6 +155,12 @@ class PhoneLoginView(APIView):
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
+        record_risk_event(
+            user=user,
+            event_type=RiskEvent.EventType.REGISTER if created else RiskEvent.EventType.LOGIN,
+            request=request,
+            metadata={'provider': 'phone'},
+        )
         return _auth_response(user)
 
 
@@ -168,6 +202,7 @@ class WeChatLoginView(APIView):
             if not user.role:
                 user.role = role
                 user.save(update_fields=['role'])
+            record_risk_event(user=user, event_type=RiskEvent.EventType.LOGIN, request=request, metadata={'provider': 'wechat_mp'})
             return _auth_response(user)
 
         bind_token = build_wechat_bind_token(openid=openid, role=role, unionid=unionid, referral_code=referral_code)
@@ -184,27 +219,87 @@ class WeChatLoginView(APIView):
         )
 
     def _code_to_session(self, code):
-        if not (settings.WECHAT_MINI_APPID and settings.WECHAT_MINI_SECRET):
-            logger.warning('WeChat login rejected because Mini Program credentials are not configured.')
-            return None
+        return _code_to_wechat_session(code)
 
-        url = 'https://api.weixin.qq.com/sns/jscode2session'
-        params = {
-            'appid': settings.WECHAT_MINI_APPID,
-            'secret': settings.WECHAT_MINI_SECRET,
-            'js_code': code,
-            'grant_type': 'authorization_code',
-        }
+
+class WeChatPhoneLoginView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        platform_settings = get_platform_settings()
+        if not platform_settings.enable_wechat_login:
+            return Response(
+                {'detail': 'WeChat login is currently disabled.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        phone_code = request.data.get('phone_code')
+        login_code = request.data.get('login_code')
+        bind_token = request.data.get('bind_token')
+        role = request.data.get('role')
+        referral_code = request.data.get('referral_code', '')
+        if not phone_code:
+            return Response({'detail': 'missing phone_code'}, status=status.HTTP_400_BAD_REQUEST)
+
+        openid = ''
+        unionid = ''
         try:
-            response = requests.get(url, params=params, timeout=10)
-            data = response.json()
-        except requests.RequestException as exc:
-            logger.exception('jscode2session request failed: %s', exc)
-            return None
-        if data.get('errcode'):
-            logger.warning('WeChat returned an error: %s', data)
-            return None
-        return data
+            phone = get_wechat_phone_number(phone_code)
+            if bind_token:
+                payload = parse_wechat_bind_token(bind_token)
+                openid = payload['openid']
+                unionid = payload.get('unionid', '')
+                role = payload.get('role')
+                referral_code = referral_code or payload.get('referral_code', '')
+            elif login_code:
+                if settings.WECHAT_MOCK_LOGIN:
+                    openid = f'mock_{str(login_code)[:48]}'
+                    unionid = ''
+                else:
+                    session_payload = _code_to_wechat_session(login_code)
+                    if not session_payload or not session_payload.get('openid'):
+                        return Response({'detail': 'wechat login failed'}, status=status.HTTP_400_BAD_REQUEST)
+                    openid = session_payload['openid']
+                    unionid = session_payload.get('unionid', '')
+
+            wechat_user = get_user_by_wechat_openid(openid) if openid else None
+            phone_user = get_user_by_phone(phone)
+
+            if wechat_user and phone_user and wechat_user.id != phone_user.id:
+                return Response(
+                    {'detail': 'This WeChat account and phone number are already bound to different accounts.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            existing_user = wechat_user or phone_user
+            created = False
+            if existing_user:
+                user = existing_user
+                if not user.role:
+                    user.role = _validate_role(role)
+                    user.save(update_fields=['role'])
+                set_user_phone_binding(user, phone)
+            else:
+                role = _validate_role(role)
+                user, created = get_or_create_user_by_phone(
+                    phone=phone,
+                    role=role,
+                    referral_code=referral_code,
+                )
+
+            if openid:
+                ensure_wechat_binding(user=user, openid=openid, unionid=unionid)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        record_risk_event(
+            user=user,
+            event_type=RiskEvent.EventType.REGISTER if created else RiskEvent.EventType.LOGIN,
+            request=request,
+            metadata={'provider': 'wechat_phone'},
+        )
+        return _auth_response(user)
 
 
 class WeChatBindView(APIView):
@@ -235,7 +330,7 @@ class WeChatBindView(APIView):
             verify_phone_code(phone=phone, purpose=PhoneVerificationCode.Purpose.BIND, code=code)
             existing_user = get_user_by_phone(phone)
             role = existing_user.role if existing_user else _validate_role(payload.get('role'))
-            user, _ = get_or_create_user_by_phone(
+            user, created = get_or_create_user_by_phone(
                 phone=phone,
                 role=role,
                 referral_code='' if existing_user else (referral_code or payload.get('referral_code', '')),
@@ -248,6 +343,12 @@ class WeChatBindView(APIView):
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
+        record_risk_event(
+            user=user,
+            event_type=RiskEvent.EventType.REGISTER if created else RiskEvent.EventType.LOGIN,
+            request=request,
+            metadata={'provider': 'wechat_bind'},
+        )
         return _auth_response(user)
 
 
@@ -272,7 +373,7 @@ class ReferralMeView(APIView):
         if not user.invite_code:
             user.save(update_fields=['invite_code'])
 
-        rewards = ReferralReward.objects.filter(inviter=user, status=ReferralReward.Status.ISSUED)
+        rewards = ReferralReward.objects.filter(inviter=user, status=ReferralReward.Status.AVAILABLE)
         total_reward = rewards.aggregate(total=Sum('reward_amount'))['total'] or 0
         recent_rewards = rewards.select_related('invitee', 'order').order_by('-issued_at', '-created_at')[:10]
 
@@ -295,6 +396,7 @@ class ReferralMeView(APIView):
                         'info_fee_amount': str(reward.info_fee_amount),
                         'reward_amount': str(reward.reward_amount),
                         'status': reward.status,
+                        'available_at': reward.available_at,
                         'issued_at': reward.issued_at,
                         'created_at': reward.created_at,
                     }

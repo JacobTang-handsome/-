@@ -76,6 +76,8 @@ class CustomUser(AbstractUser):
 
     is_blacklisted = models.BooleanField(default=False, db_index=True, verbose_name='是否拉黑')
     blacklist_reason = models.CharField(max_length=255, blank=True, default='', verbose_name='拉黑原因')
+    manual_review_required = models.BooleanField(default=False, db_index=True, verbose_name='需要人工审核')
+    manual_review_reason = models.CharField(max_length=255, blank=True, default='', verbose_name='人工审核原因')
     teacher_failure_streak = models.PositiveIntegerField(default=0, verbose_name='老师连续失败次数')
     teacher_freeze_until = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='冻结截止时间')
     teacher_freeze_reason = models.CharField(max_length=255, blank=True, default='', verbose_name='冻结原因')

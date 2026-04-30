@@ -213,6 +213,7 @@ import {
   listMatchOrders,
   listReviews,
   listWalletLedgers,
+  getPaymentOrder,
   payCandidateDeposit,
   payPublisherDeposit,
   rejectHireIntent,
@@ -222,6 +223,7 @@ import {
 } from "@/api/transactions";
 import { useSessionStore } from "@/store/session";
 import { triggerHaptic } from "@/utils/haptics";
+import { runPaymentAction, waitForPaymentConfirmation } from "@/utils/payment";
 
 const session = useSessionStore();
 const loading = ref(true);
@@ -421,6 +423,21 @@ const setPendingOrder = (id, active) => {
   pendingOrderIds.value = pendingOrderIds.value.filter((item) => item !== id);
 };
 
+const SERVICE_FEE_NOTICE =
+  "平台收取的信息服务费，用于提供家教信息撮合、双方联系方式交换、需求匹配与沟通支持服务。用户支付信息服务费并获得相应撮合信息后，视为平台已完成核心信息服务，原则上不支持无理由退款。\n\n如因平台提供的信息明显错误、虚假、重复，或平台未能实际提供约定的信息撮合服务，用户可在规定时间内申请核查，经平台确认后予以退款、换单或补偿。";
+
+const confirmServiceFeeNotice = () =>
+  new Promise((resolve) => {
+    uni.showModal({
+      title: "信息服务费声明",
+      content: SERVICE_FEE_NOTICE,
+      confirmText: "确认成交",
+      cancelText: "再想想",
+      success: (res) => resolve(!!res.confirm),
+      fail: () => resolve(false),
+    });
+  });
+
 const handleIntent = async (intent, action) => {
   if (pendingIntentIds.value.includes(intent.id)) return;
   const actionMap = {
@@ -458,11 +475,19 @@ const handleOrderAction = async (order, action) => {
   if (!current) return;
 
   triggerHaptic("tap");
+  if (action === "confirmSuccess") {
+    const accepted = await confirmServiceFeeNotice();
+    if (!accepted) return;
+  }
+
   setPendingOrder(order.id, true);
   try {
-    await current.fn(order.id);
+    const paymentPayload = await runPaymentAction(() => current.fn(order.id));
     triggerHaptic("success");
-    uni.showToast({ title: current.success, icon: "success" });
+    uni.showToast({ title: action.startsWith("pay") ? "支付处理中" : current.success, icon: "success" });
+    if (action.startsWith("pay")) {
+      await waitForPaymentConfirmation(paymentPayload?.payment_order_id, getPaymentOrder);
+    }
     await loadAll();
     await session.refreshMe(true);
   } catch (error) {

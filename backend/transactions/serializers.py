@@ -3,7 +3,7 @@ from rest_framework import serializers
 from posts.serializers import PostSerializer
 from users.serializers import UserSerializer
 
-from .models import ContactUnlock, HireIntent, MatchOrder, OrderReport, VerifiedReview, WalletLedger
+from .models import ContactUnlock, HireIntent, MatchOrder, OrderComplaint, OrderReport, VerifiedReview, WalletLedger
 
 
 class HireIntentSerializer(serializers.ModelSerializer):
@@ -89,6 +89,10 @@ class MatchOrderSerializer(serializers.ModelSerializer):
             'contact_unlocked_at',
             'report_window_open',
             'fraud_confirmed',
+            'risk_score',
+            'risk_flags',
+            'risk_level',
+            'manual_review_required',
             'viewer_side',
             'contact_phone_visible',
             'contact_unlock_detail',
@@ -242,4 +246,66 @@ class OrderReportSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('reported_user must be the counterparty.')
         if OrderReport.objects.filter(order=order, reporter=request.user).exists():
             raise serializers.ValidationError('You have already reported this order.')
+        return attrs
+
+
+class OrderComplaintSerializer(serializers.ModelSerializer):
+    submitter_detail = UserSerializer(source='submitter', read_only=True)
+    target_user_detail = UserSerializer(source='target_user', read_only=True)
+    complaint_type_options = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = OrderComplaint
+        fields = [
+            'id',
+            'order',
+            'submitter',
+            'submitter_detail',
+            'target_user',
+            'target_user_detail',
+            'complaint_type',
+            'complaint_type_options',
+            'reason',
+            'evidence_urls',
+            'status',
+            'admin_reply',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = [
+            'id',
+            'submitter',
+            'submitter_detail',
+            'target_user_detail',
+            'complaint_type_options',
+            'status',
+            'admin_reply',
+            'created_at',
+            'updated_at',
+        ]
+
+    def get_complaint_type_options(self, obj):
+        return [{'value': value, 'label': label} for value, label in OrderComplaint.ComplaintType.choices]
+
+    def validate_reason(self, value):
+        value = (value or '').strip()
+        if len(value) < 5:
+            raise serializers.ValidationError('reason must contain at least 5 characters.')
+        if len(value) > 2000:
+            raise serializers.ValidationError('reason must be no more than 2000 characters.')
+        return value
+
+    def validate(self, attrs):
+        request = self.context['request']
+        order = attrs['order']
+        target_user = attrs.get('target_user')
+
+        if request.user.id not in {order.publisher_user_id, order.candidate_user_id}:
+            raise serializers.ValidationError('You are not part of this order.')
+        if target_user:
+            other_party_id = order.candidate_user_id if request.user.id == order.publisher_user_id else order.publisher_user_id
+            if target_user.id != other_party_id:
+                raise serializers.ValidationError('target_user must be the counterparty.')
+        if OrderComplaint.objects.filter(order=order, submitter=request.user).exists():
+            raise serializers.ValidationError('You have already submitted feedback for this order.')
         return attrs
