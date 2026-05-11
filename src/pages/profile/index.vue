@@ -458,7 +458,9 @@ export default {
   min-height: 100vh;
   padding: 24rpx;
   box-sizing: border-box;
-  background: var(--brand-page-end-soft);
+  background:
+    radial-gradient(circle at 88% 0, rgba(var(--brand-primary-rgb), 0.2), rgba(var(--brand-primary-rgb), 0) 24%),
+    linear-gradient(180deg, #f5efff 0%, var(--brand-page-end-soft) 34%, var(--brand-page-end-soft) 100%);
 }
 
 .hero {
@@ -467,15 +469,17 @@ export default {
   gap: 24rpx;
   padding: 32rpx;
   border-radius: 28rpx;
-  background: linear-gradient(135deg, var(--brand-primary), var(--brand-primary-deep));
+  background: var(--brand-gradient);
   color: #fff;
+  box-shadow: 0 16rpx 36rpx rgba(126, 105, 171, 0.18);
 }
 
 .avatar {
   width: 120rpx;
   height: 120rpx;
   border-radius: 9999rpx;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0 0 2rpx rgba(255, 255, 255, 0.18);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -773,8 +777,9 @@ export default {
 }
 
 .primary-btn {
-  background: var(--brand-primary-strong);
+  background: var(--brand-gradient);
   color: #fff;
+  box-shadow: 0 12rpx 26rpx rgba(126, 105, 171, 0.16);
 }
 
 .danger-btn {

@@ -10,6 +10,7 @@ class Wallet(models.Model):
         verbose_name='用户',
     )
     balance = models.DecimalField(max_digits=12, decimal_places=2, default=0, verbose_name='余额')
+    frozen_balance = models.DecimalField(max_digits=12, decimal_places=2, default=0, verbose_name='冻结余额')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
 
     class Meta:

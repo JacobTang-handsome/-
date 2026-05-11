@@ -19,7 +19,7 @@ class ModerationActionForm(ActionForm):
 @admin.register(Post)
 class PostAdmin(admin.ModelAdmin):
     action_form = ModerationActionForm
-    actions = ['approve_posts', 'reject_posts', 'remove_posts']
+    actions = ['approve_posts', 'reject_posts', 'remove_posts', 'restore_posts', 'mark_posts_violation']
     list_display = (
         'id',
         'subject',
@@ -83,8 +83,8 @@ class PostAdmin(admin.ModelAdmin):
 
     def _require_note(self, request, action_name):
         note = (request.POST.get('action_note') or '').strip()
-        if action_name in {'reject', 'remove'} and not note:
-            self.message_user(request, '驳回或下架帖子时必须填写审核备注。', level=messages.ERROR)
+        if action_name in {'reject', 'remove', 'violation'} and not note:
+            self.message_user(request, '驳回、下架或标记违规帖子时必须填写审核备注。', level=messages.ERROR)
             return None
         return note
 
@@ -150,3 +150,45 @@ class PostAdmin(admin.ModelAdmin):
             create_admin_audit_log(actor=request.user, obj=post, action_type='remove_post', note=note)
             count += 1
         self.message_user(request, f'已下架 {count} 条帖子。', level=messages.SUCCESS)
+
+    @admin.action(description='恢复帖子')
+    def restore_posts(self, request, queryset):
+        note = self._require_note(request, 'restore')
+        if note is None:
+            return
+        count = 0
+        for post in queryset:
+            post.review_status = Post.ReviewStatus.APPROVED
+            post.review_note = note
+            post.reviewed_at = timezone.now()
+            post.is_active = True
+            post.save(update_fields=['review_status', 'review_note', 'reviewed_at', 'is_active', 'updated_at'])
+            create_system_message(
+                recipient=post.author,
+                title='帖子已恢复',
+                content=f'你的帖子《{post.subject}》已恢复展示。',
+            )
+            create_admin_audit_log(actor=request.user, obj=post, action_type='restore_post', note=note)
+            count += 1
+        self.message_user(request, f'已恢复 {count} 条帖子。', level=messages.SUCCESS)
+
+    @admin.action(description='标记违规')
+    def mark_posts_violation(self, request, queryset):
+        note = self._require_note(request, 'violation')
+        if note is None:
+            return
+        count = 0
+        for post in queryset:
+            post.review_status = Post.ReviewStatus.REMOVED
+            post.review_note = note
+            post.reviewed_at = timezone.now()
+            post.is_active = False
+            post.save(update_fields=['review_status', 'review_note', 'reviewed_at', 'is_active', 'updated_at'])
+            create_system_message(
+                recipient=post.author,
+                title='帖子被标记违规',
+                content=f'你的帖子《{post.subject}》被标记违规并已下架，原因：{note}',
+            )
+            create_admin_audit_log(actor=request.user, obj=post, action_type='mark_post_violation', note=note)
+            count += 1
+        self.message_user(request, f'已标记 {count} 条违规帖子。', level=messages.SUCCESS)

@@ -27,7 +27,17 @@ class CustomUserAdmin(BaseUserAdmin):
     ordering = ('-date_joined',)
     list_display = ('wechat_openid', 'phone', 'nickname', 'role', 'invite_code', 'referred_by', 'total_score', 'manual_review_required', 'is_blacklisted', 'is_staff', 'is_active', 'date_joined')
     list_filter = ('role', 'is_staff', 'is_superuser', 'is_active', 'is_blacklisted', 'manual_review_required')
-    search_fields = ('wechat_openid', 'phone', 'nickname', 'wechat_unionid', 'invite_code')
+    search_fields = (
+        'wechat_openid',
+        'phone',
+        'nickname',
+        'wechat_unionid',
+        'invite_code',
+        'referred_by__wechat_openid',
+        'referred_by__phone',
+        'referred_by__nickname',
+        'referred_by__invite_code',
+    )
     inlines = [UserLoginBindingInline]
     fieldsets = (
         (None, {'fields': ('wechat_openid', 'password')}),

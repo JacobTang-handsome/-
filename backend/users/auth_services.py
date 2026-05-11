@@ -1,7 +1,9 @@
 import hashlib
+import hmac
+import json
 import logging
 import random
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as datetime_timezone
 
 import requests
 from django.conf import settings
@@ -22,6 +24,8 @@ PHONE_CODE_MAX_ATTEMPTS = 5
 WECHAT_BIND_TOKEN_TTL_SECONDS = 600
 WECHAT_BIND_TOKEN_SALT = 'users.wechat-bind'
 WECHAT_ACCESS_TOKEN_CACHE_KEY = 'users:wechat-mini-access-token'
+TENCENT_SMS_SERVICE = 'sms'
+TENCENT_SMS_ACTION = 'SendSms'
 
 
 def normalize_phone(phone):
@@ -45,10 +49,133 @@ def _generate_phone_code():
     return f'{random.randint(0, 999999):06d}'
 
 
+def _build_sms_template_params(code, *, purpose):
+    token_values = {
+        'code': code,
+        'ttl_minutes': str(max(PHONE_CODE_TTL_SECONDS // 60, 1)),
+        'ttl_seconds': str(PHONE_CODE_TTL_SECONDS),
+        'purpose': purpose,
+    }
+    params = []
+    for token in getattr(settings, 'TENCENT_SMS_TEMPLATE_PARAMS', ['code', 'ttl_minutes']):
+        params.append(token_values.get(str(token).strip(), str(token).strip()))
+    return params
+
+
+def _format_e164_cn_phone(phone):
+    return f'+86{normalize_phone(phone)}'
+
+
+def _hmac_sha256(key, message):
+    return hmac.new(key, message.encode('utf-8'), hashlib.sha256).digest()
+
+
+def _build_tencentcloud_authorization(*, payload, timestamp, host):
+    secret_id = settings.TENCENT_SMS_SECRET_ID
+    secret_key = settings.TENCENT_SMS_SECRET_KEY
+    if not secret_id or not secret_key:
+        raise ValueError('Tencent Cloud SMS credentials are not configured.')
+
+    canonical_request = '\n'.join(
+        [
+            'POST',
+            '/',
+            '',
+            f'content-type:application/json; charset=utf-8\nhost:{host}\nx-tc-action:{TENCENT_SMS_ACTION.lower()}\n',
+            'content-type;host;x-tc-action',
+            hashlib.sha256(payload.encode('utf-8')).hexdigest(),
+        ]
+    )
+    credential_date = datetime.fromtimestamp(timestamp, tz=datetime_timezone.utc).strftime('%Y-%m-%d')
+    credential_scope = f'{credential_date}/{TENCENT_SMS_SERVICE}/tc3_request'
+    string_to_sign = '\n'.join(
+        [
+            'TC3-HMAC-SHA256',
+            str(timestamp),
+            credential_scope,
+            hashlib.sha256(canonical_request.encode('utf-8')).hexdigest(),
+        ]
+    )
+    secret_date = _hmac_sha256(('TC3' + secret_key).encode('utf-8'), credential_date)
+    secret_service = _hmac_sha256(secret_date, TENCENT_SMS_SERVICE)
+    secret_signing = _hmac_sha256(secret_service, 'tc3_request')
+    signature = hmac.new(secret_signing, string_to_sign.encode('utf-8'), hashlib.sha256).hexdigest()
+
+    return (
+        'TC3-HMAC-SHA256 '
+        f'Credential={secret_id}/{credential_scope}, '
+        'SignedHeaders=content-type;host;x-tc-action, '
+        f'Signature={signature}'
+    )
+
+
+def send_tencentcloud_sms(phone, code, *, purpose):
+    if not settings.TENCENT_SMS_SDK_APP_ID:
+        raise ValueError('Tencent Cloud SMS app id is not configured.')
+    if not settings.TENCENT_SMS_SIGN_NAME:
+        raise ValueError('Tencent Cloud SMS sign name is not configured.')
+    if not settings.TENCENT_SMS_TEMPLATE_ID:
+        raise ValueError('Tencent Cloud SMS template id is not configured.')
+
+    is_international = bool(getattr(settings, 'TENCENT_SMS_IS_INTERNATIONAL', False))
+    if is_international:
+        request_body = {
+            'PhoneNumberSet': [_format_e164_cn_phone(phone)],
+            'SmsSdkAppId': settings.TENCENT_SMS_SDK_APP_ID,
+            'SignName': settings.TENCENT_SMS_SIGN_NAME,
+            'TemplateId': settings.TENCENT_SMS_TEMPLATE_ID,
+            'TemplateParamSet': _build_sms_template_params(code, purpose=purpose),
+        }
+    else:
+        request_body = {
+            'PhoneNumberSet': [_format_e164_cn_phone(phone)],
+            'SmsSdkAppid': settings.TENCENT_SMS_SDK_APP_ID,
+            'Sign': settings.TENCENT_SMS_SIGN_NAME,
+            'TemplateID': settings.TENCENT_SMS_TEMPLATE_ID,
+            'TemplateParamSet': _build_sms_template_params(code, purpose=purpose),
+        }
+
+    payload = json.dumps(request_body, separators=(',', ':'), ensure_ascii=False)
+    timestamp = int(timezone.now().timestamp())
+    endpoint = settings.TENCENT_SMS_ENDPOINT or 'sms.tencentcloudapi.com'
+    headers = {
+        'Authorization': _build_tencentcloud_authorization(payload=payload, timestamp=timestamp, host=endpoint),
+        'Content-Type': 'application/json; charset=utf-8',
+        'Host': endpoint,
+        'X-TC-Action': TENCENT_SMS_ACTION,
+        'X-TC-Timestamp': str(timestamp),
+        'X-TC-Version': settings.TENCENT_SMS_API_VERSION,
+        'X-TC-Region': settings.TENCENT_SMS_REGION,
+    }
+
+    try:
+        response = requests.post(f'https://{endpoint}', data=payload.encode('utf-8'), headers=headers, timeout=10)
+        data = response.json()
+    except (requests.RequestException, ValueError) as exc:
+        logger.exception('Tencent Cloud SMS request failed: %s', exc)
+        raise ValueError('SMS sending failed.') from exc
+
+    response_payload = data.get('Response') or {}
+    if response_payload.get('Error'):
+        logger.warning('Tencent Cloud SMS returned an error: %s', response_payload)
+        raise ValueError('SMS sending failed.')
+
+    status_set = response_payload.get('SendStatusSet') or []
+    failed_statuses = [item for item in status_set if item.get('Code') and item.get('Code') != 'Ok']
+    if failed_statuses:
+        logger.warning('Tencent Cloud SMS send status failed: %s', failed_statuses)
+        raise ValueError('SMS sending failed.')
+
+    logger.info('Tencent Cloud SMS sent to %s for %s, request_id=%s', mask_phone(phone), purpose, response_payload.get('RequestId', ''))
+
+
 def send_phone_verification_code(phone, code, *, purpose):
     backend = (getattr(settings, 'SMS_DELIVERY_BACKEND', '') or 'console').strip().lower()
     if backend == 'console':
         logger.warning('Phone verification code for %s (%s): %s', phone, purpose, code)
+        return
+    if backend == 'tencentcloud':
+        send_tencentcloud_sms(phone, code, purpose=purpose)
         return
 
     raise ValueError(f'unsupported sms backend: {backend}')

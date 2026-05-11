@@ -51,6 +51,7 @@
     /* 小程序特有相关 */
     "mp-weixin" : {
         "appid" : "wx44bf024da9d015fb",
+        "__usePrivacyCheck__" : true,
         "lazyCodeLoading" : "requiredComponents",
         "setting" : {
             "urlCheck" : false,

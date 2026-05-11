@@ -46,5 +46,19 @@ def validate_runtime_configuration(settings_obj) -> None:
             if not _read(settings_obj, name, ""):
                 issues.append(f"{name} is required when COS storage is enabled.")
 
+    sms_backend = str(_read(settings_obj, "SMS_DELIVERY_BACKEND", "console") or "").strip().lower()
+    if sms_backend == "tencentcloud":
+        for name in (
+            "TENCENT_SMS_SECRET_ID",
+            "TENCENT_SMS_SECRET_KEY",
+            "TENCENT_SMS_SDK_APP_ID",
+            "TENCENT_SMS_SIGN_NAME",
+            "TENCENT_SMS_TEMPLATE_ID",
+        ):
+            if not _read(settings_obj, name, ""):
+                issues.append(f"{name} is required when SMS_DELIVERY_BACKEND=tencentcloud.")
+    elif sms_backend not in {"console", "tencentcloud"}:
+        issues.append("SMS_DELIVERY_BACKEND must be one of: console, tencentcloud.")
+
     if issues:
         raise ImproperlyConfigured(" ".join(issues))

@@ -1,4 +1,9 @@
 const PRIVACY_ACCEPTED = "accepted";
+const WECHAT_PRIVACY_CONSENT_KEY = "app:wechat-privacy-consent";
+
+let wechatPrivacyListenerRegistered = false;
+let activeWechatPrivacyPrompt = null;
+let latestWechatPrivacyContractName = "";
 
 const PRIVACY_CONFIG = Object.freeze({
   location: {
@@ -41,6 +46,136 @@ function persistAcceptedStatus(storageKey) {
   }
 }
 
+function getWxApi() {
+  if (typeof wx === "undefined") return null;
+  return wx;
+}
+
+function hasWechatPrivacyApi() {
+  const wxApi = getWxApi();
+  return !!(
+    wxApi &&
+    typeof wxApi.getPrivacySetting === "function" &&
+    typeof wxApi.requirePrivacyAuthorize === "function"
+  );
+}
+
+function getWechatPrivacySetting() {
+  const wxApi = getWxApi();
+  if (!wxApi || typeof wxApi.getPrivacySetting !== "function") {
+    return Promise.resolve({ needAuthorization: false });
+  }
+
+  return new Promise((resolve) => {
+    wxApi.getPrivacySetting({
+      success: (res) => resolve(res || { needAuthorization: false }),
+      fail: () => resolve({ needAuthorization: false }),
+    });
+  });
+}
+
+function openWechatPrivacyContract() {
+  const wxApi = getWxApi();
+  if (!wxApi || typeof wxApi.openPrivacyContract !== "function") {
+    return Promise.resolve(false);
+  }
+
+  return new Promise((resolve) => {
+    wxApi.openPrivacyContract({
+      success: () => resolve(true),
+      fail: () => resolve(false),
+    });
+  });
+}
+
+function promptWechatPrivacyAuthorization() {
+  if (activeWechatPrivacyPrompt) return activeWechatPrivacyPrompt;
+
+  const contractName = latestWechatPrivacyContractName || "小程序用户隐私保护指引";
+  activeWechatPrivacyPrompt = new Promise((resolve) => {
+    uni.showModal({
+      title: "用户隐私保护提示",
+      content: `请先阅读并同意《${contractName}》，我们才会继续调用微信提供的隐私相关接口。`,
+      confirmText: "查看并同意",
+      cancelText: "不同意",
+      success: async (res) => {
+        if (!res.confirm) {
+          resolve(false);
+          return;
+        }
+        await openWechatPrivacyContract();
+        resolve(true);
+      },
+      fail: () => resolve(false),
+    });
+  }).finally(() => {
+    activeWechatPrivacyPrompt = null;
+  });
+
+  return activeWechatPrivacyPrompt;
+}
+
+function registerWechatPrivacyAuthorizationListener() {
+  const wxApi = getWxApi();
+  if (
+    wechatPrivacyListenerRegistered ||
+    !wxApi ||
+    typeof wxApi.onNeedPrivacyAuthorization !== "function"
+  ) {
+    return;
+  }
+
+  wxApi.onNeedPrivacyAuthorization(async (resolve) => {
+    const agreed = await promptWechatPrivacyAuthorization();
+    resolve({
+      event: agreed ? "agree" : "disagree",
+      buttonId: agreed ? "privacy-agree-btn" : undefined,
+    });
+  });
+  wechatPrivacyListenerRegistered = true;
+}
+
+function requireWechatPrivacyAuthorization() {
+  const wxApi = getWxApi();
+  if (!wxApi || typeof wxApi.requirePrivacyAuthorize !== "function") {
+    return Promise.resolve(true);
+  }
+
+  return new Promise((resolve) => {
+    wxApi.requirePrivacyAuthorize({
+      success: () => {
+        persistAcceptedStatus(WECHAT_PRIVACY_CONSENT_KEY);
+        resolve(true);
+      },
+      fail: () => resolve(false),
+    });
+  });
+}
+
+async function ensureWechatPrivacyAuthorization({ silent = false } = {}) {
+  if (!hasWechatPrivacyApi()) return true;
+
+  registerWechatPrivacyAuthorizationListener();
+
+  const setting = await getWechatPrivacySetting();
+  latestWechatPrivacyContractName = setting?.privacyContractName || latestWechatPrivacyContractName;
+
+  if (!setting?.needAuthorization) {
+    persistAcceptedStatus(WECHAT_PRIVACY_CONSENT_KEY);
+    return true;
+  }
+
+  const granted = await requireWechatPrivacyAuthorization();
+  if (!granted && !silent) {
+    uni.showToast({
+      title: "未同意隐私保护指引，已取消本次操作",
+      icon: "none",
+      duration: 2200,
+    });
+  }
+  return granted;
+}
+
 function promptPrivacyConsent(config) {
   return new Promise((resolve) => {
     uni.showModal({
@@ -57,6 +192,10 @@ function promptPrivacyConsent(config) {
 export async function ensurePrivacyConsent(type, options = {}) {
   const config = getPrivacyConfig(type);
   const { forcePrompt = false, silent = false } = options;
+
+  if (!(await ensureWechatPrivacyAuthorization({ silent }))) {
+    return false;
+  }
 
   if (!forcePrompt && readAcceptedStatus(config.storageKey)) {
     return true;

@@ -237,7 +237,10 @@ function getTagToneClass(tag) {
   margin-bottom: 36rpx;
   padding: 30rpx;
   border-radius: 28rpx;
-  background: #ffffff;
+  background:
+    linear-gradient(#ffffff, #ffffff) padding-box,
+    linear-gradient(135deg, rgba(66, 32, 120, 0.12), rgba(168, 135, 238, 0.2)) border-box;
+  border: 1rpx solid transparent;
 }
 
 .post-card.compact {
@@ -356,7 +359,7 @@ function getTagToneClass(tag) {
 .title-price-wrap {
   padding: 14rpx 18rpx;
   border-radius: 20rpx;
-  background: linear-gradient(135deg, rgba(var(--brand-primary-rgb), 0.12), rgba(var(--brand-primary-rgb), 0.22));
+  background: var(--brand-gradient-soft);
   box-shadow: inset 0 0 0 1rpx rgba(var(--brand-primary-rgb), 0.12);
 }
 
@@ -453,8 +456,9 @@ function getTagToneClass(tag) {
 }
 
 .card-btn.primary {
-  background: var(--brand-primary-strong);
+  background: var(--brand-gradient);
   color: #ffffff;
+  box-shadow: 0 10rpx 22rpx rgba(126, 105, 171, 0.14);
 }
 
 .card-btn.secondary {

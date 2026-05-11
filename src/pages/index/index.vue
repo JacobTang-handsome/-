@@ -617,12 +617,13 @@ const submitFeedback = async () => {
   box-sizing: border-box;
   background:
     radial-gradient(circle at top right, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 18%),
+    radial-gradient(circle at 12% 8%, rgba(var(--brand-primary-rgb), 0.18), rgba(var(--brand-primary-rgb), 0) 24%),
     linear-gradient(
       180deg,
       var(--brand-primary) 0%,
-      #d8cdf2 5%,
-      #eee7f8 11%,
-      var(--brand-page-end) 18%,
+      #d8cdf2 6%,
+      #eee7f8 13%,
+      var(--brand-page-end) 21%,
       var(--brand-page-end) 100%
     );
 }
@@ -673,6 +674,7 @@ const submitFeedback = async () => {
   background: rgba(255, 255, 255, 0.94);
   color: var(--brand-primary-deep);
   border: 1rpx solid rgba(var(--brand-primary-rgb), 0.18);
+  box-shadow: 0 10rpx 22rpx rgba(126, 105, 171, 0.1);
 }
 
 .feedback-entry {
@@ -711,9 +713,10 @@ const submitFeedback = async () => {
   flex-shrink: 0;
   padding: 16rpx 24rpx;
   border-radius: 9999rpx;
-  background: #ea580c;
+  background: linear-gradient(135deg, #ea580c 0%, #fb923c 100%);
   color: #ffffff;
   font-size: 24rpx;
+  box-shadow: 0 10rpx 22rpx rgba(194, 120, 3, 0.14);
 }
 
 .section,

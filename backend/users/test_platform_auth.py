@@ -1,11 +1,15 @@
+import json
+from unittest.mock import Mock, patch
+
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from users.models import PlatformSettings, UserLoginBinding
+from users.auth_services import send_phone_verification_code
 from users.platform import clear_platform_settings_cache
 
 
@@ -175,6 +179,84 @@ class PlatformAuthFlowTests(TestCase):
                 provider=UserLoginBinding.Provider.WECHAT_MP,
             ).exists()
         )
+
+
+class PhoneVerificationSmsTests(SimpleTestCase):
+    @override_settings(
+        SMS_DELIVERY_BACKEND="tencentcloud",
+        TENCENT_SMS_SECRET_ID="secret-id",
+        TENCENT_SMS_SECRET_KEY="secret-key",
+        TENCENT_SMS_SDK_APP_ID="1400006666",
+        TENCENT_SMS_SIGN_NAME="MyTutor",
+        TENCENT_SMS_TEMPLATE_ID="123456",
+        TENCENT_SMS_REGION="ap-guangzhou",
+        TENCENT_SMS_ENDPOINT="sms.tencentcloudapi.com",
+        TENCENT_SMS_API_VERSION="2021-01-11",
+        TENCENT_SMS_IS_INTERNATIONAL=False,
+        TENCENT_SMS_TEMPLATE_PARAMS=["code", "ttl_minutes"],
+    )
+    @patch("users.auth_services.requests.post")
+    def test_tencentcloud_sms_backend_sends_expected_payload(self, post_mock):
+        response_mock = Mock()
+        response_mock.json.return_value = {
+            "Response": {
+                "SendStatusSet": [
+                    {
+                        "PhoneNumber": "+8613800000000",
+                        "Code": "Ok",
+                        "Message": "send success",
+                    }
+                ],
+                "RequestId": "request-id",
+            }
+        }
+        post_mock.return_value = response_mock
+
+        send_phone_verification_code("13800000000", "123456", purpose="login")
+
+        self.assertEqual(post_mock.call_count, 1)
+        _, kwargs = post_mock.call_args
+        self.assertEqual(kwargs["headers"]["X-TC-Action"], "SendSms")
+        self.assertEqual(kwargs["headers"]["X-TC-Version"], "2021-01-11")
+        body = json.loads(kwargs["data"].decode("utf-8"))
+        self.assertEqual(body["PhoneNumberSet"], ["+8613800000000"])
+        self.assertEqual(body["SmsSdkAppid"], "1400006666")
+        self.assertEqual(body["Sign"], "MyTutor")
+        self.assertEqual(body["TemplateID"], "123456")
+        self.assertEqual(body["TemplateParamSet"], ["123456", "5"])
+
+    @override_settings(
+        SMS_DELIVERY_BACKEND="tencentcloud",
+        TENCENT_SMS_SECRET_ID="secret-id",
+        TENCENT_SMS_SECRET_KEY="secret-key",
+        TENCENT_SMS_SDK_APP_ID="1400006666",
+        TENCENT_SMS_SIGN_NAME="MyTutor",
+        TENCENT_SMS_TEMPLATE_ID="123456",
+        TENCENT_SMS_REGION="ap-guangzhou",
+        TENCENT_SMS_ENDPOINT="sms.tencentcloudapi.com",
+        TENCENT_SMS_API_VERSION="2021-01-11",
+        TENCENT_SMS_IS_INTERNATIONAL=False,
+        TENCENT_SMS_TEMPLATE_PARAMS=["code"],
+    )
+    @patch("users.auth_services.requests.post")
+    def test_tencentcloud_sms_backend_raises_for_failed_status(self, post_mock):
+        response_mock = Mock()
+        response_mock.json.return_value = {
+            "Response": {
+                "SendStatusSet": [
+                    {
+                        "PhoneNumber": "+8613800000000",
+                        "Code": "FailedOperation.TemplateParamSetNotMatchApprovedTemplate",
+                        "Message": "request content does not match the template content",
+                    }
+                ],
+                "RequestId": "request-id",
+            }
+        }
+        post_mock.return_value = response_mock
+
+        with self.assertRaises(ValueError):
+            send_phone_verification_code("13800000000", "123456", purpose="login")
 
 
 class TokenAndPermissionTests(TestCase):

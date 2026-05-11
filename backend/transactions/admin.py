@@ -56,8 +56,18 @@ class MatchOrderAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
         'manual_review_required',
     )
     list_filter = ('status', 'fraud_confirmed', 'report_window_open', 'risk_level', 'manual_review_required')
-    actions = ['mark_manual_review_required', 'mark_order_fraud', 'recalculate_risk']
+    actions = ['mark_high_risk', 'mark_manual_review_required', 'mark_order_fraud', 'recalculate_risk']
     raw_id_fields = ('post', 'intent', 'publisher_user', 'candidate_user')
+    search_fields = (
+        '=id',
+        'post__subject',
+        'publisher_user__phone',
+        'publisher_user__nickname',
+        'publisher_user__wechat_openid',
+        'candidate_user__phone',
+        'candidate_user__nickname',
+        'candidate_user__wechat_openid',
+    )
     readonly_fields = (
         'post_link',
         'publisher_link',
@@ -162,6 +172,13 @@ class MatchOrderAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
             create_admin_audit_log(actor=request.user, obj=order, action_type='mark_order_manual_review', note='后台标记订单需要人工审核')
         self.message_user(request, f'已标记 {count} 个订单需要人工审核。', level=messages.SUCCESS)
 
+    @admin.action(description='标记为高风险')
+    def mark_high_risk(self, request, queryset):
+        count = queryset.update(risk_level='high', manual_review_required=True)
+        for order in queryset:
+            create_admin_audit_log(actor=request.user, obj=order, action_type='mark_order_high_risk', note='后台标记为高风险')
+        self.message_user(request, f'已标记 {count} 个订单为高风险。', level=messages.SUCCESS)
+
     @admin.action(description='标记订单欺诈并取消待解冻奖励')
     def mark_order_fraud(self, request, queryset):
         count = 0
@@ -214,6 +231,7 @@ class WalletLedgerAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
     list_display = ('id', 'user_link', 'order_link', 'entry_type', 'amount', 'created_at')
     list_filter = ('entry_type',)
     raw_id_fields = ('user', 'order')
+    search_fields = ('user__phone', 'user__nickname', 'user__wechat_openid', '=order__id', 'description')
     readonly_fields = ('user_link', 'order_link')
     fields = ('user_link', 'order_link', 'entry_type', 'amount', 'description', 'metadata', 'created_at')
     list_per_page = 20
@@ -233,11 +251,19 @@ class WalletLedgerAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
 
 @admin.register(ReferralReward)
 class ReferralRewardAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
-    actions = ['release_rewards', 'cancel_rewards']
+    actions = ['release_rewards', 'cancel_referral_reward']
     list_display = ('id', 'inviter', 'invitee', 'order', 'info_fee_amount', 'reward_amount', 'status', 'available_at', 'issued_at')
     list_filter = ('status',)
     raw_id_fields = ('inviter', 'invitee', 'order')
-    search_fields = ('inviter__phone', 'inviter__nickname', 'invitee__phone', 'invitee__nickname')
+    search_fields = (
+        'inviter__phone',
+        'inviter__nickname',
+        'inviter__wechat_openid',
+        'invitee__phone',
+        'invitee__nickname',
+        'invitee__wechat_openid',
+        '=order__id',
+    )
     list_per_page = 20
 
     @admin.action(description='释放待解冻推荐奖励')
@@ -250,7 +276,7 @@ class ReferralRewardAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
         self.message_user(request, f'已释放 {count} 条推荐奖励。', level=messages.SUCCESS)
 
     @admin.action(description='取消待解冻推荐奖励')
-    def cancel_rewards(self, request, queryset):
+    def cancel_referral_reward(self, request, queryset):
         count = 0
         for reward in queryset.filter(status=ReferralReward.Status.PENDING):
             reward.status = ReferralReward.Status.CANCELLED
@@ -302,6 +328,17 @@ class OrderReportAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
     )
     list_filter = ('status', 'reason_type')
     raw_id_fields = ('order', 'reporter', 'reported_user')
+    search_fields = (
+        '=order__id',
+        'reporter__phone',
+        'reporter__nickname',
+        'reporter__wechat_openid',
+        'reported_user__phone',
+        'reported_user__nickname',
+        'reported_user__wechat_openid',
+        'reason_type',
+        'decision',
+    )
     readonly_fields = (
         'order_link',
         'reporter_link',

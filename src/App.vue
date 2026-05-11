@@ -39,6 +39,8 @@ export default {
   --brand-primary-strong: #9d81e0;
   --brand-primary-deep: #7458b2;
   --brand-primary-soft: #ddd0f6;
+  --brand-gradient: linear-gradient(135deg, #7458b2 0%, #9d81e0 58%, #b49dee 100%);
+  --brand-gradient-soft: linear-gradient(135deg, rgba(180, 157, 238, 0.14) 0%, rgba(221, 208, 246, 0.28) 100%);
   --brand-surface-soft: #faf7ff;
   --brand-surface: #f5efff;
   --brand-surface-strong: #ece3fd;

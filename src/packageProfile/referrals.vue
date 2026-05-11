@@ -150,7 +150,9 @@ export default {
   min-height: 100vh;
   padding: 24rpx;
   box-sizing: border-box;
-  background: var(--brand-page-end-soft);
+  background:
+    radial-gradient(circle at 90% 2%, rgba(var(--brand-primary-rgb), 0.18), rgba(var(--brand-primary-rgb), 0) 24%),
+    linear-gradient(180deg, #f5efff 0%, var(--brand-page-end-soft) 32%, var(--brand-page-end-soft) 100%);
 }
 
 .hero {
@@ -160,8 +162,9 @@ export default {
   gap: 24rpx;
   padding: 32rpx;
   border-radius: 28rpx;
-  background: linear-gradient(135deg, #2e1065, var(--brand-primary-strong));
+  background: var(--brand-gradient);
   color: #ffffff;
+  box-shadow: 0 16rpx 38rpx rgba(126, 105, 171, 0.2);
 }
 
 .eyebrow,
@@ -286,9 +289,10 @@ export default {
   flex-shrink: 0;
   padding: 14rpx 22rpx;
   border-radius: 16rpx;
-  background: var(--brand-primary-strong);
+  background: var(--brand-gradient);
   color: #ffffff;
   font-size: 24rpx;
+  box-shadow: 0 10rpx 22rpx rgba(126, 105, 171, 0.16);
 }
 
 .summary-grid {
