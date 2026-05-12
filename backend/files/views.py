@@ -14,24 +14,28 @@ from .serializers import FileAssetSerializer, FileConfirmSerializer, UploadCrede
 
 ALLOWED_UPLOADS = {
     FileAsset.FileType.AVATAR: {
+        "bucket_kind": "public",
         "prefix": "avatars",
         "mime_types": {"image/jpeg", "image/png", "image/webp"},
         "extensions": {"jpg", "jpeg", "png", "webp"},
         "max_size": 2 * 1024 * 1024,
     },
     FileAsset.FileType.CREDENTIAL: {
+        "bucket_kind": "private",
         "prefix": "credentials",
         "mime_types": {"image/jpeg", "image/png", "image/webp", "application/pdf"},
         "extensions": {"jpg", "jpeg", "png", "webp", "pdf"},
         "max_size": 10 * 1024 * 1024,
     },
     FileAsset.FileType.POST: {
+        "bucket_kind": "public",
         "prefix": "posts",
         "mime_types": {"image/jpeg", "image/png", "image/webp"},
         "extensions": {"jpg", "jpeg", "png", "webp"},
         "max_size": 8 * 1024 * 1024,
     },
     FileAsset.FileType.REPORT: {
+        "bucket_kind": "private",
         "prefix": "reports",
         "mime_types": {"image/jpeg", "image/png", "image/webp", "application/pdf"},
         "extensions": {"jpg", "jpeg", "png", "webp", "pdf"},
@@ -45,19 +49,36 @@ def _extension(file_name):
     return suffix or "bin"
 
 
-def _file_url(file_key):
-    if settings.COS_BASE_URL:
-        return f"{settings.COS_BASE_URL.rstrip('/')}/{file_key}"
-    if not settings.COS_BUCKET or not settings.COS_REGION:
+def _bucket_config(file_type):
+    bucket_kind = ALLOWED_UPLOADS[file_type]["bucket_kind"]
+    if bucket_kind == "public":
+        return {
+            "bucket": settings.COS_PUBLIC_BUCKET,
+            "region": settings.COS_PUBLIC_REGION,
+            "base_url": settings.COS_PUBLIC_BASE_URL,
+            "endpoint_url": settings.COS_PUBLIC_ENDPOINT_URL,
+        }
+    return {
+        "bucket": settings.COS_PRIVATE_BUCKET,
+        "region": settings.COS_PRIVATE_REGION,
+        "base_url": settings.COS_PRIVATE_BASE_URL,
+        "endpoint_url": settings.COS_PRIVATE_ENDPOINT_URL,
+    }
+
+
+def _file_url(file_key, bucket_config):
+    if bucket_config["base_url"]:
+        return f"{bucket_config['base_url'].rstrip('/')}/{file_key}"
+    if not bucket_config["bucket"] or not bucket_config["region"]:
         return ""
-    return f"https://{settings.COS_BUCKET}.cos.{settings.COS_REGION}.myqcloud.com/{file_key}"
+    return f"https://{bucket_config['bucket']}.cos.{bucket_config['region']}.myqcloud.com/{file_key}"
 
 
-def _cos_client():
+def _cos_client(bucket_config):
     return boto3.client(
         "s3",
-        endpoint_url=settings.COS_ENDPOINT_URL or None,
-        region_name=settings.COS_REGION or None,
+        endpoint_url=bucket_config["endpoint_url"] or None,
+        region_name=bucket_config["region"] or None,
         aws_access_key_id=settings.COS_SECRET_ID,
         aws_secret_access_key=settings.COS_SECRET_KEY,
     )
@@ -90,7 +111,13 @@ class UploadCredentialView(APIView):
         error = _validate_upload_payload(file_type, file_name, mime_type, size)
         if error:
             return Response({"detail": error}, status=status.HTTP_400_BAD_REQUEST)
-        if not (settings.COS_SECRET_ID and settings.COS_SECRET_KEY and settings.COS_BUCKET and settings.COS_REGION):
+        bucket_config = _bucket_config(file_type)
+        if not (
+            settings.COS_SECRET_ID
+            and settings.COS_SECRET_KEY
+            and bucket_config["bucket"]
+            and bucket_config["region"]
+        ):
             return Response({"detail": "COS upload is not configured."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
         prefix = ALLOWED_UPLOADS[file_type]["prefix"]
@@ -101,15 +128,15 @@ class UploadCredentialView(APIView):
             f"user_{request.user.id}",
             f"{uuid.uuid4().hex}.{_extension(file_name)}",
         ).lstrip("/")
-        file_url = _file_url(file_key)
+        file_url = _file_url(file_key, bucket_config)
 
         conditions = [
             {"Content-Type": mime_type},
             ["content-length-range", 1, min(ALLOWED_UPLOADS[file_type]["max_size"], settings.COS_UPLOAD_MAX_SIZE)],
         ]
         fields = {"Content-Type": mime_type}
-        presigned = _cos_client().generate_presigned_post(
-            Bucket=settings.COS_BUCKET,
+        presigned = _cos_client(bucket_config).generate_presigned_post(
+            Bucket=bucket_config["bucket"],
             Key=file_key,
             Fields=fields,
             Conditions=conditions,
@@ -156,4 +183,3 @@ class FileConfirmView(APIView):
             },
         )
         return Response(FileAssetSerializer(file_asset).data, status=status.HTTP_201_CREATED)
-

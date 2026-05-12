@@ -198,21 +198,34 @@ MEDIA_FILE_STORAGE = os.environ.get(
 
 COS_SECRET_ID = os.environ.get("COS_SECRET_ID", "")
 COS_SECRET_KEY = os.environ.get("COS_SECRET_KEY", "")
-COS_BUCKET = os.environ.get("COS_BUCKET", "")
-COS_REGION = os.environ.get("COS_REGION", "")
-COS_BASE_URL = os.environ.get("COS_BASE_URL", "").rstrip("/")
+COS_PUBLIC_BUCKET = os.environ.get("COS_PUBLIC_BUCKET") or os.environ.get("COS_BUCKET", "")
+COS_PUBLIC_REGION = os.environ.get("COS_PUBLIC_REGION") or os.environ.get("COS_REGION", "")
+COS_PUBLIC_BASE_URL = (
+    os.environ.get("COS_PUBLIC_BASE_URL")
+    or os.environ.get("COS_BASE_URL", "")
+).rstrip("/")
+COS_PRIVATE_BUCKET = os.environ.get("COS_PRIVATE_BUCKET", "")
+COS_PRIVATE_REGION = os.environ.get("COS_PRIVATE_REGION", "")
+COS_PRIVATE_BASE_URL = os.environ.get("COS_PRIVATE_BASE_URL", "").rstrip("/")
 COS_UPLOAD_PREFIX = os.environ.get("COS_UPLOAD_PREFIX", "").strip("/")
 COS_UPLOAD_MAX_SIZE = env_int("COS_UPLOAD_MAX_SIZE", 10 * 1024 * 1024)
 COS_UPLOAD_PRESIGN_EXPIRES = env_int("COS_UPLOAD_PRESIGN_EXPIRES", 600)
-COS_ENDPOINT_URL = os.environ.get(
-    "COS_ENDPOINT_URL",
-    f"https://cos.{COS_REGION}.myqcloud.com" if COS_REGION else "",
+COS_PUBLIC_ENDPOINT_URL = os.environ.get(
+    "COS_PUBLIC_ENDPOINT_URL",
+    os.environ.get(
+        "COS_ENDPOINT_URL",
+        f"https://cos.{COS_PUBLIC_REGION}.myqcloud.com" if COS_PUBLIC_REGION else "",
+    ),
+)
+COS_PRIVATE_ENDPOINT_URL = os.environ.get(
+    "COS_PRIVATE_ENDPOINT_URL",
+    f"https://cos.{COS_PRIVATE_REGION}.myqcloud.com" if COS_PRIVATE_REGION else "",
 )
 
 STORAGES = {
     "default": {
         "BACKEND": (
-            "config.storage_backends.COSMediaStorage"
+            "config.storage_backends.COSPublicMediaStorage"
             if MEDIA_FILE_STORAGE == "cos"
             else "django.core.files.storage.FileSystemStorage"
         )

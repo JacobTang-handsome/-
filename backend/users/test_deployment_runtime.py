@@ -33,8 +33,10 @@ class RuntimeConfigurationTests(SimpleTestCase):
             "MEDIA_FILE_STORAGE": "cos",
             "COS_SECRET_ID": "secret-id",
             "COS_SECRET_KEY": "secret-key",
-            "COS_BUCKET": "bucket-1250000000",
-            "COS_REGION": "ap-shanghai",
+            "COS_PUBLIC_BUCKET": "bucket-public-1250000000",
+            "COS_PUBLIC_REGION": "ap-shanghai",
+            "COS_PRIVATE_BUCKET": "bucket-private-1250000000",
+            "COS_PRIVATE_REGION": "ap-shanghai",
             "WECHAT_MOCK_LOGIN": False,
             "WECHAT_PAY_MODE": "wechat",
         }

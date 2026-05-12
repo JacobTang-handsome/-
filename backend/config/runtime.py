@@ -47,7 +47,14 @@ def validate_runtime_configuration(settings_obj) -> None:
     if _read(settings_obj, "MEDIA_FILE_STORAGE", "local") != "cos":
         issues.append("MEDIA_FILE_STORAGE must be set to 'cos' in production.")
     else:
-        for name in ("COS_SECRET_ID", "COS_SECRET_KEY", "COS_BUCKET", "COS_REGION"):
+        for name in (
+            "COS_SECRET_ID",
+            "COS_SECRET_KEY",
+            "COS_PUBLIC_BUCKET",
+            "COS_PUBLIC_REGION",
+            "COS_PRIVATE_BUCKET",
+            "COS_PRIVATE_REGION",
+        ):
             if not _read(settings_obj, name, ""):
                 issues.append(f"{name} is required when COS storage is enabled.")
 
