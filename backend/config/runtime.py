@@ -63,6 +63,28 @@ def validate_runtime_configuration(settings_obj) -> None:
 
     if str(_read(settings_obj, "WECHAT_PAY_MODE", "") or "").strip().lower() == "mock":
         issues.append("WECHAT_PAY_MODE must not be 'mock' in production.")
+    elif str(_read(settings_obj, "WECHAT_PAY_MODE", "") or "").strip().lower() == "wechat":
+        for name in (
+            "WECHAT_MINI_APPID",
+            "WECHAT_PAY_MCH_ID",
+            "WECHAT_PAY_SERIAL_NO",
+            "WECHAT_PAY_PRIVATE_KEY_PATH",
+            "WECHAT_PAY_API_V3_KEY",
+            "WECHAT_PAY_NOTIFY_URL",
+            "WECHAT_PAY_REFUND_NOTIFY_URL",
+        ):
+            if not _read(settings_obj, name, ""):
+                issues.append(f"{name} is required when WECHAT_PAY_MODE=wechat.")
+        has_platform_cert = bool(_read(settings_obj, "WECHAT_PAY_PLATFORM_CERT_PATH", ""))
+        has_public_key = bool(_read(settings_obj, "WECHAT_PAY_PUBLIC_KEY_ID", "")) and bool(
+            _read(settings_obj, "WECHAT_PAY_PUBLIC_KEY_PATH", "")
+        )
+        if not (has_platform_cert or has_public_key):
+            issues.append(
+                "Either WECHAT_PAY_PLATFORM_CERT_PATH or "
+                "WECHAT_PAY_PUBLIC_KEY_ID + WECHAT_PAY_PUBLIC_KEY_PATH is required "
+                "when WECHAT_PAY_MODE=wechat."
+            )
 
     sms_backend = str(_read(settings_obj, "SMS_DELIVERY_BACKEND", "console") or "").strip().lower()
     if sms_backend == "tencentcloud":

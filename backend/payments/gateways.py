@@ -10,6 +10,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 
 WECHAT_PAY_API_BASE = 'https://api.mch.weixin.qq.com'
@@ -132,18 +133,15 @@ class WechatPayGateway:
         return json.loads(decrypted)
 
     def _verify_notify_signature(self, *, body_text, headers):
-        cert_path = getattr(settings, 'WECHAT_PAY_PLATFORM_CERT_PATH', '')
-        if not cert_path:
-            raise ValueError('WECHAT_PAY_PLATFORM_CERT_PATH is required to verify WeChat Pay notifications.')
         timestamp = _header(headers, 'Wechatpay-Timestamp')
         nonce = _header(headers, 'Wechatpay-Nonce')
         signature = _header(headers, 'Wechatpay-Signature')
         serial = _header(headers, 'Wechatpay-Serial')
         if not timestamp or not nonce or not signature or not serial:
             raise ValueError('Missing WeChat Pay notification signature headers.')
-        certificate = x509.load_pem_x509_certificate(_read_bytes(cert_path))
+        public_key = self._wechat_pay_public_key(serial)
         message = f'{timestamp}\n{nonce}\n{body_text}\n'.encode('utf-8')
-        certificate.public_key().verify(
+        public_key.verify(
             base64.b64decode(signature),
             message,
             padding.PKCS1v15(),
@@ -175,6 +173,24 @@ class WechatPayGateway:
         missing = [name for name, value in required.items() if not value]
         if missing:
             raise ValueError(f'Missing WeChat Pay settings: {", ".join(missing)}')
+
+    def _wechat_pay_public_key(self, serial):
+        public_key_id = getattr(settings, 'WECHAT_PAY_PUBLIC_KEY_ID', '')
+        public_key_path = getattr(settings, 'WECHAT_PAY_PUBLIC_KEY_PATH', '')
+        if public_key_id and public_key_path:
+            if serial != public_key_id:
+                raise ValueError('WeChat Pay notification public key id does not match Wechatpay-Serial.')
+            return load_pem_public_key(_read_bytes(public_key_path))
+
+        cert_path = getattr(settings, 'WECHAT_PAY_PLATFORM_CERT_PATH', '')
+        if not cert_path:
+            raise ValueError(
+                'Either WECHAT_PAY_PLATFORM_CERT_PATH or '
+                'WECHAT_PAY_PUBLIC_KEY_ID + WECHAT_PAY_PUBLIC_KEY_PATH is required '
+                'to verify WeChat Pay notifications.'
+            )
+        certificate = x509.load_pem_x509_certificate(_read_bytes(cert_path))
+        return certificate.public_key()
 
     def _description_for_payment(self, payment_order):
         if payment_order.pay_type == 'publisher_deposit':

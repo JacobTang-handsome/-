@@ -39,6 +39,15 @@ class RuntimeConfigurationTests(SimpleTestCase):
             "COS_PRIVATE_REGION": "ap-shanghai",
             "WECHAT_MOCK_LOGIN": False,
             "WECHAT_PAY_MODE": "wechat",
+            "WECHAT_MINI_APPID": "wx123",
+            "WECHAT_PAY_MCH_ID": "1900000109",
+            "WECHAT_PAY_SERIAL_NO": "serial-no",
+            "WECHAT_PAY_PRIVATE_KEY_PATH": "/app/certs/apiclient_key.pem",
+            "WECHAT_PAY_PUBLIC_KEY_ID": "PUB_KEY_ID_123",
+            "WECHAT_PAY_PUBLIC_KEY_PATH": "/app/certs/wechatpay_public_key.pem",
+            "WECHAT_PAY_API_V3_KEY": "0123456789abcdef0123456789abcdef",
+            "WECHAT_PAY_NOTIFY_URL": "https://api.example.com/api/payments/wechat/callback/",
+            "WECHAT_PAY_REFUND_NOTIFY_URL": "https://api.example.com/api/payments/wechat/refund-callback/",
         }
         values.update(overrides)
         return SimpleNamespace(**values)
@@ -72,6 +81,16 @@ class RuntimeConfigurationTests(SimpleTestCase):
                 self._production_settings(
                     WECHAT_MOCK_LOGIN=True,
                     WECHAT_PAY_MODE="mock",
+                )
+            )
+
+    def test_validate_runtime_configuration_requires_wechat_pay_verification_material(self):
+        with self.assertRaises(ImproperlyConfigured):
+            validate_runtime_configuration(
+                self._production_settings(
+                    WECHAT_PAY_PUBLIC_KEY_ID="",
+                    WECHAT_PAY_PUBLIC_KEY_PATH="",
+                    WECHAT_PAY_PLATFORM_CERT_PATH="",
                 )
             )
 
