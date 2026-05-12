@@ -11,7 +11,7 @@ case "$ROLE" in
     fi
     exec gunicorn config.wsgi:application \
       --bind "${GUNICORN_HOST:-0.0.0.0}:${PORT:-80}" \
-      --workers "${GUNICORN_WORKERS:-3}" \
+      --workers "${GUNICORN_WORKERS:-2}" \
       --timeout "${GUNICORN_TIMEOUT:-60}" \
       --log-level "${GUNICORN_LOG_LEVEL:-info}"
     ;;

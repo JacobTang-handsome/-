@@ -17,6 +17,7 @@ urlpatterns = [
     path('auth/phone/request-code/', PhoneRequestCodeView.as_view(), name='auth-phone-request-code'),
     path('auth/phone/login/', PhoneLoginView.as_view(), name='auth-phone-login'),
     path('auth/wechat/', WeChatLoginView.as_view(), name='auth-wechat'),
+    path('auth/wechat-login/', WeChatLoginView.as_view(), name='auth-wechat-login'),
     path('auth/wechat/bind/', WeChatBindView.as_view(), name='auth-wechat-bind'),
     path('auth/wechat/phone-login/', WeChatPhoneLoginView.as_view(), name='auth-wechat-phone-login'),
     path('auth/token/refresh/', TokenRefreshView.as_view(), name='token-refresh'),

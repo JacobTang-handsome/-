@@ -27,5 +27,7 @@ __pycache__/
 .eggs/
 venv/
 .env
+*.sqlite3
+*.db
 backend/db.sqlite3
 backend/.env

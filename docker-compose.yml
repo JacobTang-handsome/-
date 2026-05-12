@@ -1,5 +1,5 @@
-# Local development only. Production should use the repository-root Dockerfile
-# with externally managed PostgreSQL, Redis, and object storage.
+# Local development only. Production backend runs in WeChat Cloud Hosting.
+# The lightweight server should only run PostgreSQL/Redis from server-infra/.
 services:
   db:
     image: postgis/postgis:16-3.4
@@ -9,7 +9,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
@@ -17,7 +17,7 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   backend:
     build:
@@ -47,6 +47,7 @@ services:
       ASYNC_TASKS_ENABLED: ${ASYNC_TASKS_ENABLED:-False}
       CELERY_TASK_ALWAYS_EAGER: ${CELERY_TASK_ALWAYS_EAGER:-True}
       MEDIA_FILE_STORAGE: ${MEDIA_FILE_STORAGE:-local}
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
     ports:
       - "80:80"
     volumes:

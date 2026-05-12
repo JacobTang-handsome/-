@@ -1,5 +1,6 @@
 import { request } from '../utils/request';
-import { readWechatFileAsBase64, uploadWechatFile } from '../utils/wechat';
+import { confirmUploadedFile, getUploadCredential } from './upload';
+import { getWechatFileSize, uploadFileToUrl } from '../utils/wechat';
 
 export async function getMyProfile() {
   return request({
@@ -62,16 +63,38 @@ export async function verifyChsi(payload) {
 }
 
 export async function uploadEducationVerificationMaterial(filePath) {
-  return uploadWechatFile({
-    url: '/api/v1/resumes/upload_verification_material/',
-    filePath,
-    name: 'file',
-    cloudContainerPayload: async () => ({
-      file_name: extractFileName(filePath),
-      content_type: inferImageContentType(filePath),
-      file_base64: await readWechatFileAsBase64(filePath),
-    }),
+  const fileName = extractFileName(filePath);
+  const mimeType = inferImageContentType(filePath);
+  const size = await getWechatFileSize(filePath);
+  const credential = await getUploadCredential({
+    file_type: 'credential',
+    file_name: fileName,
+    mime_type: mimeType,
+    size,
   });
+
+  await uploadFileToUrl({
+    uploadUrl: credential.upload_url,
+    filePath,
+    formData: credential.form_data || {},
+    header: credential.headers || {},
+  });
+
+  const record = await confirmUploadedFile({
+    file_key: credential.file_key,
+    file_url: credential.file_url,
+    file_type: 'credential',
+    mime_type: mimeType,
+    size,
+  });
+
+  return {
+    url: record.file_url,
+    path: record.file_key,
+    file_key: record.file_key,
+    file_url: record.file_url,
+    file: record,
+  };
 }
 
 function extractFileName(filePath) {

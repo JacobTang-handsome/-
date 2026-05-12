@@ -30,14 +30,19 @@ def validate_runtime_configuration(settings_obj) -> None:
     if not allowed_hosts or allowed_hosts == ["127.0.0.1", "localhost", "10.32.21.70"]:
         issues.append("DJANGO_ALLOWED_HOSTS must include the production hostnames.")
 
-    for name in ("POSTGRES_HOST", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"):
+    if not _read(settings_obj, "DATABASE_URL", ""):
+        for name in ("POSTGRES_HOST", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"):
+            if not _read(settings_obj, name, ""):
+                issues.append(f"{name} is required in production when DATABASE_URL is not set.")
+
+    default_database = _read(settings_obj, "DEFAULT_DATABASE", {}) or {}
+    database_engine = str(default_database.get("ENGINE", "")).lower()
+    if database_engine and "postgis" not in database_engine:
+        issues.append("Production database engine must be PostgreSQL/PostGIS.")
+
+    for name in ("REDIS_URL", "CACHE_URL", "CELERY_BROKER_URL", "CELERY_RESULT_BACKEND"):
         if not _read(settings_obj, name, ""):
             issues.append(f"{name} is required in production.")
-
-    if _read(settings_obj, "ASYNC_TASKS_ENABLED", False):
-        for name in ("REDIS_URL", "CACHE_URL", "CELERY_BROKER_URL", "CELERY_RESULT_BACKEND"):
-            if not _read(settings_obj, name, ""):
-                issues.append(f"{name} is required when async tasks are enabled in production.")
 
     if _read(settings_obj, "MEDIA_FILE_STORAGE", "local") != "cos":
         issues.append("MEDIA_FILE_STORAGE must be set to 'cos' in production.")
@@ -45,6 +50,12 @@ def validate_runtime_configuration(settings_obj) -> None:
         for name in ("COS_SECRET_ID", "COS_SECRET_KEY", "COS_BUCKET", "COS_REGION"):
             if not _read(settings_obj, name, ""):
                 issues.append(f"{name} is required when COS storage is enabled.")
+
+    if _read(settings_obj, "WECHAT_MOCK_LOGIN", False):
+        issues.append("WECHAT_MOCK_LOGIN must be disabled in production.")
+
+    if str(_read(settings_obj, "WECHAT_PAY_MODE", "") or "").strip().lower() == "mock":
+        issues.append("WECHAT_PAY_MODE must not be 'mock' in production.")
 
     sms_backend = str(_read(settings_obj, "SMS_DELIVERY_BACKEND", "console") or "").strip().lower()
     if sms_backend == "tencentcloud":

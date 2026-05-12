@@ -112,6 +112,10 @@ class MatchOrder(models.Model):
             models.Index(fields=['post', 'status'], name='matchord_post_status_idx'),
             models.Index(fields=['publisher_user', 'status'], name='matchord_pub_status_idx'),
             models.Index(fields=['candidate_user', 'status'], name='matchord_cand_status_idx'),
+            models.Index(fields=['publisher_user', '-created_at'], name='matchord_pub_created_idx'),
+            models.Index(fields=['candidate_user', '-created_at'], name='matchord_cand_created_idx'),
+            models.Index(fields=['post', '-created_at'], name='matchord_post_created_idx'),
+            models.Index(fields=['created_at'], name='matchord_created_idx'),
         ]
         ordering = ['-created_at']
         verbose_name = '订单'
@@ -204,6 +208,10 @@ class ReferralReward(models.Model):
 
     class Meta:
         db_table = 'transactions_referral_reward'
+        indexes = [
+            models.Index(fields=['inviter'], name='refreward_inviter_idx'),
+            models.Index(fields=['status', '-created_at'], name='refreward_status_created_idx'),
+        ]
         ordering = ['-created_at']
         verbose_name = '推荐奖励'
         verbose_name_plural = '推荐奖励'

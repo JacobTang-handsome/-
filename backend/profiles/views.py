@@ -1,8 +1,3 @@
-import base64
-import binascii
-
-from django.core.files.storage import default_storage
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
@@ -15,7 +10,7 @@ from posts.models import Post
 from posts.query import annotate_post_queryset
 from posts.serializers import PostSerializer
 from users.models import CustomUser
-from users.wechat_security import ensure_image_file_safe, ensure_no_public_contact_info, ensure_text_fields_safe
+from users.wechat_security import ensure_no_public_contact_info, ensure_text_fields_safe
 
 from .models import Resume, UserProfile
 from .serializers import (
@@ -128,50 +123,15 @@ class ResumeViewSet(viewsets.ModelViewSet):
             content='你的老师简历信息刚刚更新成功。',
         )
 
-    def _build_inline_upload(self, request):
-        file_base64 = (request.data.get('file_base64') or '').strip()
-        if not file_base64:
-            return None
-
-        if ';base64,' in file_base64:
-            file_base64 = file_base64.split(';base64,', 1)[1]
-
-        file_name = (request.data.get('file_name') or 'verification-material.jpg').strip() or 'verification-material.jpg'
-        content_type = (request.data.get('content_type') or 'image/jpeg').strip() or 'image/jpeg'
-
-        try:
-            file_bytes = base64.b64decode(file_base64, validate=True)
-        except (binascii.Error, ValueError):
-            raise ValueError('Invalid base64 image payload.')
-
-        return SimpleUploadedFile(file_name, file_bytes, content_type=content_type)
-
     @action(detail=False, methods=['post'], parser_classes=[JSONParser, MultiPartParser, FormParser])
     def upload_verification_material(self, request):
         self._ensure_teacher()
-        upload = request.FILES.get('file')
-        if not upload:
-            try:
-                upload = self._build_inline_upload(request)
-            except ValueError as exc:
-                return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        if not upload:
-            return Response({'detail': '请上传认证材料图片。'}, status=status.HTTP_400_BAD_REQUEST)
-
-        content_type = (upload.content_type or '').lower()
-        if content_type and not content_type.startswith('image/'):
-            return Response({'detail': '认证材料仅支持图片文件。'}, status=status.HTTP_400_BAD_REQUEST)
-
-        ensure_image_file_safe(upload, field_name='verification_material')
-
-        suffix = upload.name.rsplit('.', 1)[-1].lower() if '.' in upload.name else 'jpg'
-        safe_suffix = suffix if suffix in {'jpg', 'jpeg', 'png', 'webp'} else 'jpg'
-        filename = f'education_verifications/user_{request.user.id}/{timezone.now():%Y%m%d%H%M%S%f}.{safe_suffix}'
-        stored_path = default_storage.save(filename, upload)
-        url = default_storage.url(stored_path)
-        if not url.startswith('http'):
-            url = request.build_absolute_uri(url)
-        return Response({'url': url, 'path': stored_path})
+        return Response(
+            {
+                'detail': 'Direct COS upload is required. Use /api/upload/credential/ and /api/upload/confirm/.',
+            },
+            status=status.HTTP_410_GONE,
+        )
 
     @action(detail=False, methods=['post'])
     def verify_chsi(self, request):

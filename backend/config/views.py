@@ -41,3 +41,11 @@ class HealthCheckView(APIView):
             },
             status=status.HTTP_200_OK if overall_ok else status.HTTP_503_SERVICE_UNAVAILABLE,
         )
+
+
+class BasicHealthView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        return Response({"status": "ok"})

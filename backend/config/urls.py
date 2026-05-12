@@ -2,7 +2,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
-from .views import HealthCheckView
+from .views import BasicHealthView, HealthCheckView
 
 
 def _superuser_admin_permission(request):
@@ -16,8 +16,11 @@ admin.site.index_title = '运营与审核中心'
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('health', BasicHealthView.as_view(), name='health'),
+    path('health/', BasicHealthView.as_view(), name='health-slash'),
     path('api/health/', HealthCheckView.as_view(), name='api-health'),
     path('api/', include('users.urls')),
+    path('api/upload/', include('files.urls')),
     path('api/', include('wallet.urls')),
     path('api/v1/', include('locations.urls')),
     path('api/v1/', include('profiles.urls')),

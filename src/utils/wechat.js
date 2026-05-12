@@ -133,6 +133,47 @@ export async function uploadWechatFile({
   });
 }
 
+export function uploadFileToUrl({
+  uploadUrl,
+  filePath,
+  name = "file",
+  formData = {},
+  header = {},
+}) {
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: uploadUrl,
+      filePath,
+      name,
+      formData,
+      header,
+      success: (res) => {
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          reject(new Error(`Upload failed: ${res.statusCode}`));
+          return;
+        }
+        resolve(res);
+      },
+      fail: reject,
+    });
+  });
+}
+
+export function getWechatFileSize(filePath) {
+  return new Promise((resolve) => {
+    if (typeof wx === "undefined" || typeof wx.getFileSystemManager !== "function") {
+      resolve(1);
+      return;
+    }
+
+    wx.getFileSystemManager().stat({
+      path: filePath,
+      success: (res) => resolve(res?.stats?.size || 1),
+      fail: () => resolve(1),
+    });
+  });
+}
+
 export function readWechatFileAsBase64(filePath) {
   return new Promise((resolve, reject) => {
     if (typeof wx === "undefined" || typeof wx.getFileSystemManager !== "function") {

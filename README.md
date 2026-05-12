@@ -8,6 +8,26 @@ CI currently includes:
 - WeChat mini program build validation via `npm run build:mp-weixin`
 - deployment image validation via `docker build`
 
+## Cloud Hosting Architecture
+
+The early production architecture is:
+
+```text
+WeChat mini program (src/)
+  -> WeChat Cloud Hosting backend (backend/)
+  -> self-owned lightweight server PostgreSQL/PostGIS + Redis (server-infra/)
+  -> Tencent COS object storage
+```
+
+Start here for deployment and operations:
+
+- [Architecture](docs/architecture.md)
+- [Environment variables](docs/env.md)
+- [Database mapping and migrations](docs/database.md)
+- [Deployment steps](docs/deployment.md)
+- [Security checklist](docs/security-checklist.md)
+- [Server infrastructure](server-infra/README.md)
+
 一个面向微信小程序场景的家教信息平台，前端使用 `uni-app + Vue 3`，后端使用 `Django + DRF + PostGIS`。当前仓库已经演进为前后端一体项目，支持内容发布、个人资料管理、地理位置能力、交易相关流程，以及面向微信云托管/容器平台的生产部署。
 
 ## 项目定位

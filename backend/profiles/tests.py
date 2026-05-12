@@ -3,7 +3,6 @@ from unittest.mock import patch
 from unittest.mock import MagicMock
 
 from django.contrib.auth import get_user_model
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
@@ -178,29 +177,20 @@ class ProfileContentSecurityTests(APITestCase):
         resume.refresh_from_db()
         self.assertEqual(resume.intro, "Initial intro")
 
-    @patch("profiles.views.ensure_image_file_safe")
-    def test_upload_verification_material_rejects_risky_image(self, mocked_security_check):
-        mocked_security_check.side_effect = WeChatContentSecurityViolation(
-            field_name="verification_material",
-            check_name="imgSecCheck",
-        )
+    def test_upload_verification_material_requires_cos_direct_upload_for_multipart(self):
         client = APIClient()
         client.force_authenticate(self.teacher)
 
         response = client.post(
             reverse("resumes-upload-verification-material"),
-            {"file": SimpleUploadedFile("proof.jpg", b"fake-image-bytes", content_type="image/jpeg")},
+            {"file": b"fake-image-bytes"},
             format="multipart",
         )
 
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.status_code, status.HTTP_410_GONE)
+        self.assertIn("/api/upload/credential/", response.data["detail"])
 
-    @patch("profiles.views.ensure_image_file_safe")
-    @patch("profiles.views.default_storage")
-    def test_upload_verification_material_accepts_base64_payload(self, mocked_storage, mocked_security_check):
-        mocked_security_check.return_value = None
-        mocked_storage.save.return_value = "education_verifications/user_1/proof.jpg"
-        mocked_storage.url.return_value = "https://cdn.example.com/media/proof.jpg"
+    def test_upload_verification_material_requires_cos_direct_upload_for_base64(self):
         client = APIClient()
         client.force_authenticate(self.teacher)
 
@@ -214,25 +204,5 @@ class ProfileContentSecurityTests(APITestCase):
             format="json",
         )
 
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["url"], "https://cdn.example.com/media/proof.jpg")
-        self.assertEqual(response.data["path"], "education_verifications/user_1/proof.jpg")
-
-    @patch("profiles.views.ensure_image_file_safe")
-    @patch("profiles.views.default_storage")
-    def test_upload_verification_material_returns_storage_url(self, mocked_storage, mocked_security_check):
-        mocked_security_check.return_value = None
-        mocked_storage.save.return_value = "education_verifications/user_1/proof.jpg"
-        mocked_storage.url.return_value = "https://cdn.example.com/media/proof.jpg"
-        client = APIClient()
-        client.force_authenticate(self.teacher)
-
-        response = client.post(
-            reverse("resumes-upload-verification-material"),
-            {"file": SimpleUploadedFile("proof.jpg", b"fake-image-bytes", content_type="image/jpeg")},
-            format="multipart",
-        )
-
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["url"], "https://cdn.example.com/media/proof.jpg")
-        self.assertEqual(response.data["path"], "education_verifications/user_1/proof.jpg")
+        self.assertEqual(response.status_code, status.HTTP_410_GONE)
+        self.assertIn("/api/upload/confirm/", response.data["detail"])

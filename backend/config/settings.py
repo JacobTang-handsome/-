@@ -4,6 +4,7 @@ import os
 import platform
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
 
 from dotenv import load_dotenv
 
@@ -31,6 +32,26 @@ def env_int(name: str, default: int) -> int:
 def env_list(name: str, default: str = "") -> list[str]:
     raw_value = os.environ.get(name, default)
     return [item.strip() for item in raw_value.split(",") if item.strip()]
+
+
+def database_config_from_url(database_url: str) -> dict:
+    parsed = urlparse(database_url)
+    query = parse_qs(parsed.query)
+    return {
+        "ENGINE": "django.contrib.gis.db.backends.postgis",
+        "NAME": (parsed.path or "/").lstrip("/"),
+        "USER": unquote(parsed.username or ""),
+        "PASSWORD": unquote(parsed.password or ""),
+        "HOST": parsed.hostname or "",
+        "PORT": str(parsed.port or 5432),
+        "CONN_MAX_AGE": env_int("DB_CONN_MAX_AGE", 30),
+        "CONN_HEALTH_CHECKS": True,
+        "OPTIONS": {
+            key: values[-1]
+            for key, values in query.items()
+            if key in {"sslmode", "connect_timeout", "application_name"}
+        },
+    }
 
 
 def configure_gis_library_paths() -> None:
@@ -86,6 +107,7 @@ INSTALLED_APPS = [
     "interactions",
     "transactions",
     "payments",
+    "files",
     "wallet",
 ]
 
@@ -131,18 +153,23 @@ POSTGRES_USER = os.environ.get("POSTGRES_USER", "postgres")
 POSTGRES_PASSWORD = os.environ.get("POSTGRES_PASSWORD", "postgres")
 POSTGRES_HOST = os.environ.get("POSTGRES_HOST", "127.0.0.1")
 POSTGRES_PORT = os.environ.get("POSTGRES_PORT", "5432")
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
 
-DATABASES = {
-    "default": {
+if DATABASE_URL:
+    DEFAULT_DATABASE = database_config_from_url(DATABASE_URL)
+else:
+    DEFAULT_DATABASE = {
         "ENGINE": "django.contrib.gis.db.backends.postgis",
         "NAME": POSTGRES_DB,
         "USER": POSTGRES_USER,
         "PASSWORD": POSTGRES_PASSWORD,
         "HOST": POSTGRES_HOST,
         "PORT": POSTGRES_PORT,
-        "CONN_MAX_AGE": env_int("DB_CONN_MAX_AGE", 60),
+        "CONN_MAX_AGE": env_int("DB_CONN_MAX_AGE", 30),
+        "CONN_HEALTH_CHECKS": True,
     }
-}
+
+DATABASES = {"default": DEFAULT_DATABASE}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -174,6 +201,9 @@ COS_SECRET_KEY = os.environ.get("COS_SECRET_KEY", "")
 COS_BUCKET = os.environ.get("COS_BUCKET", "")
 COS_REGION = os.environ.get("COS_REGION", "")
 COS_BASE_URL = os.environ.get("COS_BASE_URL", "").rstrip("/")
+COS_UPLOAD_PREFIX = os.environ.get("COS_UPLOAD_PREFIX", "").strip("/")
+COS_UPLOAD_MAX_SIZE = env_int("COS_UPLOAD_MAX_SIZE", 10 * 1024 * 1024)
+COS_UPLOAD_PRESIGN_EXPIRES = env_int("COS_UPLOAD_PRESIGN_EXPIRES", 600)
 COS_ENDPOINT_URL = os.environ.get(
     "COS_ENDPOINT_URL",
     f"https://cos.{COS_REGION}.myqcloud.com" if COS_REGION else "",
@@ -192,8 +222,8 @@ STORAGES = {
     },
 }
 
-WECHAT_MINI_APPID = os.environ.get("WECHAT_MINI_APPID", "")
-WECHAT_MINI_SECRET = os.environ.get("WECHAT_MINI_SECRET", "")
+WECHAT_MINI_APPID = os.environ.get("WECHAT_MINI_APPID") or os.environ.get("WECHAT_APPID", "")
+WECHAT_MINI_SECRET = os.environ.get("WECHAT_MINI_SECRET") or os.environ.get("WECHAT_SECRET", "")
 WECHAT_MOCK_LOGIN = env_bool("WECHAT_MOCK_LOGIN", False)
 WECHAT_CONTENT_SECURITY_ENABLED = env_bool(
     "WECHAT_CONTENT_SECURITY_ENABLED",
@@ -201,11 +231,12 @@ WECHAT_CONTENT_SECURITY_ENABLED = env_bool(
 )
 WECHAT_API_TIMEOUT_SECONDS = env_int("WECHAT_API_TIMEOUT_SECONDS", 10)
 WECHAT_PAY_MODE = os.environ.get("WECHAT_PAY_MODE", "mock" if not IS_PRODUCTION else "wechat").strip().lower()
-WECHAT_PAY_MCH_ID = os.environ.get("WECHAT_PAY_MCH_ID", "")
+WECHAT_PAY_MCH_ID = os.environ.get("WECHAT_PAY_MCH_ID") or os.environ.get("WECHAT_MCH_ID", "")
 WECHAT_PAY_SERIAL_NO = os.environ.get("WECHAT_PAY_SERIAL_NO", "")
 WECHAT_PAY_PRIVATE_KEY_PATH = os.environ.get("WECHAT_PAY_PRIVATE_KEY_PATH", "")
 WECHAT_PAY_PLATFORM_CERT_PATH = os.environ.get("WECHAT_PAY_PLATFORM_CERT_PATH", "")
-WECHAT_PAY_API_V3_KEY = os.environ.get("WECHAT_PAY_API_V3_KEY", "")
+WECHAT_PAY_API_V3_KEY = os.environ.get("WECHAT_PAY_API_V3_KEY") or os.environ.get("WECHAT_PAY_KEY", "")
+WECHAT_PAY_CERT = os.environ.get("WECHAT_PAY_CERT", "")
 WECHAT_PAY_NOTIFY_URL = os.environ.get("WECHAT_PAY_NOTIFY_URL", "")
 WECHAT_PAY_REFUND_NOTIFY_URL = os.environ.get("WECHAT_PAY_REFUND_NOTIFY_URL", "")
 SMS_DELIVERY_BACKEND = os.environ.get("SMS_DELIVERY_BACKEND", "console")
@@ -250,6 +281,7 @@ SIMPLE_JWT = {
     "REFRESH_TOKEN_LIFETIME": timedelta(days=14),
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": False,
+    "SIGNING_KEY": os.environ.get("JWT_SECRET", SECRET_KEY),
     "AUTH_HEADER_TYPES": ("Bearer",),
     "AUTH_TOKEN_CLASSES": ("rest_framework_simplejwt.tokens.AccessToken",),
 }

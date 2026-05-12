@@ -22,6 +22,9 @@ class RuntimeConfigurationTests(SimpleTestCase):
             "POSTGRES_DB": "mytutor",
             "POSTGRES_USER": "app",
             "POSTGRES_PASSWORD": "pw",
+            "DEFAULT_DATABASE": {
+                "ENGINE": "django.contrib.gis.db.backends.postgis",
+            },
             "ASYNC_TASKS_ENABLED": True,
             "REDIS_URL": "redis://cache.example.com:6379/0",
             "CACHE_URL": "redis://cache.example.com:6379/0",
@@ -32,6 +35,8 @@ class RuntimeConfigurationTests(SimpleTestCase):
             "COS_SECRET_KEY": "secret-key",
             "COS_BUCKET": "bucket-1250000000",
             "COS_REGION": "ap-shanghai",
+            "WECHAT_MOCK_LOGIN": False,
+            "WECHAT_PAY_MODE": "wechat",
         }
         values.update(overrides)
         return SimpleNamespace(**values)
@@ -46,6 +51,27 @@ class RuntimeConfigurationTests(SimpleTestCase):
     def test_validate_runtime_configuration_rejects_default_secret_in_production(self):
         with self.assertRaises(ImproperlyConfigured):
             validate_runtime_configuration(self._production_settings(SECRET_KEY="replace-me-in-production"))
+
+    def test_validate_runtime_configuration_rejects_non_postgis_database_in_production(self):
+        with self.assertRaises(ImproperlyConfigured):
+            validate_runtime_configuration(
+                self._production_settings(
+                    DEFAULT_DATABASE={"ENGINE": "django.db.backends.sqlite3"},
+                )
+            )
+
+    def test_validate_runtime_configuration_requires_redis_in_production(self):
+        with self.assertRaises(ImproperlyConfigured):
+            validate_runtime_configuration(self._production_settings(REDIS_URL=""))
+
+    def test_validate_runtime_configuration_rejects_mock_integrations_in_production(self):
+        with self.assertRaises(ImproperlyConfigured):
+            validate_runtime_configuration(
+                self._production_settings(
+                    WECHAT_MOCK_LOGIN=True,
+                    WECHAT_PAY_MODE="mock",
+                )
+            )
 
 
 class HealthCheckViewTests(APITestCase):

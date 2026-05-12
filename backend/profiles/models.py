@@ -50,6 +50,12 @@ class UserProfile(models.Model):
 
     class Meta:
         db_table = "user_profile"
+        indexes = [
+            models.Index(fields=["user"], name="profile_user_idx"),
+            models.Index(fields=["employer_target_subject"], name="profile_subject_idx"),
+            models.Index(fields=["location_text"], name="profile_area_idx"),
+            models.Index(fields=["updated_at"], name="profile_updated_idx"),
+        ]
         verbose_name = "用户资料"
         verbose_name_plural = "用户资料"
 
@@ -125,6 +131,13 @@ class Resume(models.Model):
 
     class Meta:
         db_table = "resume"
+        indexes = [
+            models.Index(fields=["user"], name="resume_user_idx"),
+            models.Index(fields=["school"], name="resume_school_idx"),
+            models.Index(fields=["expected_subject"], name="resume_subject_idx"),
+            models.Index(fields=["chsi_verification_status"], name="resume_status_idx"),
+            models.Index(fields=["updated_at"], name="resume_updated_idx"),
+        ]
         verbose_name = "老师简历"
         verbose_name_plural = "老师简历"
 

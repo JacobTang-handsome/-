@@ -70,6 +70,12 @@ class Post(models.Model):
         db_table = "post"
         indexes = [
             models.Index(fields=["post_type", "is_active"]),
+            models.Index(fields=["author"], name="post_author_idx"),
+            models.Index(fields=["post_type"], name="post_type_idx"),
+            models.Index(fields=["subject"], name="post_subject_idx"),
+            models.Index(fields=["location_text"], name="post_area_idx"),
+            models.Index(fields=["review_status"], name="post_status_idx"),
+            models.Index(fields=["created_at"], name="post_created_idx"),
             models.Index(
                 fields=["review_status", "is_active", "post_type", "-created_at"],
                 name="post_rev_act_type_created",
