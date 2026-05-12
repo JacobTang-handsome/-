@@ -220,9 +220,9 @@ class PhoneVerificationSmsTests(SimpleTestCase):
         self.assertEqual(kwargs["headers"]["X-TC-Version"], "2021-01-11")
         body = json.loads(kwargs["data"].decode("utf-8"))
         self.assertEqual(body["PhoneNumberSet"], ["+8613800000000"])
-        self.assertEqual(body["SmsSdkAppid"], "1400006666")
-        self.assertEqual(body["Sign"], "MyTutor")
-        self.assertEqual(body["TemplateID"], "123456")
+        self.assertEqual(body["SmsSdkAppId"], "1400006666")
+        self.assertEqual(body["SignName"], "MyTutor")
+        self.assertEqual(body["TemplateId"], "123456")
         self.assertEqual(body["TemplateParamSet"], ["123456", "5"])
 
     @override_settings(

@@ -129,9 +129,9 @@ def send_tencentcloud_sms(phone, code, *, purpose):
     else:
         request_body = {
             'PhoneNumberSet': [_format_e164_cn_phone(phone)],
-            'SmsSdkAppid': settings.TENCENT_SMS_SDK_APP_ID,
-            'Sign': settings.TENCENT_SMS_SIGN_NAME,
-            'TemplateID': settings.TENCENT_SMS_TEMPLATE_ID,
+            'SmsSdkAppId': settings.TENCENT_SMS_SDK_APP_ID,
+            'SignName': settings.TENCENT_SMS_SIGN_NAME,
+            'TemplateId': settings.TENCENT_SMS_TEMPLATE_ID,
             'TemplateParamSet': _build_sms_template_params(code, purpose=purpose),
         }
 
