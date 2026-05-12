@@ -61,9 +61,10 @@ def validate_runtime_configuration(settings_obj) -> None:
     if _read(settings_obj, "WECHAT_MOCK_LOGIN", False):
         issues.append("WECHAT_MOCK_LOGIN must be disabled in production.")
 
-    if str(_read(settings_obj, "WECHAT_PAY_MODE", "") or "").strip().lower() == "mock":
+    wechat_pay_mode = str(_read(settings_obj, "WECHAT_PAY_MODE", "") or "").strip().lower()
+    if wechat_pay_mode == "mock":
         issues.append("WECHAT_PAY_MODE must not be 'mock' in production.")
-    elif str(_read(settings_obj, "WECHAT_PAY_MODE", "") or "").strip().lower() == "wechat":
+    elif wechat_pay_mode == "wechat":
         for name in (
             "WECHAT_MINI_APPID",
             "WECHAT_PAY_MCH_ID",
@@ -85,6 +86,8 @@ def validate_runtime_configuration(settings_obj) -> None:
                 "WECHAT_PAY_PUBLIC_KEY_ID + WECHAT_PAY_PUBLIC_KEY_PATH is required "
                 "when WECHAT_PAY_MODE=wechat."
             )
+    elif wechat_pay_mode not in {"", "disabled"}:
+        issues.append("WECHAT_PAY_MODE must be one of: disabled, wechat.")
 
     sms_backend = str(_read(settings_obj, "SMS_DELIVERY_BACKEND", "console") or "").strip().lower()
     if sms_backend == "tencentcloud":

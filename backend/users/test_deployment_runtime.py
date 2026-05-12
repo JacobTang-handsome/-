@@ -84,6 +84,21 @@ class RuntimeConfigurationTests(SimpleTestCase):
                 )
             )
 
+    def test_validate_runtime_configuration_accepts_disabled_wechat_pay_in_production(self):
+        validate_runtime_configuration(
+            self._production_settings(
+                WECHAT_PAY_MODE="disabled",
+                WECHAT_PAY_MCH_ID="",
+                WECHAT_PAY_SERIAL_NO="",
+                WECHAT_PAY_PRIVATE_KEY_PATH="",
+                WECHAT_PAY_PUBLIC_KEY_ID="",
+                WECHAT_PAY_PUBLIC_KEY_PATH="",
+                WECHAT_PAY_API_V3_KEY="",
+                WECHAT_PAY_NOTIFY_URL="",
+                WECHAT_PAY_REFUND_NOTIFY_URL="",
+            )
+        )
+
     def test_validate_runtime_configuration_requires_wechat_pay_verification_material(self):
         with self.assertRaises(ImproperlyConfigured):
             validate_runtime_configuration(

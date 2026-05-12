@@ -269,6 +269,9 @@ def _header(headers, name):
 
 
 def get_wechat_pay_gateway():
-    if getattr(settings, 'WECHAT_PAY_MODE', 'mock') == 'mock':
+    pay_mode = getattr(settings, 'WECHAT_PAY_MODE', 'mock')
+    if pay_mode == 'mock':
         return MockWechatPayGateway()
+    if pay_mode == 'disabled':
+        raise ValueError('WeChat Pay is disabled in the current environment.')
     return WechatPayGateway()
