@@ -865,6 +865,17 @@ const submitFeedback = async () => {
 .skeleton-tag,
 .skeleton-btn {
   border-radius: 18rpx;
+  background: transparent !important;
+  border: 1rpx solid rgba(var(--brand-primary-rgb), 0.22) !important;
+  box-shadow: none !important;
+}
+
+.skeleton-avatar,
+.skeleton-status,
+.skeleton-time {
+  background: transparent !important;
+  border: 1rpx solid rgba(var(--brand-primary-rgb), 0.22) !important;
+  box-shadow: none !important;
 }
 
 .skeleton-row {
@@ -899,8 +910,9 @@ const submitFeedback = async () => {
   padding: 16rpx 18rpx;
   border-radius: 20rpx;
   box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.4);
-  box-shadow: inset 0 0 0 1rpx rgba(var(--brand-primary-rgb), 0.06);
+  background: transparent;
+  border: 1rpx solid rgba(var(--brand-primary-rgb), 0.2);
+  box-shadow: none;
 }
 
 .price-label-skeleton {

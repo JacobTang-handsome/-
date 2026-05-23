@@ -125,32 +125,26 @@ button[disabled] {
 .feedback-skeleton {
   position: relative;
   overflow: hidden;
-  background:
-    linear-gradient(
-      110deg,
-      rgba(244, 238, 252, 0.96) 18%,
-      rgba(255, 255, 255, 0.98) 34%,
-      rgba(232, 223, 248, 0.96) 50%,
-      rgba(255, 255, 255, 0.98) 68%,
-      rgba(244, 238, 252, 0.96) 82%
-    );
-  background-size: 240% 100%;
-  animation: feedbackShimmer 1.35s ease infinite;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border: 1rpx solid rgba(var(--brand-primary-rgb), 0.14) !important;
+  box-shadow: none !important;
+  animation: feedbackPulse 1.2s ease-in-out infinite;
 }
 
 .feedback-skeleton-block {
   border-radius: 18rpx;
-  background: rgba(220, 207, 245, 0.58);
-  box-shadow: inset 0 0 0 1rpx rgba(var(--brand-primary-rgb), 0.08);
+  background: transparent !important;
+  border: 1rpx solid rgba(var(--brand-primary-rgb), 0.22) !important;
+  box-shadow: none !important;
 }
 
-@keyframes feedbackShimmer {
+@keyframes feedbackPulse {
   0% {
-    background-position: 100% 0;
+    opacity: 0.92;
   }
 
   100% {
-    background-position: 0 0;
+    opacity: 0.72;
   }
 }
 

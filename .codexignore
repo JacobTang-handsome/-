@@ -1,0 +1,21 @@
+# 排除大型依赖库
+node_modules/
+venv/
+.venv/
+env/
+__pycache__/
+
+# 排除编译产物
+dist/
+build/
+.next/
+
+# 排除多媒体（AI读不懂，但占Token）
+*.png
+*.jpg
+*.jpeg
+*.mp4
+*.zip
+
+# 排除日志
+*.log

@@ -288,3 +288,43 @@ class PhoneVerificationCode(models.Model):
 
     def __str__(self):
         return f'{self.phone}:{self.purpose}:{self.created_at:%Y-%m-%d %H:%M:%S}'
+
+
+class MediaAuditRecord(models.Model):
+    class AuditStatus(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+
+    trace_id = models.CharField(max_length=128, unique=True, db_index=True, verbose_name='WeChat trace id')
+    media_url = models.URLField(max_length=1000, verbose_name='Media URL')
+    openid = models.CharField(max_length=128, db_index=True, verbose_name='Submitter WeChat OpenID')
+    scene = models.PositiveIntegerField(default=2, db_index=True, verbose_name='Audit scene')
+    target_type = models.CharField(max_length=32, blank=True, default='', db_index=True, verbose_name='Target type')
+    target_id = models.CharField(max_length=64, blank=True, default='', db_index=True, verbose_name='Target id')
+    audit_status = models.CharField(
+        max_length=20,
+        choices=AuditStatus.choices,
+        default=AuditStatus.PENDING,
+        db_index=True,
+        verbose_name='Audit status',
+    )
+    err_msg = models.CharField(max_length=255, blank=True, default='', verbose_name='Audit error message')
+    label = models.CharField(max_length=64, blank=True, default='', db_index=True, verbose_name='Hit label')
+    callback_payload = models.JSONField(blank=True, default=dict, verbose_name='Latest callback payload')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True, verbose_name='Created at')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='Updated at')
+
+    class Meta:
+        db_table = 'users_media_audit_record'
+        verbose_name = 'Media audit record'
+        verbose_name_plural = 'Media audit records'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['audit_status', '-created_at'], name='umedia_status_created_idx'),
+            models.Index(fields=['openid', '-created_at'], name='umedia_openid_created_idx'),
+            models.Index(fields=['target_type', 'target_id'], name='umedia_target_lookup_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.trace_id}:{self.audit_status}'

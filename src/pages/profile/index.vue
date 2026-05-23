@@ -1,7 +1,7 @@
-<template>
+﻿<template>
   <AppLoadingScreen
     v-if="!sessionReady"
-    message="加载中...."
+    message="加载中..."
     subtitle="把温暖先唱给你听"
   />
 
@@ -29,8 +29,19 @@
       >
         <view class="card-head">
           <text class="card-title">{{ role === "teacher" ? "老师基础资料" : "家长/学生基础资料" }}</text>
-          <text v-if="saving" class="save-status">资料保存中...</text>
-          <text v-else-if="profileRefreshing" class="save-status subtle">正在同步最新资料...</text>
+          <view class="card-head-actions">
+            <text v-if="saving" class="save-status">资料保存中...</text>
+            <text v-else-if="profileRefreshing" class="save-status subtle">正在同步最新资料...</text>
+            <button
+              v-if="role === 'teacher'"
+              class="refresh-btn feedback-button"
+              :class="{ 'is-loading': profileRefreshing, 'is-disabled': saving || profileRefreshing }"
+              :disabled="saving || profileRefreshing"
+              @click="refreshProfileFields"
+            >
+              ↻
+            </button>
+          </view>
         </view>
 
         <view class="field">
@@ -39,7 +50,7 @@
             v-model="editForm.real_name"
             :class="['input', { 'input--focused': focusedField === 'real_name' }]"
             :disabled="saving"
-            placeholder="请输入真实姓名"
+            :placeholder="profileRefreshing ? '' : '请输入真实姓名'"
             placeholder-style="color:#94a3b8;"
             :cursor-spacing="32"
             :adjust-position="true"
@@ -54,7 +65,7 @@
             v-model="editForm.location_text"
             :class="['input', { 'input--focused': focusedField === 'location_text' }]"
             :disabled="saving"
-            placeholder="请输入城市或地区"
+            :placeholder="profileRefreshing ? '' : '请输入城市或地区'"
             placeholder-style="color:#94a3b8;"
             :cursor-spacing="32"
             :adjust-position="true"
@@ -370,6 +381,12 @@ export default {
     async loadData() {
       this.syncFormFromSession();
       if (!this.isAuthenticated) return;
+      await this.refreshProfileFields({ silent: true });
+      await this.loadSummary();
+    },
+    async refreshProfileFields({ silent = false } = {}) {
+      if (!this.isAuthenticated) return;
+      if (this.saving || this.profileRefreshing) return;
 
       this.profileRefreshing = true;
       try {
@@ -379,14 +396,17 @@ export default {
         if (rows.length > 0) {
           session.patchMe(rows[0]);
         }
-      } catch (error) {
-        // Ignore and keep the last known profile state.
-      } finally {
         this.syncFormFromSession();
+        if (!silent) {
+          uni.showToast({ title: "资料已刷新", icon: "success" });
+        }
+      } catch (error) {
+        if (!silent) {
+          uni.showToast({ title: "刷新失败", icon: "none" });
+        }
+      } finally {
         this.profileRefreshing = false;
       }
-
-      await this.loadSummary();
     },
     async saveProfile() {
       if (!this.isAuthenticated) {
@@ -406,8 +426,8 @@ export default {
           employer_requirements: this.editForm.employer_requirements,
         });
         session.patchMe(result);
-        await session.refreshMe(true);
         this.syncFormFromSession();
+        this.refreshProfileFields({ silent: true });
         triggerHaptic("success");
         uni.showToast({ title: "保存成功", icon: "success" });
       } catch (error) {
@@ -459,8 +479,8 @@ export default {
   padding: 24rpx;
   box-sizing: border-box;
   background:
-    radial-gradient(circle at 88% 0, rgba(var(--brand-primary-rgb), 0.2), rgba(var(--brand-primary-rgb), 0) 24%),
-    linear-gradient(180deg, #f5efff 0%, var(--brand-page-end-soft) 34%, var(--brand-page-end-soft) 100%);
+    radial-gradient(circle at 88% 0, rgba(var(--brand-primary-rgb), 0.06), rgba(var(--brand-primary-rgb), 0) 24%),
+    linear-gradient(180deg, #faf8fe 0%, #f6f4fa 34%, #f6f4fa 100%);
 }
 
 .hero {
@@ -469,17 +489,18 @@ export default {
   gap: 24rpx;
   padding: 32rpx;
   border-radius: 28rpx;
-  background: var(--brand-gradient);
-  color: #fff;
-  box-shadow: 0 16rpx 36rpx rgba(126, 105, 171, 0.18);
+  background: #fbf9ff;
+  color: #2e1065;
+  border: 2rpx solid rgba(var(--brand-primary-rgb), 0.22);
+  box-shadow: none !important;
 }
 
 .avatar {
   width: 120rpx;
   height: 120rpx;
   border-radius: 9999rpx;
-  background: rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 0 0 2rpx rgba(255, 255, 255, 0.18);
+  background: transparent;
+  box-shadow: inset 0 0 0 2rpx rgba(var(--brand-primary-rgb), 0.25);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -500,7 +521,7 @@ export default {
 
 .subtitle {
   font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.86);
+  color: rgba(46, 16, 101, 0.68);
 }
 
 .card,
@@ -521,6 +542,12 @@ export default {
   justify-content: space-between;
   gap: 16rpx;
   margin-bottom: 16rpx;
+}
+
+.card-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
 }
 
 .save-status {
@@ -644,6 +671,9 @@ export default {
   width: 48%;
   height: 46rpx;
   border-radius: 18rpx;
+  background: transparent !important;
+  border: 1rpx solid rgba(var(--brand-primary-rgb), 0.22) !important;
+  box-shadow: none !important;
 }
 
 .summary-skeleton-label {
@@ -651,6 +681,9 @@ export default {
   height: 28rpx;
   margin-top: 18rpx;
   border-radius: 18rpx;
+  background: transparent !important;
+  border: 1rpx solid rgba(var(--brand-primary-rgb), 0.22) !important;
+  box-shadow: none !important;
 }
 
 .hint-title {
@@ -788,3 +821,29 @@ export default {
   border: 2rpx solid #fecdd3;
 }
 </style>
+
+.refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56rpx;
+  height: 56rpx;
+  min-width: 56rpx;
+  padding: 0;
+  border-radius: 9999rpx;
+  border: 2rpx solid rgba(var(--brand-primary-rgb), 0.2);
+  background: #ffffff;
+  color: #4b5563;
+  font-size: 34rpx;
+  line-height: 1;
+  font-weight: 500;
+}
+
+.refresh-btn.is-loading {
+  opacity: 0.7;
+}
+
+.refresh-btn.is-disabled {
+  opacity: 0.45;
+}
+

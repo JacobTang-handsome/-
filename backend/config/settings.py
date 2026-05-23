@@ -78,9 +78,11 @@ configure_gis_library_paths()
 DJANGO_ENV = os.environ.get("DJANGO_ENV", "development").strip().lower()
 IS_PRODUCTION = DJANGO_ENV == "production"
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-change-in-production")
+SECRET_KEY = os.environ.get(
+    "DJANGO_SECRET_KEY", "dev-only-change-in-production")
 DEBUG = env_bool("DJANGO_DEBUG", not IS_PRODUCTION)
-LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO" if IS_PRODUCTION else "DEBUG").upper()
+LOG_LEVEL = os.environ.get(
+    "LOG_LEVEL", "INFO" if IS_PRODUCTION else "DEBUG").upper()
 
 ALLOWED_HOSTS = env_list(
     "DJANGO_ALLOWED_HOSTS",
@@ -198,8 +200,10 @@ MEDIA_FILE_STORAGE = os.environ.get(
 
 COS_SECRET_ID = os.environ.get("COS_SECRET_ID", "")
 COS_SECRET_KEY = os.environ.get("COS_SECRET_KEY", "")
-COS_PUBLIC_BUCKET = os.environ.get("COS_PUBLIC_BUCKET") or os.environ.get("COS_BUCKET", "")
-COS_PUBLIC_REGION = os.environ.get("COS_PUBLIC_REGION") or os.environ.get("COS_REGION", "")
+COS_PUBLIC_BUCKET = os.environ.get(
+    "COS_PUBLIC_BUCKET") or os.environ.get("COS_BUCKET", "")
+COS_PUBLIC_REGION = os.environ.get(
+    "COS_PUBLIC_REGION") or os.environ.get("COS_REGION", "")
 COS_PUBLIC_BASE_URL = (
     os.environ.get("COS_PUBLIC_BASE_URL")
     or os.environ.get("COS_BASE_URL", "")
@@ -235,25 +239,32 @@ STORAGES = {
     },
 }
 
-WECHAT_MINI_APPID = os.environ.get("WECHAT_MINI_APPID") or os.environ.get("WECHAT_APPID", "")
-WECHAT_MINI_SECRET = os.environ.get("WECHAT_MINI_SECRET") or os.environ.get("WECHAT_SECRET", "")
+WECHAT_MINI_APPID = os.environ.get(
+    "WECHAT_MINI_APPID") or os.environ.get("WECHAT_APPID", "")
+WECHAT_MINI_SECRET = os.environ.get(
+    "WECHAT_MINI_SECRET") or os.environ.get("WECHAT_SECRET", "")
 WECHAT_MOCK_LOGIN = env_bool("WECHAT_MOCK_LOGIN", False)
 WECHAT_CONTENT_SECURITY_ENABLED = env_bool(
     "WECHAT_CONTENT_SECURITY_ENABLED",
     bool(WECHAT_MINI_APPID and WECHAT_MINI_SECRET),
 )
 WECHAT_API_TIMEOUT_SECONDS = env_int("WECHAT_API_TIMEOUT_SECONDS", 10)
-WECHAT_PAY_MODE = os.environ.get("WECHAT_PAY_MODE", "mock" if not IS_PRODUCTION else "wechat").strip().lower()
-WECHAT_PAY_MCH_ID = os.environ.get("WECHAT_PAY_MCH_ID") or os.environ.get("WECHAT_MCH_ID", "")
+WECHAT_PAY_MODE = os.environ.get(
+    "WECHAT_PAY_MODE", "mock" if not IS_PRODUCTION else "wechat").strip().lower()
+WECHAT_PAY_MCH_ID = os.environ.get(
+    "WECHAT_PAY_MCH_ID") or os.environ.get("WECHAT_MCH_ID", "")
 WECHAT_PAY_SERIAL_NO = os.environ.get("WECHAT_PAY_SERIAL_NO", "")
 WECHAT_PAY_PRIVATE_KEY_PATH = os.environ.get("WECHAT_PAY_PRIVATE_KEY_PATH", "")
-WECHAT_PAY_PLATFORM_CERT_PATH = os.environ.get("WECHAT_PAY_PLATFORM_CERT_PATH", "")
+WECHAT_PAY_PLATFORM_CERT_PATH = os.environ.get(
+    "WECHAT_PAY_PLATFORM_CERT_PATH", "")
 WECHAT_PAY_PUBLIC_KEY_ID = os.environ.get("WECHAT_PAY_PUBLIC_KEY_ID", "")
 WECHAT_PAY_PUBLIC_KEY_PATH = os.environ.get("WECHAT_PAY_PUBLIC_KEY_PATH", "")
-WECHAT_PAY_API_V3_KEY = os.environ.get("WECHAT_PAY_API_V3_KEY") or os.environ.get("WECHAT_PAY_KEY", "")
+WECHAT_PAY_API_V3_KEY = os.environ.get(
+    "WECHAT_PAY_API_V3_KEY") or os.environ.get("WECHAT_PAY_KEY", "")
 WECHAT_PAY_CERT = os.environ.get("WECHAT_PAY_CERT", "")
 WECHAT_PAY_NOTIFY_URL = os.environ.get("WECHAT_PAY_NOTIFY_URL", "")
-WECHAT_PAY_REFUND_NOTIFY_URL = os.environ.get("WECHAT_PAY_REFUND_NOTIFY_URL", "")
+WECHAT_PAY_REFUND_NOTIFY_URL = os.environ.get(
+    "WECHAT_PAY_REFUND_NOTIFY_URL", "")
 SMS_DELIVERY_BACKEND = os.environ.get("SMS_DELIVERY_BACKEND", "console")
 TENCENT_SMS_SECRET_ID = os.environ.get("TENCENT_SMS_SECRET_ID", "")
 TENCENT_SMS_SECRET_KEY = os.environ.get("TENCENT_SMS_SECRET_KEY", "")
@@ -261,10 +272,13 @@ TENCENT_SMS_SDK_APP_ID = os.environ.get("TENCENT_SMS_SDK_APP_ID", "")
 TENCENT_SMS_SIGN_NAME = os.environ.get("TENCENT_SMS_SIGN_NAME", "")
 TENCENT_SMS_TEMPLATE_ID = os.environ.get("TENCENT_SMS_TEMPLATE_ID", "")
 TENCENT_SMS_REGION = os.environ.get("TENCENT_SMS_REGION", "ap-guangzhou")
-TENCENT_SMS_ENDPOINT = os.environ.get("TENCENT_SMS_ENDPOINT", "sms.tencentcloudapi.com")
-TENCENT_SMS_API_VERSION = os.environ.get("TENCENT_SMS_API_VERSION", "2021-01-11")
+TENCENT_SMS_ENDPOINT = os.environ.get(
+    "TENCENT_SMS_ENDPOINT", "sms.tencentcloudapi.com")
+TENCENT_SMS_API_VERSION = os.environ.get(
+    "TENCENT_SMS_API_VERSION", "2021-01-11")
 TENCENT_SMS_IS_INTERNATIONAL = env_bool("TENCENT_SMS_IS_INTERNATIONAL", False)
-TENCENT_SMS_TEMPLATE_PARAMS = env_list("TENCENT_SMS_TEMPLATE_PARAMS", "code,ttl_minutes")
+TENCENT_SMS_TEMPLATE_PARAMS = env_list(
+    "TENCENT_SMS_TEMPLATE_PARAMS", "code,ttl_minutes")
 TENCENT_MAP_KEY = os.environ.get("TENCENT_MAP_KEY", "")
 TENCENT_MAP_TIMEOUT_SECONDS = env_int("TENCENT_MAP_TIMEOUT_SECONDS", 6)
 
@@ -325,8 +339,10 @@ else:
         }
     }
 
-CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", REDIS_URL or "memory://")
-CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", REDIS_URL or "cache+memory://")
+CELERY_BROKER_URL = os.environ.get(
+    "CELERY_BROKER_URL", REDIS_URL or "memory://")
+CELERY_RESULT_BACKEND = os.environ.get(
+    "CELERY_RESULT_BACKEND", REDIS_URL or "cache+memory://")
 CELERY_TASK_ALWAYS_EAGER = env_bool("CELERY_TASK_ALWAYS_EAGER", DEBUG)
 CELERY_TASK_EAGER_PROPAGATES = True
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
@@ -350,7 +366,8 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 
-WHITENOISE_MAX_AGE = env_int("WHITENOISE_MAX_AGE", 31536000 if IS_PRODUCTION else 0)
+WHITENOISE_MAX_AGE = env_int(
+    "WHITENOISE_MAX_AGE", 31536000 if IS_PRODUCTION else 0)
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = env_bool("DJANGO_USE_X_FORWARDED_HOST", False)
@@ -386,3 +403,7 @@ LOGGING = {
 }
 
 validate_runtime_configuration(globals())
+# --- Nginx 与 HTTPS 代理信任配置 ---
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+USE_X_FORWARDED_HOST = True
+CSRF_TRUSTED_ORIGINS = ['https://api.ygtutor.cn', 'https://ygtutor.cn']

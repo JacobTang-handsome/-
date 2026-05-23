@@ -1,8 +1,10 @@
 import logging
+import hashlib
 
 import requests
 from django.conf import settings
 from django.db.models import Sum
+from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -25,10 +27,11 @@ from .auth_services import (
     set_user_phone_binding,
     verify_phone_code,
 )
-from .models import CustomUser, PhoneVerificationCode
+from .models import CustomUser, MediaAuditRecord, PhoneVerificationCode
 from .platform import get_platform_settings, get_public_platform_settings_summary
 from .referrals import get_or_create_referral_qr_url
 from .serializers import UserSerializer
+from .tasks import handle_media_audit_result_task
 
 logger = logging.getLogger(__name__)
 
@@ -404,3 +407,97 @@ class ReferralMeView(APIView):
                 ],
             }
         )
+
+
+class WeChatMediaAuditCallbackView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        signature = str(request.query_params.get('signature') or '').strip()
+        timestamp = str(request.query_params.get('timestamp') or '').strip()
+        nonce = str(request.query_params.get('nonce') or '').strip()
+        echostr = str(request.query_params.get('echostr') or '')
+        token = str(getattr(settings, 'WECHAT_MSG_PUSH_TOKEN', '') or '').strip()
+
+        if not signature or not timestamp or not nonce or not token:
+            return HttpResponse('invalid signature', status=403, content_type='text/plain; charset=utf-8')
+
+        raw = ''.join(sorted([token, timestamp, nonce]))
+        digest = hashlib.sha1(raw.encode('utf-8')).hexdigest()
+        if digest != signature:
+            logger.warning('WeChat media audit webhook signature mismatch.')
+            return HttpResponse('invalid signature', status=403, content_type='text/plain; charset=utf-8')
+
+        return HttpResponse(echostr, content_type='text/plain; charset=utf-8')
+
+    def post(self, request):
+        payload = request.data if isinstance(request.data, dict) else {}
+        trace_id = self._extract_trace_id(payload)
+        suggest = self._extract_suggest(payload)
+        label = self._extract_label(payload)
+
+        if not trace_id:
+            logger.warning('WeChat media audit callback missing trace_id: %s', payload)
+            return Response({'success': True})
+
+        record = MediaAuditRecord.objects.filter(trace_id=trace_id).first()
+        if record:
+            update_fields = ['callback_payload', 'updated_at']
+            record.callback_payload = payload
+            if label:
+                record.label = label
+                update_fields.append('label')
+            if suggest == 'pass':
+                record.audit_status = MediaAuditRecord.AuditStatus.APPROVED
+                record.err_msg = ''
+                update_fields.extend(['audit_status', 'err_msg'])
+            elif suggest == 'risky':
+                record.audit_status = MediaAuditRecord.AuditStatus.REJECTED
+                record.err_msg = self._extract_error_message(payload) or 'risky'
+                update_fields.extend(['audit_status', 'err_msg'])
+            record.save(update_fields=list(dict.fromkeys(update_fields)))
+
+        handle_media_audit_result_task.delay(
+            trace_id=trace_id,
+            suggest=suggest,
+            label=label,
+            payload=payload,
+        )
+        return Response({'success': True})
+
+    def _extract_trace_id(self, payload):
+        return str(
+            payload.get('trace_id')
+            or payload.get('TraceId')
+            or payload.get('traceId')
+            or ''
+        ).strip()
+
+    def _extract_suggest(self, payload):
+        result = payload.get('result') or {}
+        detail = payload.get('detail') or []
+        suggest = (
+            result.get('suggest')
+            or payload.get('suggest')
+            or (detail[0].get('suggest') if detail and isinstance(detail[0], dict) else '')
+        )
+        return str(suggest or '').strip().lower()
+
+    def _extract_label(self, payload):
+        result = payload.get('result') or {}
+        detail = payload.get('detail') or []
+        label = (
+            result.get('label')
+            or payload.get('label')
+            or (detail[0].get('label') if detail and isinstance(detail[0], dict) else '')
+        )
+        return str(label or '').strip()
+
+    def _extract_error_message(self, payload):
+        return str(
+            payload.get('err_msg')
+            or payload.get('errmsg')
+            or payload.get('errMsg')
+            or ''
+        ).strip()
