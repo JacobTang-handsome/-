@@ -13,6 +13,7 @@ from transactions.services import assert_daily_action_limit, record_risk_event
 from users.models import CustomUser
 from users.platform import get_platform_settings
 from users.wechat_security import ensure_no_public_contact_info, ensure_text_fields_safe
+from users.tasks import submit_post_media_audits_task
 
 from .models import Post
 from .query import annotate_post_queryset, bump_post_list_cache_version, get_post_list_cache_key, get_post_list_cache_ttl
@@ -113,10 +114,11 @@ class PostViewSet(viewsets.ModelViewSet):
         def pick(field_name, default=''):
             if field_name in validated_data:
                 return validated_data.get(field_name)
-            if instance is not None:
-                return getattr(instance, field_name, default)
-            return default
+        if instance is not None:
+            return getattr(instance, field_name, default)
+        return default
 
+        openid = getattr(self.request.user, 'wechat_openid', '')
         fields = {
             'subject': pick('subject'),
             'content': pick('content'),
@@ -126,8 +128,18 @@ class PostViewSet(viewsets.ModelViewSet):
             'subject_tag': pick('subject_tag'),
             'goal_text': pick('goal_text'),
         }
-        ensure_text_fields_safe(fields)
+        ensure_text_fields_safe(fields, openid=openid)
         ensure_no_public_contact_info(fields)
+
+    def _queue_post_media_audit(self, post, serializer):
+        image_urls = serializer.validated_data.get('image_urls') or []
+        if not image_urls:
+            return
+        submit_post_media_audits_task.delay(
+            post_id=post.id,
+            openid=self.request.user.wechat_openid,
+            image_urls=image_urls,
+        )
 
     def perform_create(self, serializer):
         self._ensure_can_publish()
@@ -147,6 +159,7 @@ class PostViewSet(viewsets.ModelViewSet):
             reviewed_at=None if platform_settings.require_post_review else timezone.now(),
             is_active=not platform_settings.require_post_review,
         )
+        self._queue_post_media_audit(post, serializer)
         touch_user_activity(self.request.user)
         record_risk_event(user=self.request.user, event_type=RiskEvent.EventType.POST_CREATE, request=self.request, metadata={'post_id': post.id})
         bump_post_list_cache_version()
@@ -180,6 +193,7 @@ class PostViewSet(viewsets.ModelViewSet):
             reviewed_at=None if platform_settings.require_post_review else timezone.now(),
             is_active=not platform_settings.require_post_review,
         )
+        self._queue_post_media_audit(post, serializer)
         touch_user_activity(self.request.user)
         record_risk_event(user=self.request.user, event_type=RiskEvent.EventType.POST_UPDATE, request=self.request, metadata={'post_id': post.id})
         bump_post_list_cache_version()

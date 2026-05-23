@@ -2,11 +2,13 @@ from celery import shared_task
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
+from files.models import FileAsset
 from posts.models import Post
 from profiles.models import Resume
 from transactions.services import recompute_user_metrics
 from users.ranking import process_pending_teacher_score_jobs
 from users.models import MediaAuditRecord
+from users.wechat_security import DEFAULT_WECHAT_SECURITY_SCENE, media_check_async_v2
 
 
 User = get_user_model()
@@ -21,6 +23,70 @@ def recompute_user_metrics_task(*, user_id):
 @shared_task(name='users.process_teacher_score_jobs')
 def process_teacher_score_jobs_task(*, limit=50):
     return process_pending_teacher_score_jobs(limit=limit)
+
+
+@shared_task(name='users.submit_post_media_audits')
+def submit_post_media_audits_task(*, post_id, openid, image_urls, scene=DEFAULT_WECHAT_SECURITY_SCENE):
+    post = Post.objects.filter(pk=post_id).first()
+    if not post or not openid:
+        return {'submitted': 0, 'reason': 'post_or_openid_missing'}
+
+    urls = []
+    for raw_url in image_urls or []:
+        normalized = str(raw_url or '').strip()
+        if normalized and normalized not in urls:
+            urls.append(normalized)
+
+    existing_records = {
+        record.media_url: record
+        for record in MediaAuditRecord.objects.filter(
+            target_type='post',
+            target_id=str(post_id),
+        )
+    }
+
+    submitted = 0
+    for media_url in urls:
+        record = existing_records.get(media_url)
+        if record is None:
+            file_asset = FileAsset.objects.filter(file_url=media_url, owner_user=post.author).first()
+            record = MediaAuditRecord.objects.create(
+                trace_id=f'pending-post-{post_id}-{submitted}-{abs(hash(media_url))}',
+                media_url=media_url,
+                openid=openid,
+                scene=scene,
+                target_type='post',
+                target_id=str(post_id),
+                audit_status=MediaAuditRecord.AuditStatus.PENDING,
+                err_msg='awaiting_wechat_submission',
+                label=file_asset.file_type if file_asset else '',
+            )
+
+        payload = media_check_async_v2(
+            openid=openid,
+            media_url=media_url,
+            media_type=2,
+            scene=scene,
+        )
+        trace_id = str(payload.get('trace_id') or payload.get('traceId') or '').strip()
+        if trace_id:
+            record.trace_id = trace_id
+        record.audit_status = MediaAuditRecord.AuditStatus.PENDING
+        record.err_msg = ''
+        record.callback_payload = payload
+        record.save(update_fields=['trace_id', 'audit_status', 'err_msg', 'callback_payload', 'updated_at'])
+        submitted += 1
+
+    if urls:
+        post.is_active = False
+        if post.review_status == Post.ReviewStatus.APPROVED:
+            post.review_status = Post.ReviewStatus.PENDING_REVIEW
+            post.review_note = 'Post images are pending WeChat media audit.'
+            post.save(update_fields=['is_active', 'review_status', 'review_note', 'updated_at'])
+        else:
+            post.save(update_fields=['is_active', 'updated_at'])
+
+    return {'submitted': submitted, 'post_id': post_id}
 
 
 @shared_task(name='users.handle_media_audit_result')

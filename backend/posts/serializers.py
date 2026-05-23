@@ -3,6 +3,7 @@ from rest_framework import serializers
 
 from locations.utils import apply_location_dto, parse_location_dto, serialize_point
 from profiles.models import UserProfile
+from users.models import MediaAuditRecord
 from .models import Post
 
 
@@ -22,6 +23,14 @@ class PostSerializer(serializers.ModelSerializer):
     location = serializers.SerializerMethodField()
     selected_location = serializers.DictField(write_only=True, required=False)
     save_default_location = serializers.BooleanField(write_only=True, required=False, default=False)
+    image_urls = serializers.ListField(
+        child=serializers.URLField(max_length=1024),
+        write_only=True,
+        required=False,
+        default=list,
+    )
+    is_audited = serializers.SerializerMethodField()
+    media_audit_status = serializers.SerializerMethodField()
 
     class Meta:
         model = Post
@@ -48,6 +57,7 @@ class PostSerializer(serializers.ModelSerializer):
             "location_provider",
             "selected_location",
             "save_default_location",
+            "image_urls",
             "subject_tag",
             "goal_text",
             "show_verification_tag",
@@ -55,6 +65,8 @@ class PostSerializer(serializers.ModelSerializer):
             "active_candidate_count",
             "viewer_intent_status",
             "has_active_order",
+            "is_audited",
+            "media_audit_status",
             "is_active",
             "created_at",
             "updated_at",
@@ -103,6 +115,7 @@ class PostSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         location_payload = validated_data.pop("selected_location", None)
         save_default_location = validated_data.pop("save_default_location", False)
+        validated_data.pop("image_urls", None)
         post = super().create(validated_data)
         if location_payload:
             apply_location_dto(post, location_payload)
@@ -115,6 +128,7 @@ class PostSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         location_payload = validated_data.pop("selected_location", None)
         save_default_location = validated_data.pop("save_default_location", False)
+        validated_data.pop("image_urls", None)
         post = super().update(instance, validated_data)
         if location_payload:
             apply_location_dto(post, location_payload)
@@ -174,3 +188,29 @@ class PostSerializer(serializers.ModelSerializer):
         from transactions.services import ACTIVE_ORDER_STATUSES
 
         return obj.match_orders.filter(status__in=ACTIVE_ORDER_STATUSES).exists()
+
+    def get_is_audited(self, obj):
+        records = list(
+            MediaAuditRecord.objects.filter(
+                target_type='post',
+                target_id=str(obj.id),
+            ).values_list('audit_status', flat=True)
+        )
+        if not records:
+            return True
+        return all(status == MediaAuditRecord.AuditStatus.APPROVED for status in records)
+
+    def get_media_audit_status(self, obj):
+        statuses = list(
+            MediaAuditRecord.objects.filter(
+                target_type='post',
+                target_id=str(obj.id),
+            ).values_list('audit_status', flat=True)
+        )
+        if not statuses:
+            return 'approved'
+        if any(status == MediaAuditRecord.AuditStatus.REJECTED for status in statuses):
+            return 'rejected'
+        if all(status == MediaAuditRecord.AuditStatus.APPROVED for status in statuses):
+            return 'approved'
+        return 'pending'
