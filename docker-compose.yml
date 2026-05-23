@@ -50,7 +50,7 @@ services:
       MEDIA_FILE_STORAGE: ${MEDIA_FILE_STORAGE:-local}
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
     ports:
-      - "80:80"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./backend:/app
 
