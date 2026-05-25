@@ -8,10 +8,10 @@ function envFlag(value, defaultValue) {
   return !['0', 'false', 'no', 'off'].includes(value.toLowerCase());
 }
 
-// Default to localhost for desktop preview, but allow local env overrides for
-// LAN real-device debugging or a deployed backend.
-export const API_BASE_URL = envApiBaseUrl || 'http://127.0.0.1:8000';
-export const LOCAL_DEV_API_BASE_URL = 'http://127.0.0.1:8000';
+// Default to the deployed API so non-local builds and devtools do not fall back
+// to an unreachable loopback address.
+export const API_BASE_URL = envApiBaseUrl || 'https://api.ygtutor.cn';
+export const LOCAL_DEV_API_BASE_URL = envApiBaseUrl || 'https://api.ygtutor.cn';
 
 // Prefer WeChat cloud hosting internal access for the mini program runtime.
 export const USE_WECHAT_CLOUD_CONTAINER = envFlag(envUseCloudContainer, true);

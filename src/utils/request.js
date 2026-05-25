@@ -4,6 +4,7 @@ import { clearTokens, getAccessToken, getRefreshToken, setTokens } from './token
 
 let refreshPromise = null;
 let resolvedDevtoolsBaseUrl = '';
+const REQUEST_TIMEOUT_MS = 15000;
 
 function isWeChatDevtools() {
   try {
@@ -22,10 +23,10 @@ function getOrderedBaseUrls() {
     return [API_BASE_URL];
   }
 
-  const preferredBaseUrl = resolvedDevtoolsBaseUrl || LOCAL_DEV_API_BASE_URL;
-  const fallbackBaseUrl = preferredBaseUrl === LOCAL_DEV_API_BASE_URL
-    ? API_BASE_URL
-    : LOCAL_DEV_API_BASE_URL;
+  const preferredBaseUrl = resolvedDevtoolsBaseUrl || API_BASE_URL;
+  const fallbackBaseUrl = preferredBaseUrl === API_BASE_URL
+    ? LOCAL_DEV_API_BASE_URL
+    : API_BASE_URL;
 
   return [preferredBaseUrl, fallbackBaseUrl];
 }
@@ -49,13 +50,37 @@ function recordResolvedBaseUrl(requestUrl) {
 
 function doHttpRequest({ url, method, data, header }) {
   return new Promise((resolve, reject) => {
+    const startedAt = Date.now();
+    console.log('[request] start', {
+      url,
+      method,
+      timeout: REQUEST_TIMEOUT_MS,
+      data,
+    });
     uni.request({
       url,
       method,
       data,
       header,
-      success: (res) => resolve(res),
-      fail: (err) => reject(err),
+      timeout: REQUEST_TIMEOUT_MS,
+      success: (res) => {
+        console.log('[request] success', {
+          url,
+          method,
+          statusCode: res?.statusCode,
+          durationMs: Date.now() - startedAt,
+        });
+        resolve(res);
+      },
+      fail: (err) => {
+        console.error('[request] fail', {
+          url,
+          method,
+          durationMs: Date.now() - startedAt,
+          error: err,
+        });
+        reject(err);
+      },
     });
   });
 }
@@ -67,8 +92,18 @@ async function requestViaHttp({ url, method, data, header }) {
 
   let response = null;
   let lastRequestError = null;
+  const candidateUrls = getCandidateUrls(url);
 
-  for (const requestUrl of getCandidateUrls(url)) {
+  console.log('[request] candidates', {
+    originalUrl: url,
+    method,
+    candidateUrls,
+    apiBaseUrl: API_BASE_URL,
+    localDevApiBaseUrl: LOCAL_DEV_API_BASE_URL,
+    isDevtools: isWeChatDevtools(),
+  });
+
+  for (const requestUrl of candidateUrls) {
     try {
       response = await doHttpRequest({
         url: requestUrl,
@@ -92,6 +127,10 @@ async function requestViaHttp({ url, method, data, header }) {
 
 async function executeRequest({ url, method, data, header }) {
   if (canUseCloudContainer() && !url.startsWith('http')) {
+    console.log('[request] use cloud container', {
+      url,
+      method,
+    });
     return callCloudContainer({
       path: url,
       method,
@@ -200,6 +239,12 @@ export async function request(options) {
     return headers;
   };
 
+  console.log('[request] request()', {
+    url,
+    method,
+    data,
+  });
+
   let response = await executeRequest({
     url,
     method,
@@ -226,5 +271,11 @@ export async function request(options) {
     return response.data;
   }
 
+  console.error('[request] non-2xx response', {
+    url,
+    method,
+    statusCode: response?.statusCode,
+    data: response?.data,
+  });
   throw new Error(extractErrorMessage(response));
 }

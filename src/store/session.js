@@ -90,12 +90,17 @@ async function refreshPlatformSettings(force = false) {
 
   state.platformSettingsLoading = true;
   state.platformSettingsError = '';
+  console.log('[session] refreshPlatformSettings start', {
+    force,
+  });
   platformSettingsPromise = getPublicPlatformSettings()
     .then((payload) => {
+      console.log('[session] refreshPlatformSettings success', payload);
       state.platformSettingsError = '';
       return mergePlatformSettings(payload);
     })
     .catch((error) => {
+      console.error('[session] refreshPlatformSettings fail', error);
       state.platformSettingsError = error?.message || 'Platform settings load failed';
       mergePlatformSettings();
       throw error;
@@ -217,6 +222,7 @@ function logout() {
 async function initSession() {
   if (state.initialized) return;
 
+  console.log('[session] initSession start');
   loadHapticsPreference();
   syncAuthFlag();
 
@@ -227,6 +233,7 @@ async function initSession() {
   ]);
 
   state.initialized = true;
+  console.log('[session] initSession completed');
 }
 
 export function useSessionStore() {

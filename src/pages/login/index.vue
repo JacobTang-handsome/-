@@ -254,9 +254,13 @@ export default {
     this.clearCountdownTimer();
   },
   onLoad(query) {
+    console.log('Login page onLoad', query || {});
     this.referralCode = captureReferralCode(query || {}) || getPendingReferralCode();
   },
   onShow() {
+    console.log('Login page onShow', {
+      referralCode: getPendingReferralCode(),
+    });
     this.referralCode = getPendingReferralCode();
     session.refreshPlatformSettings(true).catch((error) => {
       console.error("Login page refreshPlatformSettings failed", error);

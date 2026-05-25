@@ -5,6 +5,7 @@ import { captureReferralFromLaunchOptions } from './utils/share';
 
 export default {
   async onLaunch(options) {
+    console.log('App onLaunch start', options || {});
     captureReferralFromLaunchOptions(options || {});
 
     try {

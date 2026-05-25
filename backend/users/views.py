@@ -1,5 +1,6 @@
 import logging
 import hashlib
+import time
 
 import requests
 from django.conf import settings
@@ -82,7 +83,14 @@ class PlatformSettingsPublicView(APIView):
     authentication_classes = []
 
     def get(self, request):
-        return Response(get_public_platform_settings_summary())
+        started_at = time.perf_counter()
+        logger.info('platform_settings_view:get start path=%s', request.get_full_path())
+        payload = get_public_platform_settings_summary()
+        logger.info(
+            'platform_settings_view:get done duration_ms=%.2f',
+            (time.perf_counter() - started_at) * 1000,
+        )
+        return Response(payload)
 
 
 class PhoneRequestCodeView(APIView):
