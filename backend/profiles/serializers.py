@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from locations.utils import apply_location_dto, parse_location_dto, serialize_point
+from locations.utils import apply_location_dto, parse_location_dto, serialize_location
 from .models import Resume, UserProfile
 from users.models import CustomUser
 
@@ -18,11 +18,13 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "real_name",
             "chsi_code",
             "is_chsi_verified",
+            "location_province",
+            "location_city",
+            "location_district",
+            "location_street",
+            "location_subway_station",
+            "location_subway_line",
             "location_text",
-            "location_poi_name",
-            "location_address",
-            "location_source",
-            "location_provider",
             "employer_student_grade",
             "employer_target_subject",
             "employer_budget_note",
@@ -58,7 +60,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
         return instance
 
     def get_location(self, obj):
-        return serialize_point(obj.location)
+        return serialize_location(obj)
 
 
 class ResumeSerializer(serializers.ModelSerializer):
@@ -146,11 +148,13 @@ class PublicProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserProfile
         fields = [
+            "location_province",
+            "location_city",
+            "location_district",
+            "location_street",
+            "location_subway_station",
+            "location_subway_line",
             "location_text",
-            "location_poi_name",
-            "location_address",
-            "location_source",
-            "location_provider",
             "location",
             "employer_student_grade",
             "employer_target_subject",
@@ -160,7 +164,7 @@ class PublicProfileSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_location(self, obj):
-        return serialize_point(obj.location)
+        return serialize_location(obj)
 
 
 class PublicResumeSerializer(serializers.ModelSerializer):

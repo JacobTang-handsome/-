@@ -8,13 +8,6 @@ class Post(models.Model):
         PARENT = "parent", "家长/学生找老师"
         STUDENT = "student", "老师找家长/学生"
 
-    class LocationSource(models.TextChoices):
-        CURRENT = "current", "当前位置"
-        SEARCH = "search", "搜索地点"
-
-    class LocationProvider(models.TextChoices):
-        TENCENT = "tencent", "腾讯地图"
-
     class ReviewStatus(models.TextChoices):
         PENDING_REVIEW = "pending_review", "待审核"
         APPROVED = "approved", "已通过"
@@ -32,23 +25,13 @@ class Post(models.Model):
     subject = models.CharField(max_length=50, db_index=True, verbose_name="标题")
     content = models.TextField(verbose_name="内容")
     location = gis_models.PointField(geography=True, null=True, blank=True, db_index=True, verbose_name="位置")
-    location_text = models.CharField(max_length=120, blank=True, default="", verbose_name="地区标签")
-    location_poi_name = models.CharField(max_length=120, blank=True, default="", verbose_name="地点名称")
-    location_address = models.CharField(max_length=255, blank=True, default="", verbose_name="完整地址")
-    location_source = models.CharField(
-        max_length=20,
-        choices=LocationSource.choices,
-        blank=True,
-        default="",
-        verbose_name="位置来源",
-    )
-    location_provider = models.CharField(
-        max_length=20,
-        choices=LocationProvider.choices,
-        blank=True,
-        default="",
-        verbose_name="位置服务商",
-    )
+    location_province = models.CharField(max_length=60, blank=True, default="", verbose_name="省份")
+    location_city = models.CharField(max_length=60, blank=True, default="", verbose_name="城市")
+    location_district = models.CharField(max_length=60, blank=True, default="", verbose_name="区县")
+    location_street = models.CharField(max_length=120, blank=True, default="", verbose_name="街道")
+    location_subway_station = models.CharField(max_length=120, blank=True, default="", verbose_name="地铁站")
+    location_subway_line = models.CharField(max_length=120, blank=True, default="", verbose_name="地铁线")
+    location_text = models.CharField(max_length=120, blank=True, default="", verbose_name="详细位置描述")
     subject_tag = models.CharField(max_length=60, blank=True, default="", verbose_name="科目标签")
     goal_text = models.CharField(max_length=60, blank=True, default="", verbose_name="方向标签")
     show_verification_tag = models.BooleanField(default=False, verbose_name="显示学历认证标签")
@@ -73,6 +56,9 @@ class Post(models.Model):
             models.Index(fields=["author"], name="post_author_idx"),
             models.Index(fields=["post_type"], name="post_type_idx"),
             models.Index(fields=["subject"], name="post_subject_idx"),
+            models.Index(fields=["location_city"], name="post_city_idx"),
+            models.Index(fields=["location_district"], name="post_district_idx"),
+            models.Index(fields=["location_subway_station"], name="post_subway_idx"),
             models.Index(fields=["location_text"], name="post_area_idx"),
             models.Index(fields=["review_status"], name="post_status_idx"),
             models.Index(fields=["created_at"], name="post_created_idx"),

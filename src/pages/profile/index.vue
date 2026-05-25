@@ -62,15 +62,55 @@
         <view class="field">
           <text class="label">所在地区</text>
           <input
-            v-model="editForm.location_text"
-            :class="['input', { 'input--focused': focusedField === 'location_text' }]"
+            v-model="editForm.location_province"
+            :class="['input', { 'input--focused': focusedField === 'location_province' }]"
             :disabled="saving"
-            :placeholder="profileRefreshing ? '' : '请输入城市或地区'"
+            :placeholder="profileRefreshing ? '' : '省份，例如：广东省'"
             placeholder-style="color:#94a3b8;"
-            :cursor-spacing="32"
-            :adjust-position="true"
-            @focus="setFocusedField('location_text')"
+            @focus="setFocusedField('location_province')"
             @blur="clearFocusedField"
+          />
+          <input
+            v-model="editForm.location_city"
+            class="input region-input"
+            :disabled="saving"
+            placeholder="城市，例如：深圳市"
+            placeholder-style="color:#94a3b8;"
+          />
+          <input
+            v-model="editForm.location_district"
+            class="input region-input"
+            :disabled="saving"
+            placeholder="区县，例如：南山区"
+            placeholder-style="color:#94a3b8;"
+          />
+          <input
+            v-model="editForm.location_street"
+            class="input region-input"
+            :disabled="saving"
+            placeholder="街道（可选）"
+            placeholder-style="color:#94a3b8;"
+          />
+          <input
+            v-model="editForm.location_subway_station"
+            class="input region-input"
+            :disabled="saving"
+            placeholder="地铁站（可选）"
+            placeholder-style="color:#94a3b8;"
+          />
+          <input
+            v-model="editForm.location_subway_line"
+            class="input region-input"
+            :disabled="saving"
+            placeholder="地铁线（可选）"
+            placeholder-style="color:#94a3b8;"
+          />
+          <input
+            v-model="editForm.location_text"
+            class="input region-input"
+            :disabled="saving"
+            placeholder="详细地点描述，例如：万象天地附近"
+            placeholder-style="color:#94a3b8;"
           />
         </view>
 
@@ -250,6 +290,12 @@ export default {
       focusedField: "",
       editForm: {
         real_name: "",
+        location_province: "",
+        location_city: "",
+        location_district: "",
+        location_street: "",
+        location_subway_station: "",
+        location_subway_line: "",
         location_text: "",
         employer_student_grade: "",
         employer_target_subject: "",
@@ -347,6 +393,12 @@ export default {
     },
     syncFormFromSession() {
       this.editForm.real_name = this.me.real_name || "";
+      this.editForm.location_province = this.me.location_province || "";
+      this.editForm.location_city = this.me.location_city || "";
+      this.editForm.location_district = this.me.location_district || "";
+      this.editForm.location_street = this.me.location_street || "";
+      this.editForm.location_subway_station = this.me.location_subway_station || "";
+      this.editForm.location_subway_line = this.me.location_subway_line || "";
       this.editForm.location_text = this.me.location_text || "";
       this.editForm.employer_student_grade = this.me.employer_student_grade || "";
       this.editForm.employer_target_subject = this.me.employer_target_subject || "";
@@ -419,6 +471,12 @@ export default {
       try {
         const result = await upsertMyProfile({
           real_name: this.editForm.real_name,
+          location_province: this.editForm.location_province,
+          location_city: this.editForm.location_city,
+          location_district: this.editForm.location_district,
+          location_street: this.editForm.location_street,
+          location_subway_station: this.editForm.location_subway_station,
+          location_subway_line: this.editForm.location_subway_line,
           location_text: this.editForm.location_text,
           employer_student_grade: this.editForm.employer_student_grade,
           employer_target_subject: this.editForm.employer_target_subject,
@@ -617,6 +675,10 @@ export default {
 .textarea {
   min-height: 180rpx;
   padding-top: 24rpx;
+}
+
+.region-input {
+  margin-top: 12rpx;
 }
 
 .save-btn {
@@ -820,8 +882,6 @@ export default {
   color: #be123c;
   border: 2rpx solid #fecdd3;
 }
-</style>
-
 .refresh-btn {
   display: inline-flex;
   align-items: center;
@@ -846,4 +906,4 @@ export default {
 .refresh-btn.is-disabled {
   opacity: 0.45;
 }
-
+</style>

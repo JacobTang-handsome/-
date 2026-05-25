@@ -57,6 +57,18 @@ class PostViewSet(viewsets.ModelViewSet):
         if search:
             queryset = queryset.filter(Q(subject__icontains=search) | Q(content__icontains=search))
 
+        city = (self.request.query_params.get('city') or '').strip()
+        if city:
+            queryset = queryset.filter(location_city=city)
+
+        district = (self.request.query_params.get('district') or '').strip()
+        if district:
+            queryset = queryset.filter(location_district=district)
+
+        subway_station = (self.request.query_params.get('subway_station') or '').strip()
+        if subway_station:
+            queryset = queryset.filter(location_subway_station=subway_station)
+
         queryset = annotate_post_queryset(queryset, viewer=self.request.user)
 
         if mine == '1':
@@ -122,9 +134,13 @@ class PostViewSet(viewsets.ModelViewSet):
         fields = {
             'subject': pick('subject'),
             'content': pick('content'),
-            'location_text': selected_location.get('text') or pick('location_text'),
-            'location_poi_name': selected_location.get('poi_name') or pick('location_poi_name'),
-            'location_address': selected_location.get('address') or pick('location_address'),
+            'location_province': selected_location.get('province') or pick('location_province'),
+            'location_city': selected_location.get('city') or pick('location_city'),
+            'location_district': selected_location.get('district') or pick('location_district'),
+            'location_street': selected_location.get('street') or pick('location_street'),
+            'location_subway_station': selected_location.get('subway_station') or pick('location_subway_station'),
+            'location_subway_line': selected_location.get('subway_line') or pick('location_subway_line'),
+            'location_text': selected_location.get('location_text') or pick('location_text'),
             'subject_tag': pick('subject_tag'),
             'goal_text': pick('goal_text'),
         }

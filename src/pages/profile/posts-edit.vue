@@ -6,8 +6,8 @@
     </view>
 
     <view v-if="isPublishBlocked" class="state-box feedback-card">
-      <text class="state-title">请先完善资料再发布</text>
-      <text class="state-subtitle">当前缺少：{{ missingFieldsText }}</text>
+      <text class="state-title">请先完善资料后再发布</text>
+      <text class="state-subtitle">当前缺少：{{ missingFieldsText || "基础资料" }}</text>
       <button class="ghost-btn feedback-button" @click="goProfile">去完善资料</button>
     </view>
 
@@ -18,14 +18,12 @@
     <template v-else>
       <view class="form-card feedback-card">
         <view v-if="showPublishOverrideNotice" class="hint-box">
-          <text class="hint-title">当前允许资料未完整时先发布</text>
-          <text class="hint-text">
-            这个权限来自后台平台开关，帖子是否立刻公开仍然会继续受审核开关控制。
-          </text>
+          <text class="hint-title">当前允许资料未完善时先发布</text>
+          <text class="hint-text">帖子是否立即公开，仍然会受到平台审核开关控制。</text>
         </view>
 
         <view class="field">
-          <text class="label">当前发帖方向</text>
+          <text class="label">当前发布方向</text>
           <view class="readonly-tag">{{ role === "teacher" ? "老师信息" : "找老师信息" }}</view>
         </view>
 
@@ -60,128 +58,102 @@
         </view>
 
         <view class="field">
-          <text class="label">详细位置</text>
+          <text class="label">发布区域</text>
           <view class="location-card">
             <view class="location-card-head">
               <view>
-                <text class="location-card-title">位置展示系统</text>
-                <text class="location-card-desc">
-                  发布时可使用当前位置，也可手动搜索地点；详情页会展示完整地址与小地图。
-                </text>
+                <text class="location-card-title">区域选择</text>
+                <text class="location-card-desc">使用省 / 市 / 区 / 街道 / 地铁站 / 详细描述，不再依赖实时定位和 POI 搜索。</text>
               </view>
-              <text class="location-badge" :class="locationBadgeClass">{{ locationBadgeText }}</text>
-            </view>
-
-            <view v-if="selectedLocation" class="selected-location-shell">
-              <view class="selected-location-copy">
-                <text class="selected-location-poi">{{ selectedLocation.poi_name || selectedLocation.text }}</text>
-                <text class="selected-location-text">{{ selectedLocation.text }}</text>
-                <text class="selected-location-address">{{ selectedLocation.address }}</text>
-              </view>
-              <map
-                class="selected-location-map"
-                :latitude="selectedLocation.latitude"
-                :longitude="selectedLocation.longitude"
-                :markers="selectedLocationMarkers"
-                :scale="15"
-                :show-location="false"
-                :enable-scroll="false"
-                :enable-zoom="false"
-                :enable-rotate="false"
-                :enable-overlooking="false"
-              />
-            </view>
-
-            <view v-else class="selected-location-empty">
-              <text class="selected-location-empty-title">还没有精确位置</text>
-              <text class="selected-location-empty-text">
-                {{ locationHintText }}
+              <text class="location-badge" :class="selectedRegion.district ? 'location-badge--ready' : 'location-badge--idle'">
+                {{ selectedRegion.district ? "已选择" : "待选择" }}
               </text>
             </view>
 
-            <view class="location-actions">
-              <button
-                class="location-action-btn primary feedback-button"
-                :class="{ 'is-pending': locatingCurrentPosition }"
-                :disabled="locatingCurrentPosition"
-                @click="useCurrentLocation"
-              >
-                {{ locatingCurrentPosition ? "定位中..." : "使用当前位置" }}
-              </button>
-              <button class="location-action-btn ghost feedback-button" @click="clearSelectedLocation">
-                重新选择
-              </button>
+            <view class="selector-grid">
+              <view class="selector-field">
+                <text class="selector-label">省份</text>
+                <picker :range="provinceOptions" :value="provinceIndex" @change="onProvinceChange">
+                  <view class="selector-value">{{ selectedRegion.province || "请选择省份" }}</view>
+                </picker>
+              </view>
+
+              <view class="selector-field">
+                <text class="selector-label">城市</text>
+                <picker :range="cityOptions" :value="cityIndex" @change="onCityChange">
+                  <view class="selector-value">{{ selectedRegion.city || "请选择城市" }}</view>
+                </picker>
+              </view>
+
+              <view class="selector-field">
+                <text class="selector-label">区县</text>
+                <picker :range="districtOptions" :value="districtIndex" @change="onDistrictChange">
+                  <view class="selector-value">{{ selectedRegion.district || "请选择区县" }}</view>
+                </picker>
+              </view>
+
+              <view class="selector-field">
+                <text class="selector-label">街道（可选）</text>
+                <input
+                  v-model="selectedRegion.street"
+                  class="selector-input"
+                  placeholder="例如：粤海街道"
+                  placeholder-style="color:#94a3b8;"
+                />
+              </view>
+
+              <view class="selector-field">
+                <text class="selector-label">地铁站（可选）</text>
+                <picker :range="subwayOptionLabels" :value="subwayIndex" @change="onSubwayChange">
+                  <view class="selector-value">{{ subwayDisplayText }}</view>
+                </picker>
+              </view>
+
+              <view class="selector-field">
+                <text class="selector-label">详细地点描述</text>
+                <input
+                  v-model="selectedRegion.location_text"
+                  class="selector-input"
+                  placeholder="例如：万象天地附近"
+                  placeholder-style="color:#94a3b8;"
+                />
+              </view>
             </view>
 
-            <view class="location-search-shell">
-              <input
-                v-model="locationKeyword"
-                class="location-search-input"
-                placeholder="搜索小区、学校、商场、写字楼等地点"
-                placeholder-style="color:#94a3b8;"
-                :cursor-spacing="32"
-                :adjust-position="true"
-                @confirm="searchLocationCandidates"
-              />
-              <button
-                class="location-search-btn feedback-button"
-                :class="{ 'is-pending': searchingLocations }"
-                :disabled="searchingLocations"
-                @click="searchLocationCandidates"
-              >
-                {{ searchingLocations ? "搜索中..." : "搜索地点" }}
-              </button>
-            </view>
-
-            <text v-if="locationStatusMessage" class="location-status">{{ locationStatusMessage }}</text>
-
-            <view v-if="locationCandidates.length" class="location-result-list">
-              <button
-                v-for="(item, index) in locationCandidates"
-                :key="`${item.latitude}-${item.longitude}-${index}`"
-                class="location-result-item feedback-button"
-                @click="selectLocationCandidate(item)"
-              >
-                <view class="location-result-copy">
-                  <text class="location-result-poi">{{ item.poi_name || item.text }}</text>
-                  <text class="location-result-text">{{ item.text }}</text>
-                  <text class="location-result-address">{{ item.address }}</text>
-                </view>
-                <text class="location-result-arrow">选择</text>
-              </button>
+            <view v-if="regionSummaryText" class="selected-region-shell">
+              <text class="selected-region-title">当前展示位置</text>
+              <text class="selected-region-text">{{ regionSummaryText }}</text>
             </view>
 
             <view class="location-sync-row">
               <view class="location-sync-copy">
-                <text class="location-sync-title">同步为默认发帖位置</text>
-                <text class="location-sync-desc">下次发布时自动带出这次选中的地点。</text>
+                <text class="location-sync-title">同步为默认发布区域</text>
+                <text class="location-sync-desc">下次发布时自动带出这次选择的区域。</text>
               </view>
-              <switch :checked="saveDefaultLocation" color="#9d81e0" @change="toggleSaveDefaultLocation" />
+              <switch :checked="saveDefaultLocation" color="#7c3aed" @change="toggleSaveDefaultLocation" />
             </view>
           </view>
         </view>
 
         <view class="field">
-          <text class="label">标签设置</text>
+          <text class="label">标签预览</text>
 
           <view class="tag-editor-block">
             <text class="tag-editor-title">系统会自动补充以下标签</text>
-            <text class="tag-editor-desc">
-              地区和科目来自基础资料或所选位置，方向会结合当前帖子标题、正文和已有资料自动识别。
-            </text>
+            <text class="tag-editor-desc">区域、科目和需求方向会根据资料与当前内容自动生成。</text>
 
             <view class="auto-tag-card">
               <view class="auto-tag-row">
-                <text class="auto-tag-label">地区标签</text>
-                <text class="auto-tag-value">{{ autoLocationText || "还未选择位置" }}</text>
+                <text class="auto-tag-label">区域标签</text>
+                <text class="auto-tag-value">{{ autoLocationText || "还未选择区域" }}</text>
               </view>
               <view class="auto-tag-row">
                 <text class="auto-tag-label">{{ subjectTagLabel }}</text>
-                <text class="auto-tag-value">{{ autoSubjectTag || "未从资料识别" }}</text>
+                <text class="auto-tag-value">{{ autoSubjectTag || "暂未识别" }}</text>
               </view>
               <view class="auto-tag-row">
                 <text class="auto-tag-label">{{ goalTagLabel }}</text>
-                <text class="auto-tag-value">{{ autoGoalText || "会根据当前帖子内容自动识别" }}</text>
+                <text class="auto-tag-value">{{ autoGoalText || "会根据内容自动识别" }}</text>
               </view>
             </view>
           </view>
@@ -190,9 +162,7 @@
             <view class="switch-row">
               <view class="switch-copy">
                 <text class="tag-editor-title">显示学历认证标签</text>
-                <text class="tag-editor-desc">
-                  打开后，已完成学历认证的老师帖子会展示认证标签。
-                </text>
+                <text class="tag-editor-desc">打开后，已完成学历认证的老师帖子会展示认证标签。</text>
               </view>
               <switch
                 :checked="form.show_verification_tag"
@@ -200,9 +170,7 @@
                 @change="toggleVerificationTag"
               />
             </view>
-            <text v-if="!isTeacherVerified" class="verification-hint">
-              当前账号还没有学历认证，打开后也不会在帖子里真实显示认证标签。
-            </text>
+            <text v-if="!isTeacherVerified" class="verification-hint">当前账号还没有学历认证，打开后也不会展示认证标签。</text>
           </view>
 
           <view v-if="editorPreviewTags.length" class="preview-box">
@@ -221,7 +189,7 @@
         </view>
 
         <view class="field">
-          <text class="label">课时费 / 信息费</text>
+          <text class="label">信息费</text>
           <input
             v-model="form.unlock_fee"
             type="number"
@@ -251,16 +219,21 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 
-import { searchLocations, reverseGeocodeLocation } from "@/api/locations";
 import { createPost, deactivatePost, getPost, updatePost } from "@/api/posts";
 import { getMyProfile, getMyResume } from "@/api/profiles";
 import { useSessionStore } from "@/store/session";
 import { triggerHaptic } from "@/utils/haptics";
-import { authorizeLocation, getCurrentCoordinates } from "@/utils/location";
-import { ensurePrivacyConsent } from "@/utils/privacy-consent";
 import { buildPostTags } from "@/utils/tags";
+import {
+  buildRegionText,
+  createEmptyLocation,
+  getCityOptions,
+  getDistrictOptions,
+  getProvinceOptions,
+  getSubwayOptions,
+} from "@/utils/region-picker";
 
 const session = useSessionStore();
 const role = computed(() => session.state.role);
@@ -280,13 +253,19 @@ const publishTitle = computed(() => (role.value === "teacher" ? "发布老师信
 const publishSubtitle = computed(() => (
   role.value === "teacher"
     ? "老师身份会发布老师介绍与可合作信息。"
-    : "家长/学生身份会发布寻找老师的需求说明。"
+    : "家长或学生身份会发布找老师需求说明。"
 ));
 const submitLabel = computed(() => (
   platformSettings.value.require_post_review ? "确认发布并进入审核" : "确认发布并直接生效"
 ));
 const subjectTagLabel = computed(() => (isTeacher.value ? "擅长科目标签" : "目标科目标签"));
 const goalTagLabel = computed(() => (isTeacher.value ? "辅导方向标签" : "需求方向标签"));
+
+const provinceOptions = getProvinceOptions();
+const provinceIndex = ref(0);
+const cityIndex = ref(0);
+const districtIndex = ref(0);
+const subwayIndex = ref(0);
 
 const isEdit = ref(false);
 const postId = ref(null);
@@ -295,14 +274,8 @@ const submitting = ref(false);
 const focusedField = ref("");
 const profileSource = ref(null);
 const resumeSource = ref(null);
-const selectedLocation = ref(null);
 const saveDefaultLocation = ref(false);
-const locatingCurrentPosition = ref(false);
-const searchingLocations = ref(false);
-const locationCandidates = ref([]);
-const locationKeyword = ref("");
-const locationStatusMessage = ref("");
-let searchCooldownTimer = null;
+const selectedRegion = ref(createEmptyLocation());
 
 const createEmptyForm = () => ({
   subject: "",
@@ -313,7 +286,26 @@ const createEmptyForm = () => ({
 
 const form = ref(createEmptyForm());
 
-const autoLocationText = computed(() => (selectedLocation.value?.text || "").trim());
+const cityOptions = computed(() => getCityOptions(selectedRegion.value.province));
+const districtOptions = computed(() => getDistrictOptions(selectedRegion.value.province, selectedRegion.value.city));
+const subwayOptions = computed(() => getSubwayOptions(selectedRegion.value.city));
+const subwayOptionLabels = computed(() => {
+  if (!subwayOptions.value.length) return ["当前城市暂无地铁站数据"];
+  return subwayOptions.value.map((item) => item.label);
+});
+const subwayDisplayText = computed(() => {
+  if (!subwayOptions.value.length) return "当前城市暂无地铁站数据";
+  if (!selectedRegion.value.subway_station) return "请选择地铁站";
+  return `${selectedRegion.value.subway_station}${selectedRegion.value.subway_line ? ` / ${selectedRegion.value.subway_line}号线` : ""}`;
+});
+const regionSummaryText = computed(() => buildRegionText(selectedRegion.value));
+
+const autoLocationText = computed(() => {
+  const district = selectedRegion.value?.district || "";
+  const station = selectedRegion.value?.subway_station || "";
+  return [district, station, selectedRegion.value?.location_text || ""].filter(Boolean).join(" / ");
+});
+
 const autoSubjectTag = computed(() => {
   if (isTeacher.value) {
     return (
@@ -329,12 +321,11 @@ const autoSubjectTag = computed(() => {
     ""
   ).trim();
 });
+
 const autoGoalText = computed(() => inferGoalLabel([
   form.value.subject,
   form.value.content,
-  isTeacher.value
-    ? resumeSource.value?.intro
-    : profileSource.value?.employer_requirements || session.state.me?.employer_requirements,
+  isTeacher.value ? resumeSource.value?.intro : profileSource.value?.employer_requirements || session.state.me?.employer_requirements,
 ]));
 
 const editorPreviewTags = computed(() => buildPostTags({
@@ -349,46 +340,6 @@ const editorPreviewTags = computed(() => buildPostTags({
   author_school: resumeSource.value?.school || "",
 }, { max: 5 }));
 
-const selectedLocationMarkers = computed(() => {
-  if (!selectedLocation.value) return [];
-  return [{
-    id: 1,
-    latitude: selectedLocation.value.latitude,
-    longitude: selectedLocation.value.longitude,
-    width: 28,
-    height: 36,
-    callout: {
-      content: selectedLocation.value.poi_name || selectedLocation.value.text,
-      display: "BYCLICK",
-      color: "#24104f",
-      fontSize: 12,
-      borderRadius: 999,
-      bgColor: "#ffffff",
-      padding: 8,
-    },
-  }];
-});
-
-const locationBadgeText = computed(() => {
-  if (!selectedLocation.value) return "待选择";
-  return selectedLocation.value.source === "current" ? "当前位置" : "搜索地点";
-});
-
-const locationBadgeClass = computed(() => {
-  if (!selectedLocation.value) return "location-badge--idle";
-  return selectedLocation.value.source === "current"
-    ? "location-badge--current"
-    : "location-badge--search";
-});
-
-const locationHintText = computed(() => {
-  if (locationStatusMessage.value) return locationStatusMessage.value;
-  if (profileSource.value?.location_text) {
-    return "你已有默认发帖位置，也可以重新获取当前位置或搜索新的地点。";
-  }
-  return "建议先获取当前位置；如果不方便授权定位，也可以直接手动搜索地点。";
-});
-
 onMounted(async () => {
   await hydrateTagSources();
 
@@ -398,6 +349,8 @@ onMounted(async () => {
 
   if (!query.id) {
     form.value = createEmptyForm();
+    ensureRegionDefaults();
+    syncPickerIndexes();
     return;
   }
 
@@ -406,14 +359,48 @@ onMounted(async () => {
   await loadPost();
 });
 
-onUnmounted(() => {
-  if (searchCooldownTimer) {
-    clearTimeout(searchCooldownTimer);
-    searchCooldownTimer = null;
+function ensureRegionDefaults() {
+  if (!selectedRegion.value.province && provinceOptions.length) {
+    selectedRegion.value.province = provinceOptions[0];
   }
-});
+  if (!selectedRegion.value.city && cityOptions.value.length) {
+    selectedRegion.value.city = cityOptions.value[0];
+  }
+  if (!selectedRegion.value.district && districtOptions.value.length) {
+    selectedRegion.value.district = districtOptions.value[0];
+  }
+}
 
-const loadPost = async () => {
+async function hydrateTagSources() {
+  try {
+    const tasks = [getMyProfile()];
+    if (isTeacher.value) {
+      tasks.push(getMyResume());
+    }
+
+    const [profileRes, resumeRes] = await Promise.all(tasks);
+    const profileRows = Array.isArray(profileRes) ? profileRes : profileRes?.results || [];
+    profileSource.value = profileRows[0] || null;
+
+    if (profileSource.value) {
+      selectedRegion.value = normalizeRegionPayload(profileSource.value);
+      saveDefaultLocation.value = true;
+    }
+
+    if (isTeacher.value) {
+      const resumeRows = Array.isArray(resumeRes) ? resumeRes : resumeRes?.results || [];
+      resumeSource.value = resumeRows[0] || null;
+    }
+  } catch (error) {
+    profileSource.value = profileSource.value || null;
+    resumeSource.value = resumeSource.value || null;
+  } finally {
+    ensureRegionDefaults();
+    syncPickerIndexes();
+  }
+}
+
+async function loadPost() {
   loading.value = true;
   try {
     const post = await getPost(postId.value);
@@ -423,22 +410,86 @@ const loadPost = async () => {
       unlock_fee: post.unlock_fee || "",
       show_verification_tag: !!post.show_verification_tag,
     };
-
-    const normalized = normalizeLocationPayload(post);
-    if (normalized) {
-      selectedLocation.value = normalized;
-      locationStatusMessage.value = "已载入当前帖子的详细位置。";
-    } else {
-      locationStatusMessage.value = "当前帖子还没有精确位置，请重新选择一个地点。";
-    }
+    selectedRegion.value = normalizeRegionPayload(post);
+    ensureRegionDefaults();
+    syncPickerIndexes();
   } catch (error) {
     uni.showToast({ title: "加载帖子失败", icon: "none" });
   } finally {
     loading.value = false;
   }
-};
+}
 
-const submitForm = async () => {
+function syncPickerIndexes() {
+  provinceIndex.value = Math.max(provinceOptions.indexOf(selectedRegion.value.province), 0);
+  cityIndex.value = Math.max(cityOptions.value.indexOf(selectedRegion.value.city), 0);
+  districtIndex.value = Math.max(districtOptions.value.indexOf(selectedRegion.value.district), 0);
+
+  const matchedSubwayIndex = subwayOptions.value.findIndex((item) => (
+    item.station === selectedRegion.value.subway_station && item.line === selectedRegion.value.subway_line
+  ));
+  subwayIndex.value = matchedSubwayIndex >= 0 ? matchedSubwayIndex : 0;
+}
+
+function normalizeRegionPayload(raw) {
+  return {
+    province: String(raw.location_province || raw?.location?.province || "").trim(),
+    city: String(raw.location_city || raw?.location?.city || "").trim(),
+    district: String(raw.location_district || raw?.location?.district || "").trim(),
+    street: String(raw.location_street || raw?.location?.street || "").trim(),
+    subway_station: String(raw.location_subway_station || raw?.location?.subway_station || "").trim(),
+    subway_line: String(raw.location_subway_line || raw?.location?.subway_line || "").trim(),
+    location_text: String(raw.location_text || raw?.location?.location_text || "").trim(),
+  };
+}
+
+function onProvinceChange(event) {
+  const nextProvince = provinceOptions[event.detail.value] || "";
+  selectedRegion.value = {
+    ...selectedRegion.value,
+    province: nextProvince,
+    city: "",
+    district: "",
+    subway_station: "",
+    subway_line: "",
+  };
+  ensureRegionDefaults();
+  syncPickerIndexes();
+}
+
+function onCityChange(event) {
+  const nextCity = cityOptions.value[event.detail.value] || "";
+  selectedRegion.value = {
+    ...selectedRegion.value,
+    city: nextCity,
+    district: "",
+    subway_station: "",
+    subway_line: "",
+  };
+  ensureRegionDefaults();
+  syncPickerIndexes();
+}
+
+function onDistrictChange(event) {
+  selectedRegion.value = {
+    ...selectedRegion.value,
+    district: districtOptions.value[event.detail.value] || "",
+  };
+  syncPickerIndexes();
+}
+
+function onSubwayChange(event) {
+  if (!subwayOptions.value.length) return;
+  const current = subwayOptions.value[event.detail.value];
+  selectedRegion.value = {
+    ...selectedRegion.value,
+    subway_station: current?.station || "",
+    subway_line: current?.line || "",
+  };
+  syncPickerIndexes();
+}
+
+async function submitForm() {
   if (!form.value.subject.trim()) {
     triggerHaptic("error");
     uni.showToast({ title: "请输入标题", icon: "none" });
@@ -454,14 +505,14 @@ const submitForm = async () => {
     uni.showToast({ title: "请输入有效金额", icon: "none" });
     return;
   }
-  if (!selectedLocation.value) {
+  if (!selectedRegion.value.province || !selectedRegion.value.city || !selectedRegion.value.district) {
     triggerHaptic("warning");
-    uni.showToast({ title: "请先选择详细位置", icon: "none" });
+    uni.showToast({ title: "请先选择完整区域", icon: "none" });
     return;
   }
-
-  if (!(await ensurePrivacyConsent("location"))) {
+  if (!selectedRegion.value.location_text.trim()) {
     triggerHaptic("warning");
+    uni.showToast({ title: "请填写详细地点描述", icon: "none" });
     return;
   }
 
@@ -472,7 +523,7 @@ const submitForm = async () => {
       subject: form.value.subject,
       content: form.value.content,
       unlock_fee: Number(form.value.unlock_fee),
-      selected_location: selectedLocation.value,
+      selected_location: selectedRegion.value,
       save_default_location: !!saveDefaultLocation.value,
       subject_tag: autoSubjectTag.value,
       goal_text: autoGoalText.value,
@@ -497,13 +548,13 @@ const submitForm = async () => {
     }, 400);
   } catch (error) {
     triggerHaptic("error");
-    uni.showToast({ title: error.message || "提交失败", icon: "none" });
+    uni.showToast({ title: error?.message || "提交失败", icon: "none" });
   } finally {
     submitting.value = false;
   }
-};
+}
 
-const deleteCurrentPost = () => {
+function deleteCurrentPost() {
   uni.showModal({
     title: "删除帖子",
     content: "确认删除这条帖子吗？",
@@ -523,163 +574,36 @@ const deleteCurrentPost = () => {
       }
     },
   });
-};
+}
 
-const goProfile = () => {
+function goProfile() {
   triggerHaptic("tap");
   uni.switchTab({ url: "/pages/profile/index" });
-};
+}
 
-const goBack = () => {
+function goBack() {
   triggerHaptic("tap");
   uni.navigateBack({ delta: 1 });
-};
+}
 
-const setFocusedField = (field) => {
+function setFocusedField(field) {
   focusedField.value = field;
-};
+}
 
-const clearFocusedField = () => {
+function clearFocusedField() {
   focusedField.value = "";
-};
+}
 
-const toggleVerificationTag = (event) => {
+function toggleVerificationTag(event) {
   form.value.show_verification_tag = !!event?.detail?.value;
-};
+}
 
-const toggleSaveDefaultLocation = (event) => {
+function toggleSaveDefaultLocation(event) {
   saveDefaultLocation.value = !!event?.detail?.value;
-};
-
-const getTagToneClass = (tag) => `preview-tag--${tag?.tone || "metric"}`;
-
-async function hydrateTagSources() {
-  try {
-    const tasks = [getMyProfile()];
-    if (isTeacher.value) {
-      tasks.push(getMyResume());
-    }
-
-    const [profileRes, resumeRes] = await Promise.all(tasks);
-    const profileRows = Array.isArray(profileRes) ? profileRes : profileRes?.results || [];
-    profileSource.value = profileRows[0] || null;
-    selectedLocation.value = normalizeLocationPayload(profileSource.value);
-
-    if (isTeacher.value) {
-      const resumeRows = Array.isArray(resumeRes) ? resumeRes : resumeRes?.results || [];
-      resumeSource.value = resumeRows[0] || null;
-    }
-
-    if (selectedLocation.value) {
-      locationStatusMessage.value = "已带出你的默认发帖位置，你也可以重新获取或搜索新地点。";
-    }
-  } catch (error) {
-    profileSource.value = profileSource.value || null;
-    resumeSource.value = resumeSource.value || null;
-  }
 }
 
-async function useCurrentLocation() {
-  if (!(await ensurePrivacyConsent("location"))) {
-    locationStatusMessage.value = "\u4f60\u672a\u540c\u610f\u4f4d\u7f6e\u6388\u6743\uff0c\u5df2\u53d6\u6d88\u5b9a\u4f4d\u3002";
-    triggerHaptic("warning");
-    return;
-  }
-
-  locatingCurrentPosition.value = true;
-  locationStatusMessage.value = "正在请求定位权限并获取当前位置...";
-
-  try {
-    await authorizeLocation();
-    const coordinates = await getCurrentCoordinates();
-    const payload = await reverseGeocodeLocation(coordinates);
-    selectedLocation.value = normalizeLocationPayload(payload);
-    locationCandidates.value = [];
-    locationKeyword.value = "";
-    locationStatusMessage.value = "已使用当前位置生成详细地址。";
-    triggerHaptic("success");
-  } catch (error) {
-    locationStatusMessage.value = "定位未完成，请改用手动搜索地点。";
-    triggerHaptic("warning");
-    uni.showToast({ title: error.message || "获取定位失败", icon: "none" });
-  } finally {
-    locatingCurrentPosition.value = false;
-  }
-}
-
-async function searchLocationCandidates() {
-  if (!(await ensurePrivacyConsent("location"))) {
-    locationStatusMessage.value = "\u4f60\u672a\u540c\u610f\u4f4d\u7f6e\u6388\u6743\uff0c\u5df2\u53d6\u6d88\u5730\u70b9\u641c\u7d22\u3002";
-    triggerHaptic("warning");
-    return;
-  }
-
-  const keyword = locationKeyword.value.trim();
-  if (!keyword) {
-    uni.showToast({ title: "请输入要搜索的地点", icon: "none" });
-    return;
-  }
-
-  if (searchCooldownTimer) {
-    clearTimeout(searchCooldownTimer);
-    searchCooldownTimer = null;
-  }
-
-  searchingLocations.value = true;
-  locationStatusMessage.value = "正在搜索地点...";
-  try {
-    const params = {
-      keyword,
-      latitude: selectedLocation.value?.latitude,
-      longitude: selectedLocation.value?.longitude,
-    };
-    const rows = await searchLocations(params);
-    locationCandidates.value = Array.isArray(rows) ? rows.map(normalizeLocationPayload).filter(Boolean) : [];
-    locationStatusMessage.value = locationCandidates.value.length
-      ? "请选择一个最贴近实际的位置。"
-      : "没有找到合适的地点，请尝试更具体的关键词。";
-  } catch (error) {
-    locationCandidates.value = [];
-    locationStatusMessage.value = "";
-    uni.showToast({ title: error.message || "地点搜索失败", icon: "none" });
-  } finally {
-    searchingLocations.value = false;
-  }
-}
-
-function selectLocationCandidate(item) {
-  selectedLocation.value = normalizeLocationPayload(item);
-  locationCandidates.value = [];
-  locationStatusMessage.value = "已切换到你选择的搜索地点。";
-  triggerHaptic("success");
-}
-
-function clearSelectedLocation() {
-  selectedLocation.value = null;
-  locationCandidates.value = [];
-  locationStatusMessage.value = "已清空位置，请重新获取当前位置或手动搜索地点。";
-}
-
-function normalizeLocationPayload(raw) {
-  if (!raw) return null;
-
-  const latitude = Number(raw?.location?.latitude ?? raw?.latitude);
-  const longitude = Number(raw?.location?.longitude ?? raw?.longitude);
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-
-  const text = String(raw.location_text || raw.text || "").trim();
-  const poiName = String(raw.location_poi_name || raw.poi_name || "").trim();
-  const address = String(raw.location_address || raw.address || "").trim();
-
-  return {
-    latitude,
-    longitude,
-    text: text || poiName || address,
-    poi_name: poiName,
-    address: address || text || poiName,
-    source: String(raw.location_source || raw.source || "search").trim() || "search",
-    provider: String(raw.location_provider || raw.provider || "tencent").trim() || "tencent",
-  };
+function getTagToneClass(tag) {
+  return `preview-tag--${tag?.tone || "metric"}`;
 }
 
 function inferGoalLabel(texts = []) {
@@ -804,7 +728,8 @@ function inferGoalLabel(texts = []) {
 
 .input-field,
 .textarea-field,
-.location-search-input {
+.selector-input,
+.selector-value {
   display: block;
   width: 100%;
   min-height: 88rpx;
@@ -834,8 +759,7 @@ function inferGoalLabel(texts = []) {
 .location-card {
   padding: 24rpx;
   border-radius: 28rpx;
-  background:
-    linear-gradient(145deg, rgba(245, 241, 253, 0.96), rgba(255, 255, 255, 0.98));
+  background: linear-gradient(145deg, rgba(245, 241, 253, 0.96), rgba(255, 255, 255, 0.98));
   border: 1rpx solid rgba(var(--brand-primary-rgb), 0.34);
   box-shadow: 0 18rpx 42rpx rgba(126, 105, 171, 0.12);
 }
@@ -875,180 +799,55 @@ function inferGoalLabel(texts = []) {
   color: var(--brand-primary-strong);
 }
 
-.location-badge--current {
-  background: var(--brand-surface-strong);
-  color: var(--brand-primary-deep);
-}
-
-.location-badge--search {
+.location-badge--ready {
   background: #ecfeff;
   color: #0f766e;
 }
 
-.selected-location-shell,
-.selected-location-empty {
+.selector-grid {
+  margin-top: 22rpx;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16rpx;
+}
+
+.selector-field {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.selector-label {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #4c1d95;
+}
+
+.selector-value {
+  color: #334155;
+}
+
+.selected-region-shell {
   margin-top: 20rpx;
-  border-radius: 24rpx;
-  overflow: hidden;
+  padding: 20rpx 22rpx;
+  border-radius: 22rpx;
   background: #ffffff;
   border: 1rpx solid rgba(226, 232, 240, 0.9);
 }
 
-.selected-location-copy {
-  padding: 22rpx 22rpx 18rpx;
-}
-
-.selected-location-poi {
+.selected-region-title {
   display: block;
-  font-size: 28rpx;
+  font-size: 24rpx;
   font-weight: 700;
   color: #24104f;
 }
 
-.selected-location-text {
-  display: block;
-  margin-top: 10rpx;
-  font-size: 24rpx;
-  color: var(--brand-primary-deep);
-}
-
-.selected-location-address {
+.selected-region-text {
   display: block;
   margin-top: 10rpx;
   font-size: 23rpx;
   line-height: 1.7;
   color: #64748b;
-}
-
-.selected-location-map {
-  width: 100%;
-  height: 220rpx;
-}
-
-.selected-location-empty {
-  padding: 24rpx 22rpx;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(248, 250, 252, 0.98));
-}
-
-.selected-location-empty-title {
-  display: block;
-  font-size: 26rpx;
-  font-weight: 700;
-  color: #2e1065;
-}
-
-.selected-location-empty-text {
-  display: block;
-  margin-top: 10rpx;
-  font-size: 23rpx;
-  line-height: 1.7;
-  color: #64748b;
-}
-
-.location-actions {
-  display: flex;
-  gap: 14rpx;
-  margin-top: 18rpx;
-}
-
-.location-action-btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 84rpx;
-  border-radius: 18rpx;
-  font-size: 26rpx;
-}
-
-.location-action-btn.primary {
-  background: linear-gradient(135deg, var(--brand-primary-strong), var(--brand-primary));
-  color: #ffffff;
-}
-
-.location-action-btn.ghost {
-  background: var(--brand-surface);
-  color: var(--brand-primary-deep);
-}
-
-.location-search-shell {
-  display: flex;
-  gap: 12rpx;
-  margin-top: 18rpx;
-}
-
-.location-search-input {
-  flex: 1;
-}
-
-.location-search-btn {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 172rpx;
-  border-radius: 18rpx;
-  background: #24104f;
-  color: #ffffff;
-  font-size: 24rpx;
-}
-
-.location-status {
-  display: block;
-  margin-top: 16rpx;
-  font-size: 22rpx;
-  line-height: 1.6;
-  color: #7c6f98;
-}
-
-.location-result-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12rpx;
-  margin-top: 18rpx;
-}
-
-.location-result-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18rpx;
-  padding: 20rpx 22rpx;
-  border-radius: 20rpx;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1rpx solid rgba(226, 232, 240, 0.9);
-}
-
-.location-result-copy {
-  flex: 1;
-}
-
-.location-result-poi {
-  display: block;
-  font-size: 25rpx;
-  font-weight: 700;
-  color: #24104f;
-}
-
-.location-result-text {
-  display: block;
-  margin-top: 8rpx;
-  font-size: 22rpx;
-  color: var(--brand-primary-deep);
-}
-
-.location-result-address {
-  display: block;
-  margin-top: 8rpx;
-  font-size: 22rpx;
-  line-height: 1.6;
-  color: #64748b;
-}
-
-.location-result-arrow {
-  flex-shrink: 0;
-  font-size: 23rpx;
-  color: var(--brand-primary-strong);
 }
 
 .location-sync-row {

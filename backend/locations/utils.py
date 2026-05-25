@@ -2,10 +2,6 @@ from django.contrib.gis.geos import Point
 from rest_framework import serializers
 
 
-TENCENT_PROVIDER = "tencent"
-LOCATION_SOURCES = {"current", "search"}
-
-
 def clean_text(value):
     return value.strip() if isinstance(value, str) else ""
 
@@ -19,44 +15,79 @@ def serialize_point(point):
     }
 
 
+def serialize_location(instance):
+    payload = {
+        "province": clean_text(getattr(instance, "location_province", "")),
+        "city": clean_text(getattr(instance, "location_city", "")),
+        "district": clean_text(getattr(instance, "location_district", "")),
+        "street": clean_text(getattr(instance, "location_street", "")),
+        "subway_station": clean_text(getattr(instance, "location_subway_station", "")),
+        "subway_line": clean_text(getattr(instance, "location_subway_line", "")),
+        "location_text": clean_text(getattr(instance, "location_text", "")),
+    }
+    point = serialize_point(getattr(instance, "location", None))
+    if point:
+        payload.update(point)
+    return payload
+
+
+def _parse_optional_coordinate(value, *, field_name, min_value, max_value):
+    if value in (None, ""):
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        raise serializers.ValidationError(f"Location {field_name} is invalid.")
+    if not min_value <= parsed <= max_value:
+        raise serializers.ValidationError(f"Location {field_name} is out of range.")
+    return parsed
+
+
 def parse_location_dto(value):
     if not isinstance(value, dict):
         raise serializers.ValidationError("Location must be an object.")
 
-    try:
-        latitude = float(value.get("latitude"))
-        longitude = float(value.get("longitude"))
-    except (TypeError, ValueError):
-        raise serializers.ValidationError("Location latitude/longitude are invalid.")
+    province = clean_text(value.get("province"))
+    city = clean_text(value.get("city"))
+    district = clean_text(value.get("district"))
+    street = clean_text(value.get("street"))
+    subway_station = clean_text(value.get("subway_station"))
+    subway_line = clean_text(value.get("subway_line"))
+    location_text = clean_text(value.get("location_text") or value.get("text"))
+    latitude = _parse_optional_coordinate(
+        value.get("latitude"),
+        field_name="latitude",
+        min_value=-90,
+        max_value=90,
+    )
+    longitude = _parse_optional_coordinate(
+        value.get("longitude"),
+        field_name="longitude",
+        min_value=-180,
+        max_value=180,
+    )
 
-    if not -90 <= latitude <= 90:
-        raise serializers.ValidationError("Location latitude is out of range.")
-    if not -180 <= longitude <= 180:
-        raise serializers.ValidationError("Location longitude is out of range.")
-
-    text = clean_text(value.get("text"))
-    poi_name = clean_text(value.get("poi_name"))
-    address = clean_text(value.get("address"))
-    source = clean_text(value.get("source")) or "search"
-    provider = clean_text(value.get("provider")) or TENCENT_PROVIDER
-
-    if not text:
+    if not province:
+        raise serializers.ValidationError("Location province is required.")
+    if not city:
+        raise serializers.ValidationError("Location city is required.")
+    if not district:
+        raise serializers.ValidationError("Location district is required.")
+    if not location_text:
         raise serializers.ValidationError("Location text is required.")
-    if not address:
-        raise serializers.ValidationError("Location address is required.")
-    if source not in LOCATION_SOURCES:
-        raise serializers.ValidationError("Location source is invalid.")
-    if provider != TENCENT_PROVIDER:
-        raise serializers.ValidationError("Location provider is invalid.")
+    if (latitude is None) != (longitude is None):
+        raise serializers.ValidationError("Location latitude and longitude must be provided together.")
 
     return {
+        "province": province,
+        "city": city,
+        "district": district,
+        "street": street,
+        "subway_station": subway_station,
+        "subway_line": subway_line,
+        "location_text": location_text,
         "latitude": latitude,
         "longitude": longitude,
-        "text": text,
-        "poi_name": poi_name,
-        "address": address,
-        "source": source,
-        "provider": provider,
     }
 
 
@@ -64,11 +95,18 @@ def apply_location_dto(instance, payload):
     if not payload:
         return instance
 
-    instance.location = Point(payload["longitude"], payload["latitude"], srid=4326)
-    instance.location_text = payload["text"]
-    instance.location_poi_name = payload["poi_name"]
-    instance.location_address = payload["address"]
-    instance.location_source = payload["source"]
-    instance.location_provider = payload["provider"]
-    return instance
+    latitude = payload.get("latitude")
+    longitude = payload.get("longitude")
+    if latitude is not None and longitude is not None:
+        instance.location = Point(longitude, latitude, srid=4326)
+    else:
+        instance.location = None
 
+    instance.location_province = payload["province"]
+    instance.location_city = payload["city"]
+    instance.location_district = payload["district"]
+    instance.location_street = payload["street"]
+    instance.location_subway_station = payload["subway_station"]
+    instance.location_subway_line = payload["subway_line"]
+    instance.location_text = payload["location_text"]
+    return instance

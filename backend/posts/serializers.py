@@ -1,7 +1,7 @@
 from django.db import transaction
 from rest_framework import serializers
 
-from locations.utils import apply_location_dto, parse_location_dto, serialize_point
+from locations.utils import apply_location_dto, parse_location_dto, serialize_location
 from profiles.models import UserProfile
 from users.models import MediaAuditRecord
 from .models import Post
@@ -50,11 +50,13 @@ class PostSerializer(serializers.ModelSerializer):
             "subject",
             "content",
             "location",
+            "location_province",
+            "location_city",
+            "location_district",
+            "location_street",
+            "location_subway_station",
+            "location_subway_line",
             "location_text",
-            "location_poi_name",
-            "location_address",
-            "location_source",
-            "location_provider",
             "selected_location",
             "save_default_location",
             "image_urls",
@@ -143,7 +145,7 @@ class PostSerializer(serializers.ModelSerializer):
         profile.save()
 
     def get_location(self, obj):
-        return serialize_point(obj.location)
+        return serialize_location(obj)
 
     def get_author_success_rate(self, obj):
         completed = int(obj.author.completed_order_count or 0)

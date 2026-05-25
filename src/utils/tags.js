@@ -23,7 +23,7 @@ const METRIC_PATTERNS = [
   /^活跃\s*\d+/,
   /^推荐\s*\d+/,
   /^评分\s*\d+/,
-  /^已认证$/,
+  /^已认证/,
   /^演示资料$/,
   /^案例调试$/,
   /^实时预览$/,
@@ -35,7 +35,7 @@ const GOAL_KEYWORDS = [
   "基础提升",
   "查漏补缺",
   "周末上门",
-  "线上可接受",
+  "线上可接",
   "一对一",
   "长期合作",
   "提分",
@@ -90,7 +90,7 @@ function isVerificationText(text) {
 
 function isLocationText(text) {
   if (!text) return false;
-  if (/[省市区县镇乡村路街道湾山湖]/.test(text)) return true;
+  if (/[省市区县镇乡村路街道湾山站线]/.test(text)) return true;
   if (/^[\u4e00-\u9fa5]{2,8}$/.test(text) && !isGoalText(text) && !isSubjectText(text)) {
     return true;
   }
@@ -191,8 +191,12 @@ function inferGoalText(post) {
 }
 
 function getLocationText(post) {
-  const raw = post?.location_text ?? post?.location_poi_name ?? post?.location;
-  return typeof raw === "string" ? raw.trim() : "";
+  const parts = [
+    post?.location_district,
+    post?.location_subway_station,
+    post?.location_text,
+  ].filter(Boolean);
+  return parts.join(" / ").trim();
 }
 
 function getSubjectText(post) {
@@ -271,7 +275,7 @@ export function buildPostTags(post, options = {}) {
     }
   }
 
-  if (!tags.some((tag) => tag.text.startsWith("成交率 "))) {
+  if (!tags.some((tag) => tag.text.startsWith("成交率"))) {
     const successRate = Number(post?.author_success_rate);
     if (Number.isFinite(successRate)) {
       pushUniqueTag(tags, createTag(`成交率 ${successRate.toFixed(0)}%`, "metric"));

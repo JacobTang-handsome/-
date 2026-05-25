@@ -4,13 +4,6 @@ from django.db import models
 
 
 class UserProfile(models.Model):
-    class LocationSource(models.TextChoices):
-        CURRENT = "current", "当前位置"
-        SEARCH = "search", "搜索地点"
-
-    class LocationProvider(models.TextChoices):
-        TENCENT = "tencent", "腾讯地图"
-
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -21,23 +14,13 @@ class UserProfile(models.Model):
     real_name = models.CharField(max_length=64, blank=True, default="", verbose_name="真实姓名")
     chsi_code = models.CharField(max_length=50, blank=True, default="", verbose_name="学信网验证码")
     is_chsi_verified = models.BooleanField(default=False, db_index=True, verbose_name="学信网已认证")
-    location_text = models.CharField(max_length=120, blank=True, default="", verbose_name="地区文本")
-    location_poi_name = models.CharField(max_length=120, blank=True, default="", verbose_name="地点名称")
-    location_address = models.CharField(max_length=255, blank=True, default="", verbose_name="完整地址")
-    location_source = models.CharField(
-        max_length=20,
-        choices=LocationSource.choices,
-        blank=True,
-        default="",
-        verbose_name="位置来源",
-    )
-    location_provider = models.CharField(
-        max_length=20,
-        choices=LocationProvider.choices,
-        blank=True,
-        default="",
-        verbose_name="位置服务商",
-    )
+    location_province = models.CharField(max_length=60, blank=True, default="", verbose_name="省份")
+    location_city = models.CharField(max_length=60, blank=True, default="", verbose_name="城市")
+    location_district = models.CharField(max_length=60, blank=True, default="", verbose_name="区县")
+    location_street = models.CharField(max_length=120, blank=True, default="", verbose_name="街道")
+    location_subway_station = models.CharField(max_length=120, blank=True, default="", verbose_name="地铁站")
+    location_subway_line = models.CharField(max_length=120, blank=True, default="", verbose_name="地铁线")
+    location_text = models.CharField(max_length=120, blank=True, default="", verbose_name="详细位置描述")
     employer_student_grade = models.CharField(max_length=120, blank=True, default="", verbose_name="学生年级")
     employer_target_subject = models.CharField(max_length=120, blank=True, default="", verbose_name="目标科目")
     employer_budget_note = models.CharField(max_length=120, blank=True, default="", verbose_name="预算说明")
@@ -53,6 +36,8 @@ class UserProfile(models.Model):
         indexes = [
             models.Index(fields=["user"], name="profile_user_idx"),
             models.Index(fields=["employer_target_subject"], name="profile_subject_idx"),
+            models.Index(fields=["location_city"], name="profile_city_idx"),
+            models.Index(fields=["location_district"], name="profile_district_idx"),
             models.Index(fields=["location_text"], name="profile_area_idx"),
             models.Index(fields=["updated_at"], name="profile_updated_idx"),
         ]
@@ -142,4 +127,4 @@ class Resume(models.Model):
         verbose_name_plural = "老师简历"
 
     def __str__(self):
-        return f"简历{self.user_id}"
+        return f"简历#{self.user_id}"

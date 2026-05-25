@@ -28,6 +28,9 @@ class PostLocationApiTests(APITestCase):
         UserProfile.objects.create(
             user=self.user,
             real_name="Poster",
+            location_province="Shanghai",
+            location_city="Shanghai",
+            location_district="Pudong",
             location_text="Shanghai Pudong",
             employer_student_grade="Grade 10",
             employer_target_subject="Math",
@@ -62,11 +65,13 @@ class PostLocationApiTests(APITestCase):
                 "selected_location": {
                     "latitude": 31.2397,
                     "longitude": 121.4998,
-                    "text": "Shanghai Pudong",
-                    "poi_name": "Lujiazui",
-                    "address": "Century Avenue 100",
-                    "source": "search",
-                    "provider": "tencent",
+                    "province": "Shanghai",
+                    "city": "Shanghai",
+                    "district": "Pudong",
+                    "street": "Lujiazui",
+                    "subway_station": "Lujiazui",
+                    "subway_line": "2",
+                    "location_text": "Century Avenue 100",
                 },
                 "save_default_location": True,
             },
@@ -77,16 +82,19 @@ class PostLocationApiTests(APITestCase):
         post = Post.objects.get(id=response.data["id"])
         profile = UserProfile.objects.get(user=self.user)
 
-        self.assertEqual(post.location_text, "Shanghai Pudong")
-        self.assertEqual(post.location_poi_name, "Lujiazui")
-        self.assertEqual(post.location_address, "Century Avenue 100")
-        self.assertEqual(post.location_source, "search")
-        self.assertEqual(post.location_provider, "tencent")
+        self.assertEqual(post.location_province, "Shanghai")
+        self.assertEqual(post.location_city, "Shanghai")
+        self.assertEqual(post.location_district, "Pudong")
+        self.assertEqual(post.location_street, "Lujiazui")
+        self.assertEqual(post.location_subway_station, "Lujiazui")
+        self.assertEqual(post.location_subway_line, "2")
+        self.assertEqual(post.location_text, "Century Avenue 100")
         self.assertIsInstance(post.location, Point)
 
-        self.assertEqual(profile.location_text, "Shanghai Pudong")
-        self.assertEqual(profile.location_poi_name, "Lujiazui")
-        self.assertEqual(profile.location_address, "Century Avenue 100")
+        self.assertEqual(profile.location_city, "Shanghai")
+        self.assertEqual(profile.location_district, "Pudong")
+        self.assertEqual(profile.location_subway_station, "Lujiazui")
+        self.assertEqual(profile.location_text, "Century Avenue 100")
 
     def test_update_post_keeps_existing_profile_when_sync_disabled(self):
         post = Post.objects.create(
@@ -105,11 +113,13 @@ class PostLocationApiTests(APITestCase):
                 "selected_location": {
                     "latitude": 31.2304,
                     "longitude": 121.4737,
-                    "text": "Shanghai Huangpu",
-                    "poi_name": "People Square",
-                    "address": "Renmin Avenue 200",
-                    "source": "current",
-                    "provider": "tencent",
+                    "province": "Shanghai",
+                    "city": "Shanghai",
+                    "district": "Huangpu",
+                    "street": "People Square",
+                    "subway_station": "People Square",
+                    "subway_line": "1",
+                    "location_text": "Renmin Avenue 200",
                 },
                 "save_default_location": False,
             },
@@ -120,7 +130,8 @@ class PostLocationApiTests(APITestCase):
         post.refresh_from_db()
         profile = UserProfile.objects.get(user=self.user)
 
-        self.assertEqual(post.location_text, "Shanghai Huangpu")
+        self.assertEqual(post.location_district, "Huangpu")
+        self.assertEqual(post.location_text, "Renmin Avenue 200")
         self.assertEqual(profile.location_text, "Shanghai Pudong")
 
 
@@ -136,6 +147,9 @@ class PostContentSecurityTests(APITestCase):
         UserProfile.objects.create(
             user=self.user,
             real_name="Poster",
+            location_province="Shanghai",
+            location_city="Shanghai",
+            location_district="Pudong",
             location_text="Shanghai",
             employer_student_grade="Grade 10",
             employer_target_subject="Math",
@@ -161,11 +175,13 @@ class PostContentSecurityTests(APITestCase):
                 "selected_location": {
                     "latitude": 31.2397,
                     "longitude": 121.4998,
-                    "text": "Pudong",
-                    "poi_name": "Lujiazui",
-                    "address": "Century Avenue 100",
-                    "source": "search",
-                    "provider": "tencent",
+                    "province": "Shanghai",
+                    "city": "Shanghai",
+                    "district": "Pudong",
+                    "street": "Lujiazui",
+                    "subway_station": "Lujiazui",
+                    "subway_line": "2",
+                    "location_text": "Century Avenue 100",
                 },
             },
             format="json",
