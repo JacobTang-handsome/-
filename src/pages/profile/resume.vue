@@ -17,7 +17,7 @@
         <view class="skeleton-line content-line short feedback-skeleton-block"></view>
       </view>
 
-      <view v-else class="form-card feedback-card" :class="{ 'is-pending': saving || verifying }">
+      <view v-else class="form-card feedback-card feedback-card--static" :class="{ 'is-pending': saving || verifying }">
         <view v-if="loadError" class="warn-box">
           <text class="warn-text">{{ loadError }}</text>
         </view>

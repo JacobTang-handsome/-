@@ -16,7 +16,7 @@
     </view>
 
     <template v-else>
-      <view class="form-card feedback-card">
+      <view class="form-card feedback-card feedback-card--static">
         <view v-if="showPublishOverrideNotice" class="hint-box">
           <text class="hint-title">当前允许资料未完善时先发布</text>
           <text class="hint-text">帖子是否立即公开，仍然会受到平台审核开关控制。</text>

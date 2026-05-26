@@ -24,7 +24,7 @@
 
     <template v-else>
       <view
-        class="card profile-card feedback-card"
+        class="card profile-card feedback-card feedback-card--static"
         :class="{ 'is-pending': saving || profileRefreshing, 'is-disabled': saving }"
       >
         <view class="card-head">
@@ -238,6 +238,7 @@
           v-for="item in menuItems"
           :key="item.label"
           class="menu-item feedback-button"
+          hover-class="none"
           @click="onMenu(item.url)"
         >
           <view>
@@ -821,6 +822,17 @@ export default {
   padding: 24rpx 0;
   border-bottom: 1rpx solid rgba(var(--brand-primary-rgb), 0.14);
   text-align: left;
+}
+
+.menu-item::after {
+  border: none;
+}
+
+.menu-item.feedback-button:active {
+  transform: none;
+  opacity: 1;
+  box-shadow: none;
+  background: transparent;
 }
 
 .menu-item:last-child {

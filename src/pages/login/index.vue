@@ -1,6 +1,6 @@
 <template>
   <view class="page">
-    <view class="login-card feedback-card" :class="{ 'is-pending': submitting }">
+    <view class="login-card feedback-card feedback-card--static" :class="{ 'is-pending': submitting }">
       <text class="title">{{ bindMode ? "绑定手机号完成登录" : "选择身份并登录" }}</text>
       <text class="subtitle">
         {{

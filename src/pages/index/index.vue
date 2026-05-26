@@ -201,7 +201,7 @@
     </template>
 
     <view v-if="feedbackVisible" class="feedback-mask" @click="closeFeedbackDialog">
-      <view class="feedback-modal feedback-card" @click.stop>
+      <view class="feedback-modal feedback-card feedback-card--static" @click.stop>
         <view class="feedback-modal-head">
           <text class="feedback-modal-title">提交意见反馈</text>
           <text class="feedback-modal-close" @click="closeFeedbackDialog">关闭</text>

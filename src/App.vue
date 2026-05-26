@@ -96,11 +96,38 @@ button::after {
   box-shadow: var(--feedback-shadow-rest);
 }
 
+.feedback-card--static input,
+.feedback-card--static textarea,
+.feedback-card--static .input,
+.feedback-card--static .input-field,
+.feedback-card--static .textarea-field,
+.feedback-card--static .feedback-input,
+.feedback-card--static .feedback-textarea {
+  transition:
+    border-color var(--feedback-duration-fast) var(--feedback-timing),
+    box-shadow var(--feedback-duration-fast) var(--feedback-timing),
+    background-color var(--feedback-duration-fast) var(--feedback-timing);
+}
+
+.feedback-card--static input:focus,
+.feedback-card--static textarea:focus,
+.feedback-card--static .input--focused,
+.feedback-card--static .input-field--focused,
+.feedback-card--static .textarea-field--focused,
+.feedback-card--static .feedback-input--focused,
+.feedback-card--static .feedback-textarea--focused {
+  border-color: var(--brand-primary-strong);
+  background: #fdfbff;
+  box-shadow:
+    inset 0 0 0 1rpx rgba(var(--brand-primary-rgb), 0.18),
+    0 0 0 6rpx rgba(var(--brand-primary-rgb), 0.12);
+}
+
 .is-pressable:active,
-.feedback-card:active,
+.feedback-card:not(.feedback-card--static):active,
 .feedback-button:active,
 .is-pressable.is-active,
-.feedback-card.is-active,
+.feedback-card:not(.feedback-card--static).is-active,
 .feedback-button.is-active {
   transform: scale(var(--feedback-press-scale));
   opacity: var(--feedback-press-opacity);
@@ -151,7 +178,7 @@ button[disabled] {
 
 @media (hover: hover) {
   .is-pressable:hover,
-  .feedback-card:hover,
+  .feedback-card:not(.feedback-card--static):hover,
   .feedback-button:hover {
     cursor: pointer;
     transform: translateY(-2rpx);
