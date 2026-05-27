@@ -30,10 +30,11 @@
             :class="{ 'shared-node-hidden': avatarLocked }"
           >
             <image
-              v-if="userSummary.avatar_url"
+              v-if="displayAvatarUrl"
               class="hero-avatar-image"
-              :src="userSummary.avatar_url"
+              :src="displayAvatarUrl"
               mode="aspectFill"
+              @error="handleAvatarError"
             />
             <text v-else class="hero-avatar-text">{{ displayAvatarText }}</text>
           </view>
@@ -218,6 +219,7 @@ import PostFeedbackCard from "@/components/PostFeedbackCard.vue";
 import { getPublicProfile } from "@/api/profiles";
 import { getExamplePublicProfileByPostId } from "@/constants/post-examples";
 import { useSessionStore } from "@/store/session";
+import { debugImageUrl, normalizeImageUrl } from "@/utils/image-url";
 import {
   buildEmployerProfileTags,
   buildTeacherProfileTags,
@@ -265,6 +267,9 @@ const resume = computed(() => payload.value?.resume || null);
 const activePosts = computed(() => payload.value?.active_posts || []);
 const isTeacher = computed(() => userSummary.value?.role === "teacher");
 const displayAvatarText = computed(() => (userSummary.value?.nickname || "匿").slice(0, 1));
+const displayAvatarUrl = computed(() => normalizeImageUrl(userSummary.value?.avatar_url, {
+  label: "public-profile.avatar_url",
+}));
 const roleLabel = computed(() => (isTeacher.value ? "老师身份" : "家长/学生"));
 const displayScore = computed(() => {
   if (!userSummary.value) return "0.00";
@@ -453,7 +458,9 @@ async function maybeStartAvatarTransition() {
           borderRadius: "999px",
           transition: "transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1)",
         }),
-        url: transition.source.avatarUrl || userSummary.value.avatar_url || "",
+        url: normalizeImageUrl(transition.source.avatarUrl || userSummary.value.avatar_url, {
+          label: "public-profile.transition_avatar_url",
+        }),
         text: transition.source.avatarText || displayAvatarText.value,
         textStyle: {
           fontSize: "28px",
@@ -500,6 +507,12 @@ function revealProfileContent() {
   setTimeout(() => {
     detailVisible.value = true;
   }, 180);
+}
+
+function handleAvatarError(event) {
+  debugImageUrl("public-profile.avatar_url.error", userSummary.value?.avatar_url, displayAvatarUrl.value, {
+    event,
+  });
 }
 
 function scheduleRevealFailSafe(delay = 520) {

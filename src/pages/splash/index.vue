@@ -23,6 +23,7 @@ import { onLoad, onUnload } from "@dcloudio/uni-app";
 
 import { splashBirdSrc, teacherRoleBirdSrc } from "@/constants/static-images";
 import { useSessionStore } from "@/store/session";
+import { debugImageUrl } from "@/utils/image-url";
 
 const session = useSessionStore();
 const isLeaving = ref(false);
@@ -68,12 +69,15 @@ const startLeave = () => {
 };
 
 const handleBirdLoad = () => {
+  debugImageUrl("splash.bird.load", birdSrc.value, birdSrc.value);
   isImageReady.value = true;
   startLeave();
 };
 
 const handleBirdError = (event) => {
-  console.warn("Splash image failed to load", event);
+  debugImageUrl("splash.bird.error", birdSrc.value, birdSrc.value, {
+    event,
+  });
   if (birdSrc.value !== teacherRoleBirdSrc) {
     birdSrc.value = teacherRoleBirdSrc;
     return;

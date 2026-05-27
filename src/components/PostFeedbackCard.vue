@@ -20,6 +20,7 @@
             class="avatar-image"
             :src="displayAvatarUrl"
             mode="aspectFill"
+            @error="handleAvatarError"
           />
           <text v-else class="avatar-text">{{ displayAvatar }}</text>
         </view>
@@ -88,6 +89,7 @@
 <script setup>
 import { computed, getCurrentInstance } from "vue";
 
+import { debugImageUrl, normalizeImageUrl } from "@/utils/image-url";
 import { measureNodes } from "@/utils/shared-transition";
 import { buildPostTags } from "@/utils/tags";
 
@@ -156,7 +158,9 @@ const nodeIds = {
 };
 
 const displayAvatar = computed(() => (props.post.author_name || "匿").slice(0, 1));
-const displayAvatarUrl = computed(() => props.post.author_avatar_url || "");
+const displayAvatarUrl = computed(() => normalizeImageUrl(props.post.author_avatar_url, {
+  label: "post-card.author_avatar_url",
+}));
 const displayAuthorName = computed(() => props.post.author_name || "匿名用户");
 const displayAuthorMeta = computed(() => {
   if (props.post.author_role_text && props.post.score_label) {
@@ -206,6 +210,12 @@ async function handleSelect() {
   emit("select", {
     transitionSource,
     subject: displayTitle.value,
+  });
+}
+
+function handleAvatarError(event) {
+  debugImageUrl("post-card.author_avatar_url.error", props.post.author_avatar_url, displayAvatarUrl.value, {
+    event,
   });
 }
 

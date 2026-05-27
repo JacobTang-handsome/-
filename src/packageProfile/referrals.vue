@@ -15,7 +15,13 @@
       <view v-if="loading" class="qr-placeholder feedback-skeleton">
         <view class="qr-skeleton feedback-skeleton-block"></view>
       </view>
-      <image v-else-if="summary.qr_code_url" class="qr-image" :src="summary.qr_code_url" mode="aspectFit" />
+      <image
+        v-else-if="normalizedQrCodeUrl"
+        class="qr-image"
+        :src="normalizedQrCodeUrl"
+        mode="aspectFit"
+        @error="handleQrCodeError"
+      />
       <view v-else class="qr-empty">
         <text class="qr-empty-title">小程序码暂不可用</text>
         <text class="qr-empty-text">请确认后端已配置微信小程序 AppID 和 Secret。</text>
@@ -79,6 +85,7 @@
 <script>
 import { getMyReferralSummary } from "../api/referrals";
 import { triggerHaptic } from "../utils/haptics";
+import { debugImageUrl, normalizeImageUrl } from "../utils/image-url";
 import { createReferralShareMessage } from "../utils/share";
 
 export default {
@@ -97,6 +104,11 @@ export default {
   computed: {
     recentRewards() {
       return this.summary.recent_rewards || [];
+    },
+    normalizedQrCodeUrl() {
+      return normalizeImageUrl(this.summary.qr_code_url, {
+        label: "referrals.qr_code_url",
+      });
     },
   },
   onShow() {
@@ -129,6 +141,11 @@ export default {
       const date = new Date(value);
       if (Number.isNaN(date.getTime())) return "";
       return date.toLocaleDateString("zh-CN");
+    },
+    handleQrCodeError(event) {
+      debugImageUrl("referrals.qr_code_url.error", this.summary.qr_code_url, this.normalizedQrCodeUrl, {
+        event,
+      });
     },
     copyCode() {
       if (!this.summary.invite_code) return;

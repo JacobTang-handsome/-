@@ -33,7 +33,13 @@
 
       <view class="publisher-card">
         <view class="avatar">
-          <image v-if="post.author_avatar_url" class="avatar-image" :src="post.author_avatar_url" mode="aspectFill" />
+          <image
+            v-if="authorAvatarUrl"
+            class="avatar-image"
+            :src="authorAvatarUrl"
+            mode="aspectFill"
+            @error="handleAuthorAvatarError"
+          />
           <text v-else class="avatar-text">{{ (post.author_name || "匿").slice(0, 1) }}</text>
         </view>
         <view class="publisher-copy">
@@ -81,6 +87,7 @@ import { createFavorite, deleteFavorite, listFavorites } from "@/api/interaction
 import { getPost } from "@/api/posts";
 import { createHireIntent } from "@/api/transactions";
 import { useSessionStore } from "@/store/session";
+import { debugImageUrl, normalizeImageUrl } from "@/utils/image-url";
 import { triggerHaptic } from "@/utils/haptics";
 import { ensurePrivacyConsent } from "@/utils/privacy-consent";
 import { buildPostTags } from "@/utils/tags";
@@ -91,6 +98,9 @@ const post = ref(null);
 const favoritePending = ref(false);
 const intentPending = ref(false);
 
+const authorAvatarUrl = computed(() => normalizeImageUrl(post.value?.author_avatar_url, {
+  label: "post-detail.author_avatar_url",
+}));
 const detailTags = computed(() => buildPostTags(post.value, { max: 5 }));
 const isFavorited = computed(() => (session.state.favoritePostIds || []).includes(Number(post.value?.id || 0)));
 const locationSummary = computed(() => (
@@ -139,6 +149,12 @@ onLoad(async (options) => {
 function formatMoney(value) {
   const amount = Number(value);
   return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
+}
+
+function handleAuthorAvatarError(event) {
+  debugImageUrl("post-detail.author_avatar_url.error", post.value?.author_avatar_url, authorAvatarUrl.value, {
+    event,
+  });
 }
 
 function getTagToneClass(tag) {

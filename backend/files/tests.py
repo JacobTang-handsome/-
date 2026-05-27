@@ -46,6 +46,37 @@ class FileUploadRoutingTests(APITestCase):
         COS_SECRET_KEY="secret-key",
         COS_PUBLIC_BUCKET="public-bucket-1250000000",
         COS_PUBLIC_REGION="ap-shanghai",
+        COS_PUBLIC_BASE_URL="",
+        COS_PUBLIC_ENDPOINT_URL="https://cos.ap-shanghai.myqcloud.com",
+        COS_PRIVATE_BUCKET="private-bucket-1250000000",
+        COS_PRIVATE_REGION="ap-shanghai",
+        COS_PRIVATE_BASE_URL="https://private.example.com",
+        COS_PRIVATE_ENDPOINT_URL="https://cos.ap-shanghai.myqcloud.com",
+    )
+    def test_public_file_types_fallback_to_cos_https_url(self):
+        response = self.client.post(
+            "/api/upload/credential/",
+            {
+                "file_type": FileAsset.FileType.POST,
+                "file_name": "post.png",
+                "mime_type": "image/png",
+                "size": 1024,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(
+            response.data["file_url"].startswith(
+                "https://public-bucket-1250000000.cos.ap-shanghai.myqcloud.com/"
+            )
+        )
+
+    @override_settings(
+        COS_SECRET_ID="secret-id",
+        COS_SECRET_KEY="secret-key",
+        COS_PUBLIC_BUCKET="public-bucket-1250000000",
+        COS_PUBLIC_REGION="ap-shanghai",
         COS_PUBLIC_BASE_URL="https://public.example.com",
         COS_PUBLIC_ENDPOINT_URL="https://cos.ap-shanghai.myqcloud.com",
         COS_PRIVATE_BUCKET="private-bucket-1250000000",

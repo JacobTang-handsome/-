@@ -5,7 +5,13 @@
 
     <view class="stage">
       <view class="bird-wrap">
-        <image class="bird-image" :src="birdImageUrl" mode="aspectFit" @error="handleBirdError" />
+        <image
+          class="bird-image"
+          :src="birdImageUrl"
+          mode="aspectFit"
+          @load="handleBirdLoad"
+          @error="handleBirdError"
+        />
       </view>
     </view>
 
@@ -28,6 +34,7 @@
 import { computed, ref } from "vue";
 
 import { loadingBirdSingingSrc, teacherRoleBirdSrc } from "@/constants/static-images";
+import { debugImageUrl } from "@/utils/image-url";
 
 const props = defineProps({
   message: {
@@ -43,8 +50,14 @@ const props = defineProps({
 const birdImageUrl = ref(loadingBirdSingingSrc);
 const loadingChars = computed(() => (props.message || "加载中...").split(""));
 
+const handleBirdLoad = () => {
+  debugImageUrl("app-loading.bird.load", birdImageUrl.value, birdImageUrl.value);
+};
+
 const handleBirdError = (event) => {
-  console.warn("AppLoadingScreen image failed to load", event);
+  debugImageUrl("app-loading.bird.error", birdImageUrl.value, birdImageUrl.value, {
+    event,
+  });
   birdImageUrl.value = teacherRoleBirdSrc;
 };
 </script>
