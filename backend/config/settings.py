@@ -106,6 +106,7 @@ INSTALLED_APPS = [
     "users",
     "profiles",
     "posts",
+    "moderation",
     "interactions",
     "transactions",
     "payments",

@@ -2,12 +2,13 @@ from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Prefetch
-from rest_framework import permissions, status, viewsets
+from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from posts.models import Post
 from posts.query import annotate_post_queryset
+from moderation.services import attach_object_id, moderate_text_fields, record_decision
 from wallet.models import Wallet
 
 from .models import Favorite, UnlockRecord, UserFeedback, UserMessage
@@ -112,11 +113,25 @@ class UserMessageViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         recipient = serializer.validated_data.get('recipient') or self.request.user
-        serializer.save(
+        decision = moderate_text_fields(
+            {
+                'title': serializer.validated_data.get('title', ''),
+                'content': serializer.validated_data.get('content', ''),
+            },
+            content_type='message',
+            strict=True,
+        )
+        record = record_decision(user=self.request.user, content_type='message', decision=decision)
+        if decision.result == 'block':
+            raise serializers.ValidationError({'detail': decision.message})
+        if decision.result == 'review':
+            raise serializers.ValidationError({'detail': decision.message})
+        message = serializer.save(
             sender=self.request.user if recipient != self.request.user else None,
             recipient=recipient,
             message_type=UserMessage.MessageType.USER if recipient != self.request.user else UserMessage.MessageType.SYSTEM,
         )
+        attach_object_id([record], message.id)
 
     def partial_update(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -151,4 +166,17 @@ class UserFeedbackViewSet(viewsets.ModelViewSet):
         return queryset.filter(user=self.request.user).order_by('-created_at')
 
     def perform_create(self, serializer):
-        serializer.save(user=self.request.user)
+        decision = moderate_text_fields(
+            {
+                'title': serializer.validated_data.get('title', ''),
+                'contact': serializer.validated_data.get('contact', ''),
+                'content': serializer.validated_data.get('content', ''),
+            },
+            content_type='feedback',
+            strict=False,
+        )
+        record = record_decision(user=self.request.user, content_type='feedback', decision=decision)
+        if decision.result == 'block':
+            raise serializers.ValidationError({'detail': decision.message})
+        feedback = serializer.save(user=self.request.user)
+        attach_object_id([record], feedback.id)
