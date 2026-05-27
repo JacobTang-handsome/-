@@ -197,7 +197,7 @@ MEDIA_FILE_STORAGE = os.environ.get(
     "MEDIA_FILE_STORAGE",
     "cos" if IS_PRODUCTION else "local",
 ).strip().lower()
-
+COS_S3_ADDRESSING_STYLE = os.environ.get("COS_S3_ADDRESSING_STYLE", "virtual")
 COS_SECRET_ID = os.environ.get("COS_SECRET_ID", "")
 COS_SECRET_KEY = os.environ.get("COS_SECRET_KEY", "")
 COS_PUBLIC_BUCKET = os.environ.get(

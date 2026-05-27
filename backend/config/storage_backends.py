@@ -1,3 +1,4 @@
+from botocore.config import Config
 from django.conf import settings
 from storages.backends.s3boto3 import S3Boto3Storage
 
@@ -14,6 +15,10 @@ class COSPublicMediaStorage(S3Boto3Storage):
         self.endpoint_url = settings.COS_PUBLIC_ENDPOINT_URL
         self.access_key = settings.COS_SECRET_ID
         self.secret_key = settings.COS_SECRET_KEY
+        self.client_config = Config(
+            s3={"addressing_style": settings.COS_S3_ADDRESSING_STYLE},
+            signature_version="s3v4",
+        )
         super().__init__(*args, **kwargs)
 
     @property
