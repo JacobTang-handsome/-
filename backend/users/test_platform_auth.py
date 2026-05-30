@@ -113,6 +113,51 @@ class PlatformAuthFlowTests(TestCase):
             ).exists()
         )
 
+    @override_settings(WECHAT_MOCK_LOGIN=True, DEBUG=True)
+    def test_wechat_bind_updates_existing_phone_account_to_selected_teacher_role(self):
+        user = User.objects.create_user(
+            phone="13800000003",
+            nickname="existing-employer",
+            role="employer",
+        )
+
+        login_response = self.client.post(
+            reverse("auth-wechat"),
+            {
+                "code": "mock-bind-role-upgrade",
+                "role": "teacher",
+            },
+            format="json",
+        )
+        self.assertEqual(login_response.status_code, 200)
+
+        code_response = self.client.post(
+            reverse("auth-phone-request-code"),
+            {
+                "phone": "13800000003",
+                "purpose": "bind",
+                "bind_token": login_response.data["bind_token"],
+            },
+            format="json",
+        )
+        self.assertEqual(code_response.status_code, 201)
+
+        bind_response = self.client.post(
+            reverse("auth-wechat-bind"),
+            {
+                "bind_token": login_response.data["bind_token"],
+                "phone": "13800000003",
+                "code": code_response.data["debug_code"],
+            },
+            format="json",
+        )
+
+        self.assertEqual(bind_response.status_code, 200)
+        self.assertEqual(bind_response.data["user"]["id"], user.id)
+        self.assertEqual(bind_response.data["user"]["role"], "teacher")
+        user.refresh_from_db()
+        self.assertEqual(user.role, "teacher")
+
     @override_settings(WECHAT_MOCK_LOGIN=True)
     def test_wechat_phone_login_creates_user_and_binds_wechat(self):
         response = self.client.post(
@@ -173,6 +218,9 @@ class PlatformAuthFlowTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["user"]["id"], user.id)
+        self.assertEqual(response.data["user"]["role"], "teacher")
+        user.refresh_from_db()
+        self.assertEqual(user.role, "teacher")
         self.assertTrue(
             UserLoginBinding.objects.filter(
                 user=user,

@@ -250,6 +250,15 @@ WECHAT_CONTENT_SECURITY_ENABLED = env_bool(
     bool(WECHAT_MINI_APPID and WECHAT_MINI_SECRET),
 )
 WECHAT_API_TIMEOUT_SECONDS = env_int("WECHAT_API_TIMEOUT_SECONDS", 10)
+REFERRAL_DEFAULT_COMMISSION_RATE = os.environ.get(
+    "REFERRAL_DEFAULT_COMMISSION_RATE", "0.20")
+REFERRAL_MAX_COMMISSION_RATE = os.environ.get(
+    "REFERRAL_MAX_COMMISSION_RATE", "0.50")
+REFERRAL_FIRST_ORDER_ONLY = env_bool("REFERRAL_FIRST_ORDER_ONLY", True)
+REFERRAL_REWARD_HOLD_DAYS = env_int("REFERRAL_REWARD_HOLD_DAYS", 3)
+REFERRAL_QR_PAGE = os.environ.get(
+    "REFERRAL_QR_PAGE", "pages/invite/landing").strip()
+REFERRAL_QR_WIDTH = env_int("REFERRAL_QR_WIDTH", 430)
 WECHAT_PAY_MODE = os.environ.get(
     "WECHAT_PAY_MODE", "mock" if not IS_PRODUCTION else "wechat").strip().lower()
 WECHAT_PAY_MCH_ID = os.environ.get(
@@ -320,8 +329,12 @@ REDIS_URL = os.environ.get("REDIS_URL", "")
 CACHE_URL = os.environ.get("CACHE_URL", REDIS_URL)
 ASYNC_TASKS_ENABLED = env_bool("ASYNC_TASKS_ENABLED", IS_PRODUCTION)
 POST_LIST_CACHE_TTL = env_int("POST_LIST_CACHE_TTL", 15)
+EMAIL_PROVIDER = os.environ.get("EMAIL_PROVIDER", "mock").strip().lower()
+EMAIL_VERIFY_EXPIRE_MINUTES = env_int("EMAIL_VERIFY_EXPIRE_MINUTES", 5)
+EMAIL_VERIFY_COOLDOWN_SECONDS = env_int("EMAIL_VERIFY_COOLDOWN_SECONDS", 60)
+EMAIL_VERIFY_IP_HOURLY_LIMIT = env_int("EMAIL_VERIFY_IP_HOURLY_LIMIT", 20)
 
-if CACHE_URL:
+if CACHE_URL and CACHE_URL.strip().lower() not in {"local", "locmem", "memory"}:
     CACHES = {
         "default": {
             "BACKEND": "django_redis.cache.RedisCache",

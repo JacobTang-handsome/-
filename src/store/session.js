@@ -15,7 +15,6 @@ const DEFAULT_PLATFORM_SETTINGS = Object.freeze({
   require_post_review: true,
   demo_accounts_read_only: true,
   enable_teacher_freeze_rule: true,
-  chsi_verification_mode: 'disabled',
 });
 
 const state = reactive({

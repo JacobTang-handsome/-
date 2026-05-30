@@ -24,7 +24,7 @@
             发布帖子
           </button>
           <button class="hero-btn secondary feedback-button" @click="goOrders">
-            合作进度
+            我的订单
           </button>
         </template>
       </view>
@@ -106,7 +106,6 @@
       <view class="section-head">
         <view>
           <text class="section-title">{{ role === "teacher" ? "最新家教需求" : "最新老师信息" }}</text>
-          <text class="section-subtitle">真实帖子会读取后台审核状态和平台开关，展示正式对外可见的内容。</text>
         </view>
       </view>
 
@@ -174,7 +173,7 @@
       </view>
 
       <view v-else-if="posts.length === 0" class="feed">
-        <view class="state-card feedback-card">
+        <view class="state-card">
           <text class="state-title">暂时还没有可展示的帖子</text>
           <text class="state-subtitle">{{ loadError || emptyText }}</text>
         </view>
@@ -201,7 +200,7 @@
     </template>
 
     <view v-if="feedbackVisible" class="feedback-mask" @click="closeFeedbackDialog">
-      <view class="feedback-modal feedback-card feedback-card--static" @click.stop>
+      <view class="feedback-modal feedback-card" @click.stop>
         <view class="feedback-modal-head">
           <text class="feedback-modal-title">提交意见反馈</text>
           <text class="feedback-modal-close" @click="closeFeedbackDialog">关闭</text>
@@ -264,6 +263,7 @@ import { createFavorite, deleteFavorite, listFavorites } from "@/api/interaction
 import { listPosts } from "@/api/posts";
 import { createFeedback, createHireIntent } from "@/api/transactions";
 import { useSessionStore } from "@/store/session";
+import { getEmployerDisplayLabel } from "@/utils/employer-identity";
 import { triggerHaptic } from "@/utils/haptics";
 import { ensurePrivacyConsent } from "@/utils/privacy-consent";
 import { stageSharedTransition } from "@/utils/shared-transition";
@@ -289,7 +289,7 @@ const isGuest = computed(() => session.state.isGuest);
 const role = computed(() => session.state.role);
 const favoriteIds = computed(() => session.state.favoritePostIds);
 const platformSettings = computed(() => session.state.platformSettings || {});
-const guestEnabled = computed(() => !!platformSettings.value.enable_guest_mode);
+const guestEnabled = computed(() => false);
 const exampleEnabled = computed(() => !!platformSettings.value.enable_example_mode);
 const demoAccountsReadOnly = computed(() => !!platformSettings.value.demo_accounts_read_only);
 const profileHint = computed(() => (session.state.missingProfileFields || []).join("、"));
@@ -360,6 +360,7 @@ const refreshPage = async () => {
   navigatingPostId.value = null;
 
   if (isGuest.value) {
+    uni.reLaunch({ url: "/pages/onboarding/identity" });
     posts.value = [];
     loadError.value = "";
     loading.value = false;
@@ -385,7 +386,7 @@ const loadPosts = async () => {
 
 const buildDisplayPost = (post) => ({
   ...post,
-  author_role_text: role.value === "teacher" ? "家长/学生" : "老师",
+  author_role_text: role.value === "teacher" ? getEmployerDisplayLabel(post.author_employer_identity) : "老师",
   score_label: role.value === "teacher" ? "发布活跃度" : "平台推荐度",
   score: role.value === "teacher" ? post.author_exposure_score : post.author_total_score,
 });
@@ -548,7 +549,7 @@ const goProfile = () => {
 
 const goLogin = () => {
   triggerHaptic("tap");
-  uni.navigateTo({ url: "/pages/login/index" });
+  uni.navigateTo({ url: "/pages/onboarding/identity" });
 };
 
 const openFeedbackDialog = () => {
@@ -726,11 +727,14 @@ const submitFeedback = async () => {
 
 .panel,
 .intro-card,
-.hint-card,
-.state-card {
+.hint-card {
   border-radius: 28rpx;
   background: #ffffff;
   padding: 32rpx;
+}
+
+.state-card {
+  padding: 20rpx 8rpx 28rpx;
 }
 
 .panel-title,

@@ -10,7 +10,12 @@ function normalizeReferralCode(value) {
 }
 
 export function captureReferralCode(query = {}) {
-  const scene = query.scene ? decodeURIComponent(query.scene) : '';
+  let scene = '';
+  try {
+    scene = query.scene ? decodeURIComponent(query.scene) : '';
+  } catch {
+    scene = query.scene || '';
+  }
   const code = normalizeReferralCode(query.ref || query.referral_code || scene);
   if (code) {
     uni.setStorageSync(STORAGE_KEY, code);

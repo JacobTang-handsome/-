@@ -89,3 +89,6 @@ yarn-error.log*
 pnpm-debug.log*docker-compose.yml
 Dockerfile
 .env
+
+.env.development
+backend/celerybeat-schedule

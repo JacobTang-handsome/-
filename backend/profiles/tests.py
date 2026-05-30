@@ -1,8 +1,10 @@
 from decimal import Decimal
+from datetime import timedelta
 from unittest.mock import patch
 from unittest.mock import MagicMock
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
@@ -11,10 +13,173 @@ from rest_framework.test import APIClient, APITestCase
 from posts.models import Post
 from users.wechat_security import WeChatContentSecurityViolation
 
-from .models import Resume, UserProfile
+from .models import Resume, SchoolEmailRule, StudentEmailVerificationCode, UserProfile
 
 
 User = get_user_model()
+
+
+class UserProfileMeUpsertTests(APITestCase):
+    def test_patch_me_creates_profile_for_new_teacher(self):
+        user = User.objects.create_user(
+            username="new_teacher_profile_user",
+            wechat_openid="wx_new_teacher_profile_user",
+            password="pass123456",
+            role="teacher",
+        )
+        client = APIClient()
+        client.force_authenticate(user)
+
+        response = client.patch(
+            reverse("user-profiles-me"),
+            {
+                "real_name": "New Teacher",
+                "location_province": "广东省",
+                "location_city": "深圳市",
+                "location_district": "南山区",
+                "location_street": "科技园",
+                "location_text": "广东省深圳市南山区科技园",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        profile = UserProfile.objects.get(user=user)
+        self.assertEqual(profile.real_name, "New Teacher")
+        self.assertEqual(profile.location_text, "广东省深圳市南山区科技园")
+
+    def test_patch_me_updates_existing_profile_owned_by_current_user(self):
+        user = User.objects.create_user(
+            username="existing_profile_user",
+            wechat_openid="wx_existing_profile_user",
+            password="pass123456",
+            role="teacher",
+        )
+        profile = UserProfile.objects.create(user=user, real_name="Old Name")
+        client = APIClient()
+        client.force_authenticate(user)
+
+        response = client.patch(
+            reverse("user-profiles-me"),
+            {"real_name": "Updated Name"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        profile.refresh_from_db()
+        self.assertEqual(profile.real_name, "Updated Name")
+        self.assertEqual(profile.user_id, user.id)
+
+
+class StudentEmailVerificationTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(
+            username="student_email_user",
+            wechat_openid="wx_student_email_user",
+            password="pass123456",
+            phone="13699990000",
+            nickname="Student Email User",
+            role="teacher",
+        )
+        SchoolEmailRule.objects.update_or_create(
+            school_code="cuhksz",
+            defaults={
+                "school_name": "香港中文大学（深圳）",
+                "school_type": "university",
+                "domains": ["link.cuhk.edu.cn"],
+                "local_part_regex": "^[0-9]{9}$",
+                "student_id_extract_regex": "^([0-9]{9})$",
+                "education_level": None,
+                "example": "123456789@link.cuhk.edu.cn",
+                "is_active": True,
+            },
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_valid_school_email_can_send_code(self):
+        response = self.client.post("/api/student-verification/send-code/", {"email": "123456789@link.cuhk.edu.cn"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["school_name"], "香港中文大学（深圳）")
+        self.assertIn("debug_code", response.data)
+
+    def test_unsupported_domain_cannot_send_code(self):
+        response = self.client.post("/api/student-verification/send-code/", {"email": "123456789@example.com"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["detail"], "当前暂不支持该学校邮箱认证")
+
+    def test_invalid_local_part_cannot_send_code(self):
+        response = self.client.post("/api/student-verification/send-code/", {"email": "abc@link.cuhk.edu.cn"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["detail"], "邮箱格式不符合该学校学生邮箱规则")
+
+    def test_wrong_code_returns_clear_error(self):
+        self.client.post("/api/student-verification/send-code/", {"email": "123456789@link.cuhk.edu.cn"}, format="json")
+        response = self.client.post("/api/student-verification/verify-code/", {"email": "123456789@link.cuhk.edu.cn", "code": "000000"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["detail"], "验证码错误")
+
+    def test_expired_code_returns_clear_error(self):
+        send_response = self.client.post("/api/student-verification/send-code/", {"email": "123456789@link.cuhk.edu.cn"}, format="json")
+        StudentEmailVerificationCode.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
+        response = self.client.post(
+            "/api/student-verification/verify-code/",
+            {"email": "123456789@link.cuhk.edu.cn", "code": send_response.data["debug_code"]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["detail"], "验证码已过期，请重新获取")
+
+    def test_verify_success_updates_profile_and_resume(self):
+        send_response = self.client.post("/api/student-verification/send-code/", {"email": "123456789@link.cuhk.edu.cn"}, format="json")
+        response = self.client.post(
+            "/api/student-verification/verify-code/",
+            {"email": "123456789@link.cuhk.edu.cn", "code": send_response.data["debug_code"]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        profile = UserProfile.objects.get(user=self.user)
+        self.assertTrue(profile.is_student_verified)
+        self.assertEqual(profile.verified_school_code, "cuhksz")
+        self.assertEqual(profile.verified_school_name, "香港中文大学（深圳）")
+        self.assertEqual(profile.verified_school_email, "123456789@link.cuhk.edu.cn")
+        self.assertEqual(profile.student_id, "123456789")
+        self.assertEqual(profile.student_verified_method, "school_email")
+        self.assertIsNotNone(profile.student_verified_at)
+        resume = Resume.objects.get(user=self.user)
+        self.assertEqual(resume.school, "香港中文大学（深圳）")
+        self.assertEqual(resume.education_verification_method, "school_email")
+        self.assertEqual(resume.chsi_verification_status, "verified")
+
+    def test_status_returns_verified_profile(self):
+        profile = UserProfile.objects.create(
+            user=self.user,
+            is_student_verified=True,
+            verified_school_code="cuhksz",
+            verified_school_name="香港中文大学（深圳）",
+            verified_school_email="123456789@link.cuhk.edu.cn",
+            student_id="123456789",
+            student_verified_at=timezone.now(),
+            student_verified_method="school_email",
+        )
+        response = self.client.get("/api/student-verification/status/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["is_verified"])
+        self.assertEqual(response.data["school_code"], profile.verified_school_code)
+
+    def test_repeat_send_within_cooldown_is_limited(self):
+        self.client.post("/api/student-verification/send-code/", {"email": "123456789@link.cuhk.edu.cn"}, format="json")
+        response = self.client.post("/api/student-verification/send-code/", {"email": "123456789@link.cuhk.edu.cn"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["detail"], "验证码已发送，请 60 秒后再试")
+
+    @patch("profiles.student_verification.settings.DEBUG", False)
+    @patch("profiles.student_verification.settings.IS_PRODUCTION", True)
+    def test_production_response_has_no_debug_code(self):
+        response = self.client.post("/api/student-verification/send-code/", {"email": "123456789@link.cuhk.edu.cn"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertNotIn("debug_code", response.data)
 
 
 class PublicProfileApiTests(APITestCase):
@@ -46,12 +211,10 @@ class PublicProfileApiTests(APITestCase):
                 education="bachelor",
                 school="Example University",
                 major="Mathematics",
-                graduation_year=2022,
-                expected_subject="Math",
+                current_grade="Senior",
                 subject_tags=["Math", "Olympiad"],
                 intro="Responsible",
                 experience="Three years experience",
-                teaching_cases="Improved multiple students",
                 teaching_years=3,
                 personality_traits="Patient",
                 hobbies="Reading",

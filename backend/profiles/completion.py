@@ -1,5 +1,4 @@
 from users.models import CustomUser
-from users.platform import get_platform_settings
 
 from .models import Resume, UserProfile
 
@@ -49,7 +48,6 @@ def ensure_user_profile(user):
 
 def build_profile_completion(user, *, create_missing=False):
     profile = get_user_profile(user, create=create_missing)
-    platform_settings = get_platform_settings()
     missing_fields = []
 
     common_requirements = {
@@ -68,34 +66,32 @@ def build_profile_completion(user, *, create_missing=False):
 
     if user.role == CustomUser.Role.TEACHER:
         resume = get_user_resume(user)
-        requires_chsi_verification = (
-            platform_settings.chsi_verification_mode != platform_settings.ChsiVerificationMode.DISABLED
-        )
+        requires_student_email_verification = True
         if not resume:
             missing_fields.extend(['学历', '学校', '专业', '擅长学科', '教学经验', '自我介绍'])
-            if requires_chsi_verification:
-                missing_fields.append('学历认证')
+            if requires_student_email_verification:
+                missing_fields.append('学校邮箱认证')
         else:
             teacher_requirements = {
                 'education': '学历',
                 'school': '学校',
                 'major': '专业',
-                'expected_subject': '擅长学科',
+                'subject_tags': '擅长学科',
                 'experience': '教学经验',
                 'intro': '自我介绍',
             }
             for field, label in teacher_requirements.items():
                 if not getattr(resume, field, ''):
                     missing_fields.append(label)
-            if requires_chsi_verification and (not profile or not profile.is_chsi_verified):
-                missing_fields.append('学历认证')
+            if requires_student_email_verification and (not profile or not profile.is_student_verified):
+                missing_fields.append('学校邮箱认证')
 
         context['profile_type'] = 'teacher'
     else:
         employer_requirements = {
+            'employer_identity': '家长/学生身份',
             'employer_student_grade': '学生年级',
             'employer_target_subject': '目标学科',
-            'employer_budget_note': '预算说明',
             'employer_requirements': '需求说明',
         }
         for field, label in employer_requirements.items():

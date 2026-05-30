@@ -4,38 +4,42 @@ from django.db import models
 
 class PaymentOrder(models.Model):
     class PayType(models.TextChoices):
-        PUBLISHER_DEPOSIT = 'publisher_deposit', 'Publisher deposit'
-        CANDIDATE_DEPOSIT = 'candidate_deposit', 'Candidate deposit'
-        INFO_FEE = 'info_fee', 'Info fee'
+        PUBLISHER_DEPOSIT = 'publisher_deposit', '发布方押金'
+        CANDIDATE_DEPOSIT = 'candidate_deposit', '接单方押金'
+        INFO_FEE = 'info_fee', '信息费'
 
     class Status(models.TextChoices):
-        PENDING = 'pending', 'Pending'
-        PAID = 'paid', 'Paid'
-        CLOSED = 'closed', 'Closed'
-        FAILED = 'failed', 'Failed'
+        PENDING = 'pending', '待支付'
+        PAID = 'paid', '已支付'
+        CLOSED = 'closed', '已关闭'
+        FAILED = 'failed', '支付失败'
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name='payment_orders',
+        verbose_name='用户',
     )
     match_order = models.ForeignKey(
         'transactions.MatchOrder',
         on_delete=models.CASCADE,
         related_name='payment_orders',
+        verbose_name='订单',
     )
-    out_trade_no = models.CharField(max_length=64, unique=True, db_index=True)
-    wechat_transaction_id = models.CharField(max_length=128, blank=True, default='')
-    amount = models.DecimalField(max_digits=10, decimal_places=2)
-    pay_type = models.CharField(max_length=32, choices=PayType.choices, db_index=True)
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True)
-    paid_at = models.DateTimeField(null=True, blank=True)
-    raw_notify = models.JSONField(blank=True, default=dict)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    out_trade_no = models.CharField(max_length=64, unique=True, db_index=True, verbose_name='商户订单号')
+    wechat_transaction_id = models.CharField(max_length=128, blank=True, default='', verbose_name='微信支付订单号')
+    amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='金额')
+    pay_type = models.CharField(max_length=32, choices=PayType.choices, db_index=True, verbose_name='支付类型')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True, verbose_name='支付状态')
+    paid_at = models.DateTimeField(null=True, blank=True, verbose_name='支付时间')
+    raw_notify = models.JSONField(blank=True, default=dict, verbose_name='原始回调')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
 
     class Meta:
         db_table = 'payments_payment_order'
+        verbose_name = '支付订单'
+        verbose_name_plural = '支付订单'
         ordering = ['-created_at']
         indexes = [
             models.Index(fields=['match_order', 'pay_type', 'status'], name='payord_order_type_status'),
@@ -48,26 +52,29 @@ class PaymentOrder(models.Model):
 
 class RefundOrder(models.Model):
     class Status(models.TextChoices):
-        PENDING = 'pending', 'Pending'
-        PROCESSING = 'processing', 'Processing'
-        SUCCESS = 'success', 'Success'
-        FAILED = 'failed', 'Failed'
+        PENDING = 'pending', '待退款'
+        PROCESSING = 'processing', '退款中'
+        SUCCESS = 'success', '退款成功'
+        FAILED = 'failed', '退款失败'
 
     payment_order = models.ForeignKey(
         PaymentOrder,
         on_delete=models.CASCADE,
         related_name='refund_orders',
+        verbose_name='支付订单',
     )
-    out_refund_no = models.CharField(max_length=64, unique=True, db_index=True)
-    amount = models.DecimalField(max_digits=10, decimal_places=2)
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True)
-    wechat_refund_id = models.CharField(max_length=128, blank=True, default='')
-    raw_notify = models.JSONField(blank=True, default=dict)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    out_refund_no = models.CharField(max_length=64, unique=True, db_index=True, verbose_name='商户退款单号')
+    amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='退款金额')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True, verbose_name='退款状态')
+    wechat_refund_id = models.CharField(max_length=128, blank=True, default='', verbose_name='微信退款单号')
+    raw_notify = models.JSONField(blank=True, default=dict, verbose_name='原始回调')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
 
     class Meta:
         db_table = 'payments_refund_order'
+        verbose_name = '退款订单'
+        verbose_name_plural = '退款订单'
         ordering = ['-created_at']
         indexes = [
             models.Index(fields=['payment_order', 'status'], name='refund_payment_status'),
@@ -79,20 +86,22 @@ class RefundOrder(models.Model):
 
 class PaymentCallbackLog(models.Model):
     class EventType(models.TextChoices):
-        PAYMENT_NOTIFY = 'payment_notify', 'Payment notify'
-        REFUND_NOTIFY = 'refund_notify', 'Refund notify'
+        PAYMENT_NOTIFY = 'payment_notify', '支付回调'
+        REFUND_NOTIFY = 'refund_notify', '退款回调'
 
-    event_type = models.CharField(max_length=32, choices=EventType.choices, db_index=True)
-    out_trade_no = models.CharField(max_length=64, blank=True, default='', db_index=True)
-    out_refund_no = models.CharField(max_length=64, blank=True, default='', db_index=True)
-    raw_body = models.TextField(blank=True, default='')
-    headers = models.JSONField(blank=True, default=dict)
-    processed = models.BooleanField(default=False, db_index=True)
-    error_message = models.TextField(blank=True, default='')
-    created_at = models.DateTimeField(auto_now_add=True)
+    event_type = models.CharField(max_length=32, choices=EventType.choices, db_index=True, verbose_name='事件类型')
+    out_trade_no = models.CharField(max_length=64, blank=True, default='', db_index=True, verbose_name='商户订单号')
+    out_refund_no = models.CharField(max_length=64, blank=True, default='', db_index=True, verbose_name='商户退款单号')
+    raw_body = models.TextField(blank=True, default='', verbose_name='原始请求体')
+    headers = models.JSONField(blank=True, default=dict, verbose_name='请求头')
+    processed = models.BooleanField(default=False, db_index=True, verbose_name='是否已处理')
+    error_message = models.TextField(blank=True, default='', verbose_name='错误信息')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
 
     class Meta:
         db_table = 'payments_callback_log'
+        verbose_name = '支付回调日志'
+        verbose_name_plural = '支付回调日志'
         ordering = ['-created_at']
 
     def __str__(self):

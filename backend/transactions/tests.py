@@ -50,7 +50,7 @@ class TransactionFlowTests(APITestCase):
                 education='bachelor',
                 school='测试大学',
                 major='数学',
-                expected_subject='数学',
+                subject_tags=['数学'],
                 experience='三年教学经验',
                 intro='认真负责',
                 chsi_verification_status='verified',

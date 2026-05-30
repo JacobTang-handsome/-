@@ -173,8 +173,11 @@ class WalletLedger(models.Model):
 class ReferralReward(models.Model):
     class Status(models.TextChoices):
         PENDING = 'pending', '待解冻'
+        FROZEN = 'frozen', '冻结中'
         AVAILABLE = 'available', '可用'
         CANCELLED = 'cancelled', '已取消'
+        PAID = 'paid', '已发放'
+        REVERSED = 'reversed', '已冲正'
 
     inviter = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -196,12 +199,16 @@ class ReferralReward(models.Model):
         verbose_name='关联订单',
     )
     info_fee_amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='信息服务费')
+    reward_base_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name='奖励计算基数')
     reward_rate = models.DecimalField(max_digits=5, decimal_places=4, default=Decimal('0.30'), verbose_name='奖励比例')
+    commission_rate = models.DecimalField(max_digits=5, decimal_places=4, default=Decimal('0.20'), verbose_name='固化奖励比例')
     reward_amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='奖励金额')
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True, verbose_name='状态')
     issued_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='发放时间')
     available_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='可用时间')
+    settled_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='结算时间')
     cancelled_at = models.DateTimeField(null=True, blank=True, verbose_name='取消时间')
+    reason = models.TextField(blank=True, default='', verbose_name='状态原因')
     risk_flags = models.JSONField(default=list, blank=True, verbose_name='风险标签')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
@@ -372,29 +379,29 @@ class OrderReport(models.Model):
 
 class OrderComplaint(models.Model):
     class ComplaintType(models.TextChoices):
-        NO_SHOW = 'no_show', 'No show or late'
-        SERVICE_QUALITY = 'service_quality', 'Service quality'
-        INACCURATE_INFO = 'inaccurate_info', 'Inaccurate information'
-        COMMUNICATION = 'communication', 'Communication attitude'
-        PAYMENT_DEPOSIT = 'payment_deposit', 'Payment or deposit'
-        CONTACT_ISSUE = 'contact_issue', 'Contact issue'
-        BYPASS_OR_FRAUD = 'bypass_or_fraud', 'Bypass platform or fraud'
-        SAFETY_PRIVACY = 'safety_privacy', 'Safety or privacy'
-        PLATFORM_ISSUE = 'platform_issue', 'Platform issue'
-        OTHER = 'other', 'Other'
+        NO_SHOW = 'no_show', '爽约或迟到'
+        SERVICE_QUALITY = 'service_quality', '服务质量'
+        INACCURATE_INFO = 'inaccurate_info', '信息不准确'
+        COMMUNICATION = 'communication', '沟通态度'
+        PAYMENT_DEPOSIT = 'payment_deposit', '支付或押金'
+        CONTACT_ISSUE = 'contact_issue', '联系问题'
+        BYPASS_OR_FRAUD = 'bypass_or_fraud', '绕开平台或欺诈'
+        SAFETY_PRIVACY = 'safety_privacy', '安全或隐私'
+        PLATFORM_ISSUE = 'platform_issue', '平台问题'
+        OTHER = 'other', '其他'
 
     class Status(models.TextChoices):
-        PENDING = 'pending', 'Pending'
-        PROCESSING = 'processing', 'Processing'
-        RESOLVED = 'resolved', 'Resolved'
-        REJECTED = 'rejected', 'Rejected'
+        PENDING = 'pending', '待处理'
+        PROCESSING = 'processing', '处理中'
+        RESOLVED = 'resolved', '已解决'
+        REJECTED = 'rejected', '已驳回'
 
-    order = models.ForeignKey(MatchOrder, on_delete=models.CASCADE, related_name='complaints', verbose_name='Order')
+    order = models.ForeignKey(MatchOrder, on_delete=models.CASCADE, related_name='complaints', verbose_name='订单')
     submitter = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name='submitted_order_complaints',
-        verbose_name='Submitter',
+        verbose_name='提交人',
     )
     target_user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -402,16 +409,16 @@ class OrderComplaint(models.Model):
         related_name='order_complaints_against_me',
         null=True,
         blank=True,
-        verbose_name='Target user',
+        verbose_name='被投诉人',
     )
-    complaint_type = models.CharField(max_length=40, choices=ComplaintType.choices, db_index=True, verbose_name='Complaint type')
-    reason = models.TextField(verbose_name='Reason')
-    evidence_urls = models.JSONField(blank=True, default=list, verbose_name='Evidence URLs')
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True, verbose_name='Status')
-    admin_reply = models.TextField(blank=True, default='', verbose_name='Admin reply')
-    internal_note = models.TextField(blank=True, default='', verbose_name='Internal note')
-    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Created at')
-    updated_at = models.DateTimeField(auto_now=True, verbose_name='Updated at')
+    complaint_type = models.CharField(max_length=40, choices=ComplaintType.choices, db_index=True, verbose_name='投诉类型')
+    reason = models.TextField(verbose_name='投诉原因')
+    evidence_urls = models.JSONField(blank=True, default=list, verbose_name='证据链接')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True, verbose_name='处理状态')
+    admin_reply = models.TextField(blank=True, default='', verbose_name='处理回复')
+    internal_note = models.TextField(blank=True, default='', verbose_name='内部备注')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
 
     class Meta:
         db_table = 'transactions_order_complaint'
@@ -424,8 +431,8 @@ class OrderComplaint(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['order', 'submitter'], name='uniq_order_complaint_per_submitter'),
         ]
-        verbose_name = 'Order complaint'
-        verbose_name_plural = 'Order complaints'
+        verbose_name = '订单投诉'
+        verbose_name_plural = '订单投诉'
 
     def __str__(self):
-        return f'Order complaint #{self.pk}'
+        return f'订单投诉#{self.pk}'

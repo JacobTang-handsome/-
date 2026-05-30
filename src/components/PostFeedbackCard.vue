@@ -89,6 +89,7 @@
 <script setup>
 import { computed, getCurrentInstance } from "vue";
 
+import { getEmployerDisplayLabel } from "@/utils/employer-identity";
 import { debugImageUrl, normalizeImageUrl } from "@/utils/image-url";
 import { measureNodes } from "@/utils/shared-transition";
 import { buildPostTags } from "@/utils/tags";
@@ -167,7 +168,9 @@ const displayAuthorMeta = computed(() => {
     return `${props.post.author_role_text} · ${props.post.score_label} ${formatScore(props.post.score)}`;
   }
 
-  const roleLabel = props.post.author_role === "teacher" ? "老师" : "家长/学生";
+  const roleLabel = props.post.author_role === "teacher"
+    ? "老师"
+    : getEmployerDisplayLabel(props.post.author_employer_identity);
   const scoreValue = props.post.author_role === "teacher"
     ? props.post.author_total_score
     : props.post.author_exposure_score;

@@ -3,7 +3,7 @@
     <view class="card feedback-card">
       <text class="title">登录说明</text>
       <text class="subtitle">
-        正式版支持微信登录和手机号验证码登录。是否开放手机号入口、游客模式和案例模式，都由后台统一控制。
+        正式版支持微信登录和手机号验证码登录。是否开放手机号入口和案例模式，由后台统一控制。
       </text>
 
       <view class="role-box">

@@ -5,7 +5,7 @@ from django.utils import timezone
 from profiles.completion import build_profile_completion
 from users.platform import get_public_platform_settings_summary
 
-from .models import CustomUser
+from .models import CustomUser, UserLoginBinding
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -19,6 +19,10 @@ class UserSerializer(serializers.ModelSerializer):
     freeze_reason = serializers.SerializerMethodField()
     teacher_failure_streak = serializers.SerializerMethodField()
     platform_settings = serializers.SerializerMethodField()
+    student_verification = serializers.SerializerMethodField()
+    employer_identity = serializers.SerializerMethodField()
+    real_name = serializers.SerializerMethodField()
+    wechat_bound = serializers.SerializerMethodField()
 
     class Meta:
         model = CustomUser
@@ -59,7 +63,11 @@ class UserSerializer(serializers.ModelSerializer):
             'is_profile_complete',
             'missing_profile_fields',
             'profile_completion_context',
+            'employer_identity',
+            'real_name',
+            'wechat_bound',
             'platform_settings',
+            'student_verification',
         )
         read_only_fields = fields
 
@@ -124,3 +132,46 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_platform_settings(self, obj):
         return get_public_platform_settings_summary()
+
+    def get_employer_identity(self, obj):
+        try:
+            return obj.profile.employer_identity or ''
+        except Exception:
+            return ''
+
+    def get_real_name(self, obj):
+        try:
+            return obj.profile.real_name or ''
+        except Exception:
+            return ''
+
+    def get_wechat_bound(self, obj):
+        return UserLoginBinding.objects.filter(
+            user=obj,
+            provider=UserLoginBinding.Provider.WECHAT_MP,
+        ).exists()
+
+    def get_student_verification(self, obj):
+        try:
+            profile = obj.profile
+        except Exception:
+            profile = None
+        if not profile:
+            return {
+                'is_verified': False,
+                'school_code': '',
+                'school_name': '',
+                'school_email': '',
+                'student_id': '',
+                'verified_at': None,
+                'verification_method': '',
+            }
+        return {
+            'is_verified': bool(profile.is_student_verified),
+            'school_code': profile.verified_school_code,
+            'school_name': profile.verified_school_name,
+            'school_email': profile.verified_school_email,
+            'student_id': profile.student_id,
+            'verified_at': profile.student_verified_at,
+            'verification_method': profile.student_verified_method,
+        }

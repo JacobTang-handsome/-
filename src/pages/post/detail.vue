@@ -45,7 +45,7 @@
         <view class="publisher-copy">
           <text class="publisher-name">{{ post.author_name || "匿名用户" }}</text>
           <text class="publisher-meta">
-            {{ post.author_role === "teacher" ? "老师" : "家长 / 学生" }} · 成交 {{ post.author_completed_order_count || 0 }} 单
+            {{ authorRoleLabel }} · 成交 {{ post.author_completed_order_count || 0 }} 单
           </text>
         </view>
       </view>
@@ -87,6 +87,7 @@ import { createFavorite, deleteFavorite, listFavorites } from "@/api/interaction
 import { getPost } from "@/api/posts";
 import { createHireIntent } from "@/api/transactions";
 import { useSessionStore } from "@/store/session";
+import { getEmployerDisplayLabel } from "@/utils/employer-identity";
 import { debugImageUrl, normalizeImageUrl } from "@/utils/image-url";
 import { triggerHaptic } from "@/utils/haptics";
 import { ensurePrivacyConsent } from "@/utils/privacy-consent";
@@ -102,6 +103,9 @@ const authorAvatarUrl = computed(() => normalizeImageUrl(post.value?.author_avat
   label: "post-detail.author_avatar_url",
 }));
 const detailTags = computed(() => buildPostTags(post.value, { max: 5 }));
+const authorRoleLabel = computed(() => (
+  post.value?.author_role === "teacher" ? "老师" : getEmployerDisplayLabel(post.value?.author_employer_identity)
+));
 const isFavorited = computed(() => (session.state.favoritePostIds || []).includes(Number(post.value?.id || 0)));
 const locationSummary = computed(() => (
   [

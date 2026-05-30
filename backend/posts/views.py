@@ -1,11 +1,14 @@
+from decimal import Decimal, InvalidOperation
+
 from django.core.cache import cache
 from django.db.models import Q
 from django.utils import timezone
-from rest_framework import permissions, status, viewsets
+from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from interactions.services import create_system_message
+from moderation.services import attach_object_id, moderate_text_fields, record_decision
 from profiles.completion import build_profile_completion
 from transactions.services import touch_user_activity
 from transactions.models import RiskEvent
@@ -24,8 +27,26 @@ class PostViewSet(viewsets.ModelViewSet):
     serializer_class = PostSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    ORDERING_MAP = {
+        'orders_desc': ('-author__completed_order_count', '-created_at'),
+        'rating_desc': ('-author__verified_review_avg_score', '-author__rating_score_ratio', '-created_at'),
+        'success_rate_desc': ('-author__completed_order_count', 'author__cancel_or_fail_count', '-created_at'),
+        'price_asc': ('unlock_fee', '-created_at'),
+        'price_desc': ('-unlock_fee', '-created_at'),
+        'newest': ('-created_at',),
+    }
+
+    def _get_decimal_param(self, name):
+        value = (self.request.query_params.get(name) or '').strip()
+        if not value:
+            return None
+        try:
+            return Decimal(value)
+        except (InvalidOperation, ValueError):
+            return None
+
     def _visible_posts_queryset(self):
-        queryset = Post.objects.select_related('author').filter(
+        queryset = Post.objects.select_related('author', 'author__profile', 'author__resume').filter(
             is_active=True,
             review_status=Post.ReviewStatus.APPROVED,
             author__is_blacklisted=False,
@@ -41,14 +62,14 @@ class PostViewSet(viewsets.ModelViewSet):
         )
 
     def get_queryset(self):
-        queryset = Post.objects.select_related('author')
+        queryset = Post.objects.select_related('author', 'author__profile', 'author__resume')
         mine = self.request.query_params.get('mine')
 
         if mine == '1':
-            queryset = queryset.filter(author=self.request.user)
+            queryset = queryset.filter(author=self.request.user).exclude(review_status=Post.ReviewStatus.REMOVED)
         else:
             visible_queryset = self._visible_posts_queryset()
-            if self.action == 'retrieve':
+            if self.action in {'retrieve', 'update', 'partial_update', 'destroy', 'toggle_active'}:
                 queryset = queryset.filter(Q(author=self.request.user) | Q(id__in=visible_queryset.values('id')))
             else:
                 queryset = visible_queryset
@@ -56,6 +77,46 @@ class PostViewSet(viewsets.ModelViewSet):
         search = self.request.query_params.get('search')
         if search:
             queryset = queryset.filter(Q(subject__icontains=search) | Q(content__icontains=search))
+
+        subject = (self.request.query_params.get('subject') or '').strip()
+        if subject:
+            queryset = queryset.filter(
+                Q(subject_tag__icontains=subject)
+                | Q(subject__icontains=subject)
+                | Q(content__icontains=subject)
+                | Q(goal_text__icontains=subject)
+            )
+
+        teaching_method = (self.request.query_params.get('teaching_method') or '').strip()
+        if teaching_method == 'online':
+            queryset = queryset.filter(Q(content__icontains='线上') | Q(goal_text__icontains='线上') | Q(subject__icontains='线上'))
+        elif teaching_method == 'offline':
+            queryset = queryset.filter(
+                Q(content__icontains='线下')
+                | Q(content__icontains='上门')
+                | Q(goal_text__icontains='线下')
+                | Q(goal_text__icontains='上门')
+                | Q(subject__icontains='线下')
+                | Q(subject__icontains='上门')
+            )
+
+        min_price = self._get_decimal_param('min_price')
+        if min_price is not None:
+            queryset = queryset.filter(unlock_fee__gte=min_price)
+
+        max_price = self._get_decimal_param('max_price')
+        if max_price is not None:
+            queryset = queryset.filter(unlock_fee__lte=max_price)
+
+        gender = (self.request.query_params.get('gender') or '').strip()
+        if gender == 'male':
+            queryset = queryset.filter(Q(content__icontains='男老师') | Q(subject__icontains='男老师'))
+        elif gender == 'female':
+            queryset = queryset.filter(Q(content__icontains='女老师') | Q(subject__icontains='女老师'))
+
+        verified = (self.request.query_params.get('verified') or '').strip()
+        if verified == '1':
+            queryset = queryset.filter(show_verification_tag=True, author__profile__is_student_verified=True)
 
         city = (self.request.query_params.get('city') or '').strip()
         if city:
@@ -73,6 +134,9 @@ class PostViewSet(viewsets.ModelViewSet):
 
         if mine == '1':
             return queryset.order_by('-created_at')
+        ordering = self.request.query_params.get('ordering')
+        if ordering in self.ORDERING_MAP:
+            return queryset.order_by(*self.ORDERING_MAP[ordering])
         if self.request.user.role == CustomUser.Role.TEACHER:
             return queryset.order_by('-created_at')
         return queryset.order_by('-author__total_score', '-author__completed_order_count', '-created_at')
@@ -126,9 +190,9 @@ class PostViewSet(viewsets.ModelViewSet):
         def pick(field_name, default=''):
             if field_name in validated_data:
                 return validated_data.get(field_name)
-        if instance is not None:
-            return getattr(instance, field_name, default)
-        return default
+            if instance is not None:
+                return getattr(instance, field_name, default)
+            return default
 
         openid = getattr(self.request.user, 'wechat_openid', '')
         fields = {
@@ -144,8 +208,13 @@ class PostViewSet(viewsets.ModelViewSet):
             'subject_tag': pick('subject_tag'),
             'goal_text': pick('goal_text'),
         }
+        decision = moderate_text_fields(fields, content_type='post', strict=True)
+        record = record_decision(user=self.request.user, content_type='post', decision=decision)
+        if decision.result == 'block':
+            raise serializers.ValidationError({'detail': decision.message})
         ensure_text_fields_safe(fields, openid=openid)
         ensure_no_public_contact_info(fields)
+        return decision, [record]
 
     def _queue_post_media_audit(self, post, serializer):
         image_urls = serializer.validated_data.get('image_urls') or []
@@ -159,33 +228,44 @@ class PostViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         self._ensure_can_publish()
-        assert_daily_action_limit(user=self.request.user, event_type=RiskEvent.EventType.POST_CREATE)
-        self._run_content_security_checks(serializer)
+        assert_daily_action_limit(
+            user=self.request.user,
+            event_type=RiskEvent.EventType.POST_CREATE,
+            count_queryset=Post.objects.filter(
+                author=self.request.user,
+                review_status=Post.ReviewStatus.APPROVED,
+                is_active=True,
+            ),
+            detail='新用户每天最多发布 2 次，请明天再试。',
+        )
+        moderation_decision, moderation_records = self._run_content_security_checks(serializer)
         platform_settings = get_platform_settings()
         review_status = (
             Post.ReviewStatus.PENDING_REVIEW
-            if platform_settings.require_post_review
+            if platform_settings.require_post_review or moderation_decision.result == 'review' or self.request.user.manual_review_required
             else Post.ReviewStatus.APPROVED
         )
+        requires_review = review_status == Post.ReviewStatus.PENDING_REVIEW
         post = serializer.save(
             author=self.request.user,
             post_type=self._get_role_post_type(),
             review_status=review_status,
-            review_note='',
-            reviewed_at=None if platform_settings.require_post_review else timezone.now(),
-            is_active=not platform_settings.require_post_review,
+            review_note=moderation_decision.reason if moderation_decision.result == 'review' else '',
+            reviewed_at=None if requires_review else timezone.now(),
+            is_active=not requires_review,
         )
+        attach_object_id(moderation_records, post.id)
         self._queue_post_media_audit(post, serializer)
         touch_user_activity(self.request.user)
         record_risk_event(user=self.request.user, event_type=RiskEvent.EventType.POST_CREATE, request=self.request, metadata={'post_id': post.id})
         bump_post_list_cache_version()
         create_system_message(
             recipient=self.request.user,
-            title='Post submitted for review' if platform_settings.require_post_review else 'Post published',
+            title='帖子已提交审核' if requires_review else '帖子已发布',
             content=(
-                f'Your post "{post.subject}" has been submitted for moderation.'
-                if platform_settings.require_post_review
-                else f'Your post "{post.subject}" is now live.'
+                f'你的帖子《{post.subject}》已提交审核，请等待平台处理。'
+                if requires_review
+                else f'你的帖子《{post.subject}》已发布，现在会正常展示。'
             ),
         )
 
@@ -195,31 +275,33 @@ class PostViewSet(viewsets.ModelViewSet):
             raise permissions.PermissionDenied('You cannot edit another user post.')
 
         self._ensure_can_publish()
-        self._run_content_security_checks(serializer)
+        moderation_decision, moderation_records = self._run_content_security_checks(serializer)
         platform_settings = get_platform_settings()
         review_status = (
             Post.ReviewStatus.PENDING_REVIEW
-            if platform_settings.require_post_review
+            if platform_settings.require_post_review or moderation_decision.result == 'review' or self.request.user.manual_review_required
             else Post.ReviewStatus.APPROVED
         )
+        requires_review = review_status == Post.ReviewStatus.PENDING_REVIEW
         post = serializer.save(
             post_type=self._get_role_post_type(),
             review_status=review_status,
-            review_note='',
-            reviewed_at=None if platform_settings.require_post_review else timezone.now(),
-            is_active=not platform_settings.require_post_review,
+            review_note=moderation_decision.reason if moderation_decision.result == 'review' else '',
+            reviewed_at=None if requires_review else timezone.now(),
+            is_active=not requires_review,
         )
+        attach_object_id(moderation_records, post.id)
         self._queue_post_media_audit(post, serializer)
         touch_user_activity(self.request.user)
         record_risk_event(user=self.request.user, event_type=RiskEvent.EventType.POST_UPDATE, request=self.request, metadata={'post_id': post.id})
         bump_post_list_cache_version()
         create_system_message(
             recipient=self.request.user,
-            title='Post resubmitted for review' if platform_settings.require_post_review else 'Post updated',
+            title='帖子已重新提交审核' if requires_review else '帖子已更新',
             content=(
-                f'Your post "{post.subject}" has been updated and is waiting for review again.'
-                if platform_settings.require_post_review
-                else f'Your post "{post.subject}" has been updated successfully.'
+                f'你的帖子《{post.subject}》已更新，并重新进入审核。'
+                if requires_review
+                else f'你的帖子《{post.subject}》已更新成功。'
             ),
         )
 
@@ -229,12 +311,14 @@ class PostViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'You cannot delete another user post.'}, status=status.HTTP_403_FORBIDDEN)
 
         instance.is_active = False
-        instance.save(update_fields=['is_active', 'updated_at'])
+        instance.review_status = Post.ReviewStatus.REMOVED
+        instance.review_note = 'User deleted this post.'
+        instance.save(update_fields=['is_active', 'review_status', 'review_note', 'updated_at'])
         bump_post_list_cache_version()
         create_system_message(
             recipient=request.user,
-            title='Post disabled',
-            content=f'Your post "{instance.subject}" has been taken offline.',
+            title='帖子已下架',
+            content=f'你的帖子《{instance.subject}》已下架。',
         )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -251,8 +335,8 @@ class PostViewSet(viewsets.ModelViewSet):
         bump_post_list_cache_version()
         create_system_message(
             recipient=request.user,
-            title='Post status updated',
-            content=f'Your post "{post.subject}" is now {"active" if post.is_active else "inactive"}.',
+            title='帖子状态已更新',
+            content=f'你的帖子《{post.subject}》现在已{"上架" if post.is_active else "下架"}。',
         )
 
         serializer = self.get_serializer(post)

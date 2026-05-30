@@ -1,6 +1,6 @@
 <template>
   <view class="page">
-    <view class="login-card feedback-card feedback-card--static" :class="{ 'is-pending': submitting }">
+    <view class="login-card feedback-card" :class="{ 'is-pending': submitting }">
       <text class="title">{{ bindMode ? "绑定手机号完成登录" : "选择身份并登录" }}</text>
       <text class="subtitle">
         {{
@@ -58,25 +58,6 @@
           @click="loginWithWeChat"
         >
           {{ submitting ? "登录中..." : "使用微信登录" }}
-        </button>
-        <button
-          v-if="agreementAccepted"
-          class="wechat-phone-btn feedback-button"
-          open-type="getPhoneNumber"
-          :class="{ 'is-pending': submitting, 'is-disabled': submitting }"
-          :disabled="submitting"
-          @getphonenumber="loginWithWeChatPhone"
-        >
-          {{ submitting ? "授权中..." : bindMode ? "微信手机号一键绑定" : "微信手机号快捷登录" }}
-        </button>
-        <button
-          v-else
-          class="wechat-phone-btn feedback-button"
-          :class="{ 'is-disabled': submitting }"
-          :disabled="submitting"
-          @click="showAgreementRequired"
-        >
-          {{ bindMode ? "微信手机号一键绑定" : "微信手机号快捷登录" }}
         </button>
         <view v-if="bindMode" class="bind-status">
           <text class="bind-status__text">微信待绑定：{{ wechatPreviewText }}</text>
@@ -166,14 +147,6 @@
 
       <view class="footer-actions">
         <button class="text-btn feedback-button" :disabled="submitting" @click="navigateToRegister">查看登录说明</button>
-        <button
-          v-if="guestEnabled"
-          class="text-btn muted feedback-button"
-          :disabled="submitting"
-          @click="goGuestHome"
-        >
-          先看看游客版
-        </button>
       </view>
     </view>
   </view>
@@ -182,11 +155,12 @@
 <script>
 import { studentRoleBirdSrc, teacherRoleBirdSrc } from "@/constants/static-images";
 import { ensurePrivacyConsent } from "@/utils/privacy-consent";
-import { phoneLogin, requestPhoneCode, wechatBind, wechatLogin, wechatPhoneLogin } from "../../api/auth";
+import { phoneLogin, requestPhoneCode, wechatBind, wechatLogin } from "../../api/auth";
+import { bindReferral } from "../../api/referrals";
 import { useSessionStore } from "../../store/session";
 import { triggerHaptic } from "../../utils/haptics";
 import { captureReferralCode, clearPendingReferralCode, getPendingReferralCode } from "../../utils/referral";
-import { getPhoneCodeFromEvent, requestWeChatLoginCode } from "../../utils/wechat";
+import { requestWeChatLoginCode } from "../../utils/wechat";
 
 const session = useSessionStore();
 
@@ -241,7 +215,7 @@ export default {
       return !!this.platformSettings.enable_wechat_login;
     },
     guestEnabled() {
-      return !!this.platformSettings.enable_guest_mode;
+      return false;
     },
     showPhoneEntry() {
       return this.phoneLoginEnabled || this.bindMode;
@@ -329,6 +303,7 @@ export default {
       }
     },
     async completeAuth(authResult, successTitle = "登录成功") {
+      const pendingReferralCode = getPendingReferralCode() || this.referralCode;
       await session.loginWithTokens(
         {
           access: authResult.access,
@@ -336,6 +311,14 @@ export default {
         },
         authResult.user || null,
       );
+
+      if (pendingReferralCode) {
+        try {
+          await bindReferral(pendingReferralCode, "login_success");
+        } catch (error) {
+          console.warn("Bind referral after login failed", error);
+        }
+      }
 
       this.bindToken = "";
       this.wechatPreviewText = "";
@@ -370,40 +353,6 @@ export default {
       } catch (error) {
         triggerHaptic("error");
         uni.showToast({ title: error.message || "微信登录失败", icon: "none" });
-      } finally {
-        this.submitting = false;
-      }
-    },
-    async loginWithWeChatPhone(event) {
-      if (!this.wechatEnabled || this.submitting) return;
-      if (!this.ensureAgreementAccepted()) return;
-
-      const phoneCode = getPhoneCodeFromEvent(event);
-      if (!phoneCode) {
-        triggerHaptic("warning");
-        uni.showToast({ title: "未获得手机号授权", icon: "none" });
-        return;
-      }
-      if (!(await ensurePrivacyConsent("phone"))) {
-        triggerHaptic("warning");
-        return;
-      }
-
-      triggerHaptic("tap");
-      this.submitting = true;
-      try {
-        const loginCode = this.bindMode ? "" : await requestWeChatLoginCode();
-        const authResult = await wechatPhoneLogin({
-          phoneCode,
-          loginCode,
-          bindToken: this.bindToken,
-          role: this.role,
-          referralCode: this.referralCode,
-        });
-        await this.completeAuth(authResult, this.bindMode ? "绑定成功" : "登录成功");
-      } catch (error) {
-        triggerHaptic("error");
-        uni.showToast({ title: error.message || "微信手机号登录失败", icon: "none" });
       } finally {
         this.submitting = false;
       }
@@ -472,10 +421,6 @@ export default {
         ? "/pages/agreement/privacy-policy"
         : "/pages/agreement/user-agreement";
       uni.navigateTo({ url });
-    },
-    goGuestHome() {
-      triggerHaptic("tap");
-      uni.switchTab({ url: "/pages/index/index" });
     },
   },
 };

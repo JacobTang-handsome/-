@@ -2,8 +2,6 @@ import json
 import os
 from urllib import error, request
 
-from users.platform import get_platform_settings
-
 
 def _call_remote_verification(*, api_url, api_token, payload):
     body = json.dumps(payload).encode('utf-8')
@@ -22,62 +20,36 @@ def _call_remote_verification(*, api_url, api_token, payload):
         return json.loads(response_body) if response_body else {}
 
 
-def verify_chsi_identity(*, real_name, school, graduation_year, verification_code):
-    return verify_education_identity(
-        real_name=real_name,
-        school=school,
-        graduation_year=graduation_year,
-        method='chsi_screenshot',
-        verification_code=verification_code,
-        material_urls=[],
-        cuhksz_identifier='',
-    )
-
-
 def verify_education_identity(
     *,
     real_name,
     school,
-    graduation_year,
+    current_grade='',
     method,
     verification_code='',
     material_urls=None,
     cuhksz_identifier='',
 ):
-    platform_settings = get_platform_settings()
-    mode = platform_settings.chsi_verification_mode
-    method = method or 'student_card'
+    method = method or 'school_email'
     material_urls = [str(item).strip() for item in (material_urls or []) if str(item).strip()]
 
-    if mode == platform_settings.ChsiVerificationMode.DISABLED:
+    if method != 'school_email':
         return {
             'verified': False,
             'status': 'not_submitted',
-            'note': '当前未开启学信网校验。',
+            'note': '请使用学生邮箱认证页面完成邮箱验证码认证。',
             'payload': {
-                'mode': 'disabled',
+                'method': method,
             },
         }
 
-    if method in {'student_card', 'chsi_screenshot'}:
-        if not material_urls and not verification_code:
-            return {
-                'verified': False,
-                'status': 'rejected',
-                'note': '请先提交学生证或学信网截图材料。',
-                'payload': {
-                    'method': method,
-                    'material_count': 0,
-                },
-            }
+    if method == 'school_email':
         return {
             'verified': False,
-            'status': 'pending',
-            'note': '认证材料已提交，等待平台审核。',
+            'status': 'not_submitted',
+            'note': '请使用学生邮箱认证页面完成邮箱验证码认证。',
             'payload': {
                 'method': method,
-                'material_urls': material_urls,
-                'verification_code_tail': str(verification_code)[-4:] if verification_code else '',
             },
         }
 
@@ -85,11 +57,11 @@ def verify_education_identity(
         api_url = os.environ.get('CUHKSZ_VERIFY_API_URL', '').strip()
         api_token = os.environ.get('CUHKSZ_VERIFY_API_TOKEN', '').strip()
 
-        if mode == platform_settings.ChsiVerificationMode.REMOTE and api_url:
+        if api_url:
             payload = {
                 'real_name': real_name,
                 'school': school,
-                'graduation_year': graduation_year,
+                'current_grade': current_grade,
                 'cuhksz_identifier': cuhksz_identifier,
             }
 
@@ -121,7 +93,7 @@ def verify_education_identity(
         normalized_school = str(school or '').lower()
         verified = bool(
             real_name
-            and graduation_year
+            and current_grade
             and cuhksz_identifier
             and (
                 '港中深' in str(school or '')
@@ -142,7 +114,7 @@ def verify_education_identity(
                 'mode': 'mock',
                 'method': method,
                 'school': school,
-                'graduation_year': graduation_year,
+                'current_grade': current_grade,
                 'cuhksz_identifier_tail': str(cuhksz_identifier)[-4:] if cuhksz_identifier else '',
             },
         }

@@ -46,7 +46,7 @@ class TeacherRankingTests(TestCase):
                 education='bachelor',
                 school='示例大学',
                 major='数学',
-                expected_subject='数学',
+                subject_tags=['数学'],
                 experience='两年教学经验',
                 intro='认真负责',
                 chsi_verification_status='verified',
@@ -97,7 +97,7 @@ class TeacherRankingTests(TestCase):
             role='teacher',
         )
         UserProfile.objects.create(user=incomplete_teacher, real_name='不完整老师', location_text='上海', is_chsi_verified=False)
-        Resume.objects.create(user=incomplete_teacher, education='', school='', major='', expected_subject='', experience='', intro='')
+        Resume.objects.create(user=incomplete_teacher, education='', school='', major='', subject_tags=[], experience='', intro='')
 
         complete_payload = build_teacher_score_payload(complete_teacher)
         incomplete_payload = build_teacher_score_payload(incomplete_teacher)
@@ -261,7 +261,7 @@ class CustomUserManagerTests(TestCase):
                 education='bachelor',
                 school='demo university',
                 major='math',
-                expected_subject='math',
+                subject_tags=['math'],
                 experience='2 years',
                 intro='responsible',
                 chsi_verification_status='verified',
@@ -409,7 +409,7 @@ class AdminManagementTests(TestCase):
                 education='bachelor',
                 school='示例大学',
                 major='数学',
-                expected_subject='数学',
+                subject_tags=['数学'],
                 experience='两年教学经验',
                 intro='认真负责',
                 chsi_verification_status='verified',

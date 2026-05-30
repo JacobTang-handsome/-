@@ -1,4 +1,4 @@
-import { API_BASE_URL, LOCAL_DEV_API_BASE_URL } from '../config';
+import { API_BASE_URL, APP_ENV, LOCAL_DEV_API_BASE_URL } from '../config';
 import { callCloudContainer, canUseCloudContainer } from './cloud-container';
 import { clearTokens, getAccessToken, getRefreshToken, setTokens } from './token';
 
@@ -16,6 +16,15 @@ function isWeChatDevtools() {
 
 function buildUrl(baseUrl, path) {
   return `${baseUrl}${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
+function redactHeaders(header = {}) {
+  const headers = { ...(header || {}) };
+  if (headers.Authorization) {
+    const token = String(headers.Authorization);
+    headers.Authorization = token.length > 18 ? `${token.slice(0, 18)}...` : 'Bearer ...';
+  }
+  return headers;
 }
 
 function getOrderedBaseUrls() {
@@ -52,8 +61,11 @@ function doHttpRequest({ url, method, data, header }) {
   return new Promise((resolve, reject) => {
     const startedAt = Date.now();
     console.log('[request] start', {
+      appEnv: APP_ENV,
+      apiBaseUrl: API_BASE_URL,
       url,
       method,
+      headers: redactHeaders(header),
       timeout: REQUEST_TIMEOUT_MS,
       data,
     });
@@ -65,17 +77,23 @@ function doHttpRequest({ url, method, data, header }) {
       timeout: REQUEST_TIMEOUT_MS,
       success: (res) => {
         console.log('[request] success', {
+          appEnv: APP_ENV,
+          apiBaseUrl: API_BASE_URL,
           url,
           method,
           statusCode: res?.statusCode,
+          responseBody: res?.data,
           durationMs: Date.now() - startedAt,
         });
         resolve(res);
       },
       fail: (err) => {
         console.error('[request] fail', {
+          appEnv: APP_ENV,
+          apiBaseUrl: API_BASE_URL,
           url,
           method,
+          headers: redactHeaders(header),
           durationMs: Date.now() - startedAt,
           error: err,
         });
@@ -95,6 +113,7 @@ async function requestViaHttp({ url, method, data, header }) {
   const candidateUrls = getCandidateUrls(url);
 
   console.log('[request] candidates', {
+    appEnv: APP_ENV,
     originalUrl: url,
     method,
     candidateUrls,
@@ -175,6 +194,56 @@ async function refreshAccessToken() {
 
 function extractErrorMessage(response) {
   const payload = response?.data;
+  const fallbackMessage = '请求失败，请稍后再试';
+  const fieldLabels = {
+    non_field_errors: '',
+    detail: '',
+    message: '',
+    errors: '',
+    phone: '手机号',
+    code: '验证码',
+    role: '身份',
+    bind_token: '登录状态',
+    phone_code: '微信手机号授权',
+    login_code: '微信登录状态',
+    referral_code: '邀请码',
+    invite_code: '邀请码',
+    email: '学校邮箱',
+    title: '标题',
+    content: '内容',
+    contact: '联系方式',
+    post: '帖子',
+    subject: '科目',
+    subject_tag: '科目标签',
+    goal_text: '目标',
+    location: '位置',
+    selected_location: '位置',
+    location_text: '详细地点',
+    unlock_fee: '金额',
+    score: '评分',
+    order: '订单',
+    reviewee: '评价对象',
+    reported_user: '举报对象',
+    target_user: '反馈对象',
+    reason: '原因',
+    reason_type: '举报原因',
+    complaint_type: '反馈类型',
+    evidence_urls: '凭证图片',
+    school: '学校',
+    major: '专业',
+    current_grade: '年级',
+    subject_tags: '授课科目',
+    intro: '自我介绍',
+    experience: '授课经历',
+    teaching_years: '教龄',
+    personality_traits: '性格特点',
+    hobbies: '兴趣爱好',
+    employer_identity: '身份',
+    employer_student_grade: '学生年级',
+    employer_target_subject: '目标科目',
+    employer_budget_note: '预算',
+    employer_requirements: '需求说明',
+  };
   const normalizeTextError = (value) => {
     const text = String(value || '').trim();
     if (!text) return '';
@@ -186,29 +255,58 @@ function extractErrorMessage(response) {
       lowered.includes('traceback') ||
       lowered.includes('django')
     ) {
-      return '鏈嶅姟鍣ㄥ紑灏忓樊浜嗭紝璇风◢鍚庡啀璇?';
+      return '服务器开小差了，请稍后再试';
     }
     return text.length > 120 ? `${text.slice(0, 117)}...` : text;
+  };
+  const formatFieldError = (field, message) => {
+    const text = normalizeTextError(message);
+    if (!text) return '';
+    const label = fieldLabels[field] ?? field;
+    return label ? `${label}: ${text}` : text;
+  };
+  const pickErrorMessage = (value, field = '') => {
+    if (!value) return '';
+    if (typeof value === 'string') {
+      return formatFieldError(field, value);
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const message = pickErrorMessage(item, field);
+        if (message) return message;
+      }
+      return '';
+    }
+    if (typeof value === 'object') {
+      for (const key of ['detail', 'message', 'non_field_errors']) {
+        if (value[key]) {
+          const message = pickErrorMessage(value[key], key);
+          if (message) return message;
+        }
+      }
+      for (const key of Object.keys(value)) {
+        const message = pickErrorMessage(value[key], key);
+        if (message) return message;
+      }
+    }
+    return '';
   };
 
   if (typeof payload === 'string' && payload.trim()) {
     return normalizeTextError(payload);
   }
   if (payload?.detail) {
-    return normalizeTextError(payload.detail) || '璇锋眰澶辫触锛岃绋嶅悗鍐嶈瘯';
+    return pickErrorMessage(payload.detail, 'detail') || fallbackMessage;
   }
   if (payload?.message) {
-    return normalizeTextError(payload.message) || '璇锋眰澶辫触锛岃绋嶅悗鍐嶈瘯';
+    return pickErrorMessage(payload.message, 'message') || fallbackMessage;
   }
   if (payload?.errors && typeof payload.errors === 'object') {
-    const firstKey = Object.keys(payload.errors)[0];
-    const firstValue = payload.errors[firstKey];
-    if (Array.isArray(firstValue) && firstValue.length) {
-      return normalizeTextError(firstValue[0]) || '璇锋眰澶辫触锛岃绋嶅悗鍐嶈瘯';
-    }
-    if (firstValue) {
-      return normalizeTextError(firstValue) || '璇锋眰澶辫触锛岃绋嶅悗鍐嶈瘯';
-    }
+    return pickErrorMessage(payload.errors, 'errors') || fallbackMessage;
+  }
+  const fieldMessage = pickErrorMessage(payload);
+  if (fieldMessage) {
+    return fieldMessage;
   }
   return `Request failed: ${response?.statusCode || 'unknown'}`;
 }
@@ -243,6 +341,8 @@ export async function request(options) {
     url,
     method,
     data,
+    appEnv: APP_ENV,
+    apiBaseUrl: API_BASE_URL,
   });
 
   let response = await executeRequest({
@@ -272,6 +372,8 @@ export async function request(options) {
   }
 
   console.error('[request] non-2xx response', {
+    appEnv: APP_ENV,
+    apiBaseUrl: API_BASE_URL,
     url,
     method,
     statusCode: response?.statusCode,

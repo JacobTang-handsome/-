@@ -255,13 +255,13 @@ def _apply_paid_deposit_locked(*, order, payment_order):
         )
         create_system_message(
             recipient=order.publisher_user,
-            title='Publisher deposit paid',
-            content='Your deposit has been paid through WeChat Pay. Please wait for the candidate deposit.',
+            title='发布方押金已支付',
+            content='你的押金已通过微信支付完成，请等待候选人支付押金。',
         )
         create_system_message(
             recipient=order.candidate_user,
-            title='Please pay your deposit',
-            content='The publisher deposit has been paid. Please pay your deposit to unlock contact details.',
+            title='请支付押金',
+            content='发布方已支付押金，请支付你的押金以解锁联系方式。',
         )
     elif payment_order.pay_type == PaymentOrder.PayType.CANDIDATE_DEPOSIT:
         if order.candidate_deposit_paid_at:
@@ -288,13 +288,13 @@ def _apply_paid_deposit_locked(*, order, payment_order):
         )
         create_system_message(
             recipient=order.publisher_user,
-            title='Contact details unlocked',
-            content='Both deposits have been paid. You can now negotiate with the candidate.',
+            title='联系方式已解锁',
+            content='双方押金均已支付，你现在可以和候选人协商。',
         )
         create_system_message(
             recipient=order.candidate_user,
-            title='Contact details unlocked',
-            content='Your deposit has been paid and both sides can now see contact details.',
+            title='联系方式已解锁',
+            content='你的押金已支付，双方现在都可以查看联系方式。',
         )
     bump_post_list_cache_version()
 

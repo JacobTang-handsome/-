@@ -11,6 +11,9 @@ class PostSerializer(serializers.ModelSerializer):
     author_name = serializers.CharField(source="author.nickname", read_only=True)
     author_avatar_url = serializers.CharField(source="author.avatar_url", read_only=True)
     author_role = serializers.CharField(source="author.role", read_only=True)
+    author_employer_identity = serializers.SerializerMethodField()
+    author_school = serializers.SerializerMethodField()
+    author_is_student_verified = serializers.SerializerMethodField()
     author_is_demo = serializers.BooleanField(source="author.is_demo", read_only=True)
     post_type_display = serializers.CharField(source="get_post_type_display", read_only=True)
     author_exposure_score = serializers.DecimalField(source="author.exposure_score", max_digits=8, decimal_places=2, read_only=True)
@@ -31,6 +34,7 @@ class PostSerializer(serializers.ModelSerializer):
     )
     is_audited = serializers.SerializerMethodField()
     media_audit_status = serializers.SerializerMethodField()
+    review_status_display = serializers.CharField(source="get_review_status_display", read_only=True)
 
     class Meta:
         model = Post
@@ -40,6 +44,9 @@ class PostSerializer(serializers.ModelSerializer):
             "author_name",
             "author_avatar_url",
             "author_role",
+            "author_employer_identity",
+            "author_school",
+            "author_is_student_verified",
             "author_is_demo",
             "author_exposure_score",
             "author_total_score",
@@ -69,6 +76,9 @@ class PostSerializer(serializers.ModelSerializer):
             "has_active_order",
             "is_audited",
             "media_audit_status",
+            "review_status",
+            "review_status_display",
+            "review_note",
             "is_active",
             "created_at",
             "updated_at",
@@ -79,6 +89,9 @@ class PostSerializer(serializers.ModelSerializer):
             "author_name",
             "author_avatar_url",
             "author_role",
+            "author_employer_identity",
+            "author_school",
+            "author_is_student_verified",
             "author_is_demo",
             "author_exposure_score",
             "author_total_score",
@@ -89,6 +102,9 @@ class PostSerializer(serializers.ModelSerializer):
             "active_candidate_count",
             "viewer_intent_status",
             "has_active_order",
+            "review_status",
+            "review_status_display",
+            "review_note",
             "created_at",
             "updated_at",
         ]
@@ -146,6 +162,36 @@ class PostSerializer(serializers.ModelSerializer):
 
     def get_location(self, obj):
         return serialize_location(obj)
+
+    def get_author_employer_identity(self, obj):
+        if obj.author.role != "employer":
+            return ""
+        try:
+            return obj.author.profile.employer_identity or ""
+        except Exception:
+            return ""
+
+    def get_author_school(self, obj):
+        if obj.author.role != "teacher":
+            return ""
+        try:
+            verified_school = obj.author.profile.verified_school_name or ""
+        except Exception:
+            verified_school = ""
+        if verified_school:
+            return verified_school
+        try:
+            return obj.author.resume.school or ""
+        except Exception:
+            return ""
+
+    def get_author_is_student_verified(self, obj):
+        if obj.author.role != "teacher":
+            return False
+        try:
+            return bool(obj.author.profile.is_student_verified)
+        except Exception:
+            return False
 
     def get_author_success_rate(self, obj):
         completed = int(obj.author.completed_order_count or 0)

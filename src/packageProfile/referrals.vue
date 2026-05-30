@@ -3,7 +3,7 @@
     <view class="hero feedback-card">
       <view>
         <text class="eyebrow">邀请有奖</text>
-        <text class="title">推荐奖励 30%</text>
+        <text class="title">推荐奖励 {{ commissionPercent }}</text>
       </view>
       <view class="total-box">
         <text class="total-label">累计奖励</text>
@@ -40,8 +40,8 @@
     </view>
 
     <view class="rule-card feedback-card">
-      <text class="rule-text">新用户通过你的专属小程序码注册，并首次完成信息服务费支付后，你将获得该笔实际支付信息服务费 30% 的推荐奖励。</text>
-      <text class="rule-text">奖励在订单完成核验后直接进入余额。每位新用户仅可产生一次推荐奖励，异常、虚假或违规订单不发放。</text>
+      <text class="rule-text">邀请好友注册并完成首个有效订单后，你可获得该笔平台信息服务费 {{ commissionPercent }} 的邀请奖励。</text>
+      <text class="rule-text">奖励将在订单完成且无退款、投诉后进入可用余额。每位新用户仅可产生一次有效订单奖励。</text>
       <text class="rule-text">推荐奖励属于平台活动奖励，平台有权对异常邀请、虚假交易、刷单、跳单、恶意操作等行为进行冻结、取消或追回奖励。</text>
     </view>
 
@@ -51,8 +51,16 @@
         <text class="summary-label">已邀请</text>
       </view>
       <view class="summary-card feedback-card">
-        <text class="summary-value">30%</text>
+        <text class="summary-value">{{ commissionPercent }}</text>
         <text class="summary-label">奖励比例</text>
+      </view>
+      <view class="summary-card feedback-card">
+        <text class="summary-value">¥{{ money(summary.frozen_reward) }}</text>
+        <text class="summary-label">待结算</text>
+      </view>
+      <view class="summary-card feedback-card">
+        <text class="summary-value">¥{{ money(summary.available_reward) }}</text>
+        <text class="summary-label">可用奖励</text>
       </view>
     </view>
 
@@ -95,6 +103,10 @@ export default {
       summary: {
         invite_code: "",
         qr_code_url: "",
+        qrcode_url: "",
+        commission_rate: "0.2000",
+        frozen_reward: "0.00",
+        available_reward: "0.00",
         invited_count: 0,
         issued_reward_total: "0.00",
         recent_rewards: [],
@@ -106,9 +118,13 @@ export default {
       return this.summary.recent_rewards || [];
     },
     normalizedQrCodeUrl() {
-      return normalizeImageUrl(this.summary.qr_code_url, {
+      return normalizeImageUrl(this.summary.qrcode_url || this.summary.qr_code_url, {
         label: "referrals.qr_code_url",
       });
+    },
+    commissionPercent() {
+      const value = Number(this.summary.commission_rate || 0);
+      return Number.isFinite(value) ? `${Math.round(value * 100)}%` : "20%";
     },
   },
   onShow() {
@@ -143,7 +159,7 @@ export default {
       return date.toLocaleDateString("zh-CN");
     },
     handleQrCodeError(event) {
-      debugImageUrl("referrals.qr_code_url.error", this.summary.qr_code_url, this.normalizedQrCodeUrl, {
+      debugImageUrl("referrals.qr_code_url.error", this.summary.qrcode_url || this.summary.qr_code_url, this.normalizedQrCodeUrl, {
         event,
       });
     },

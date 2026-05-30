@@ -24,6 +24,7 @@ import { onLoad, onUnload } from "@dcloudio/uni-app";
 import { splashBirdSrc, teacherRoleBirdSrc } from "@/constants/static-images";
 import { useSessionStore } from "@/store/session";
 import { debugImageUrl } from "@/utils/image-url";
+import { clearOnboardingState, resolveOnboardingStep, saveOnboardingState } from "@/utils/onboarding";
 
 const session = useSessionStore();
 const isLeaving = ref(false);
@@ -38,6 +39,8 @@ const IMAGE_READY_TIMEOUT = 1200;
 
 const isImageReady = ref(false);
 const hasMinStayElapsed = ref(false);
+const isSessionReady = ref(false);
+let targetUrl = "/pages/index/index";
 
 let revealTimer = null;
 let leaveTimer = null;
@@ -48,18 +51,26 @@ let leaveStarted = false;
 const enterHome = () => {
   if (destroyed) return;
 
-  uni.switchTab({
-    url: "/pages/index/index",
+  const restoreSplash = (error) => {
+    console.error("Splash navigation failed", error);
+    leaveStarted = false;
+    isLeaving.value = false;
+  };
+
+  const navigate = targetUrl === "/pages/index/index" ? uni.switchTab : uni.reLaunch;
+  navigate({
+    url: targetUrl,
     fail: () => {
       uni.reLaunch({
-        url: "/pages/index/index",
+        url: targetUrl,
+        fail: restoreSplash,
       });
     },
   });
 };
 
 const startLeave = () => {
-  if (destroyed || leaveStarted || !hasMinStayElapsed.value || !isImageReady.value) return;
+  if (destroyed || leaveStarted || !hasMinStayElapsed.value || !isImageReady.value || !isSessionReady.value) return;
 
   leaveStarted = true;
   isLeaving.value = true;
@@ -87,9 +98,26 @@ const handleBirdError = (event) => {
 };
 
 onLoad(() => {
-  session.initSession().catch((error) => {
-    console.error("Session init failed in splash page", error);
-  });
+  session.initSession()
+    .then(() => {
+      const me = session.state.me;
+      const step = session.state.isAuthenticated ? resolveOnboardingStep(me) : "identity";
+      if (step) {
+        targetUrl = `/pages/onboarding/${step}`;
+        saveOnboardingState({ currentStep: step });
+      } else {
+        targetUrl = "/pages/index/index";
+        clearOnboardingState();
+      }
+    })
+    .catch((error) => {
+      console.error("Session init failed in splash page", error);
+      targetUrl = "/pages/onboarding/identity";
+    })
+    .finally(() => {
+      isSessionReady.value = true;
+      startLeave();
+    });
 
   revealTimer = setTimeout(() => {
     hasMinStayElapsed.value = true;

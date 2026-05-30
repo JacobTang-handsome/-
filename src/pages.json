@@ -20,6 +20,30 @@
       }
     },
     {
+      "path": "pages/onboarding/identity",
+      "style": {
+        "navigationBarTitleText": "身份确认"
+      }
+    },
+    {
+      "path": "pages/onboarding/phone",
+      "style": {
+        "navigationBarTitleText": "手机号登录"
+      }
+    },
+    {
+      "path": "pages/onboarding/wechat",
+      "style": {
+        "navigationBarTitleText": "绑定微信"
+      }
+    },
+    {
+      "path": "pages/invite/landing",
+      "style": {
+        "navigationBarTitleText": "邀请"
+      }
+    },
+    {
       "path": "pages/agreement/user-agreement",
       "style": {
         "navigationBarTitleText": "用户服务协议"
@@ -94,6 +118,12 @@
           "path": "resume",
           "style": {
             "navigationBarTitleText": "我的简历"
+          }
+        },
+        {
+          "path": "student-verification",
+          "style": {
+            "navigationBarTitleText": "学生邮箱认证"
           }
         },
         {

@@ -27,7 +27,7 @@ PROFILE_FIELDS = [
     'education',
     'school',
     'major',
-    'expected_subject',
+    'subject_tags',
     'experience',
     'intro',
 ]
@@ -86,7 +86,7 @@ def build_teacher_score_payload(user):
         'education': getattr(resume, 'education', ''),
         'school': getattr(resume, 'school', ''),
         'major': getattr(resume, 'major', ''),
-        'expected_subject': getattr(resume, 'expected_subject', ''),
+        'subject_tags': getattr(resume, 'subject_tags', []),
         'experience': getattr(resume, 'experience', ''),
         'intro': getattr(resume, 'intro', ''),
     }
@@ -97,7 +97,7 @@ def build_teacher_score_payload(user):
     info_ratio = Decimal(completed_profile_fields) / Decimal(len(PROFILE_FIELDS))
     info_weight = _quantize(PROFILE_WEIGHT_MAX * info_ratio)
 
-    auth_weight = AUTH_WEIGHT if profile.is_chsi_verified else Decimal('0')
+    auth_weight = AUTH_WEIGHT if profile.is_student_verified else Decimal('0')
     response_weight = RESPONSE_WEIGHT
     profile_weight_score = _quantize(auth_weight + response_weight + info_weight)
 

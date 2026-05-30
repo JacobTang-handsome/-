@@ -8,12 +8,24 @@ function envFlag(value, defaultValue) {
   return !['0', 'false', 'no', 'off'].includes(value.toLowerCase());
 }
 
-// Default to the deployed API so non-local builds and devtools do not fall back
-// to an unreachable loopback address.
-export const API_BASE_URL = envApiBaseUrl || 'https://api.ygtutor.cn';
-export const LOCAL_DEV_API_BASE_URL = envApiBaseUrl || 'https://api.ygtutor.cn';
+export const APP_ENV = import.meta.env.VITE_APP_ENV?.trim() || 'development';
 
-// Prefer WeChat cloud hosting internal access for the mini program runtime.
-export const USE_WECHAT_CLOUD_CONTAINER = envFlag(envUseCloudContainer, true);
+const API_BASE_URLS = {
+  development: 'https://api.ygtutor.cn/dev-api',
+  production: 'https://api.ygtutor.cn',
+};
+
+export const API_BASE_URL =
+  envApiBaseUrl || API_BASE_URLS[APP_ENV] || API_BASE_URLS.development;
+
+export const LOCAL_DEV_API_BASE_URL = API_BASE_URLS.development;
+
+const defaultUseCloudContainer = APP_ENV === 'production';
+
+export const USE_WECHAT_CLOUD_CONTAINER = envFlag(
+  envUseCloudContainer,
+  defaultUseCloudContainer
+);
+
 export const WECHAT_CLOUD_SERVICE_NAME = envCloudServiceName || 'django-1j7i';
 export const WECHAT_CLOUD_ENV_ID = envCloudEnvId || '';

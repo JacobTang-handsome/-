@@ -20,6 +20,7 @@ urlpatterns = [
     path('health/', BasicHealthView.as_view(), name='health-slash'),
     path('api/health/', HealthCheckView.as_view(), name='api-health'),
     path('api/', include('users.urls')),
+    path('api/student-verification/', include('profiles.student_verification_urls')),
     path('api/upload/', include('files.urls')),
     path('api/', include('wallet.urls')),
     path('api/v1/', include('locations.urls')),

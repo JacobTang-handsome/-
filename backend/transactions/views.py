@@ -1,10 +1,11 @@
 from django.db import transaction
 from django.db.models import Prefetch, Q
-from rest_framework import permissions, status, viewsets
+from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from interactions.services import create_system_message
+from moderation.services import attach_object_id, moderate_text_fields, record_decision
 from posts.models import Post
 from posts.query import annotate_post_queryset, bump_post_list_cache_version
 from users.platform import get_platform_settings
@@ -133,8 +134,8 @@ class HireIntentViewSet(viewsets.ModelViewSet):
         bump_post_list_cache_version()
         create_system_message(
             recipient=post.author,
-            title='Received a new application',
-            content=f'Your post "{post.subject}" received a new candidate.',
+            title='收到新的申请',
+            content=f'你的帖子《{post.subject}》收到了新的候选人申请。',
         )
         touch_user_activity(request.user)
         return Response(self.get_serializer(intent).data, status=status.HTTP_201_CREATED)
@@ -248,7 +249,19 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
         payload['order'] = order.id
         serializer = OrderReportSerializer(data=payload, context={'request': request})
         serializer.is_valid(raise_exception=True)
+        decision = moderate_text_fields(
+            {
+                'reason_type': serializer.validated_data.get('reason_type', ''),
+                'evidence_urls': serializer.validated_data.get('evidence_urls', []),
+            },
+            content_type='order_report',
+            strict=False,
+        )
+        record = record_decision(user=request.user, content_type='order_report', decision=decision)
+        if decision.result == 'block':
+            raise serializers.ValidationError({'detail': decision.message})
         report = serializer.save(reporter=request.user)
+        attach_object_id([record], report.id)
         record_risk_event(
             user=request.user,
             order=order,
@@ -260,8 +273,8 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
         order.save(update_fields=['status', 'updated_at'])
         create_system_message(
             recipient=report.reported_user,
-            title='Order has been reported',
-            content='The counterparty reported this order during the cooling period.',
+            title='订单已被举报',
+            content='对方已在冷静期内举报此订单。',
         )
         bump_post_list_cache_version()
         return Response(OrderReportSerializer(report, context={'request': request}).data, status=status.HTTP_201_CREATED)
@@ -285,11 +298,24 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
         payload['order'] = order.id
         serializer = OrderComplaintSerializer(data=payload, context={'request': request})
         serializer.is_valid(raise_exception=True)
+        decision = moderate_text_fields(
+            {
+                'complaint_type': serializer.validated_data.get('complaint_type', ''),
+                'reason': serializer.validated_data.get('reason', ''),
+                'evidence_urls': serializer.validated_data.get('evidence_urls', []),
+            },
+            content_type='order_complaint',
+            strict=False,
+        )
+        record = record_decision(user=request.user, content_type='order_complaint', decision=decision)
+        if decision.result == 'block':
+            raise serializers.ValidationError({'detail': decision.message})
         complaint = serializer.save(submitter=request.user)
+        attach_object_id([record], complaint.id)
         create_system_message(
             recipient=order.candidate_user if request.user.id == order.publisher_user_id else order.publisher_user,
-            title='Order feedback submitted',
-            content='The counterparty submitted feedback for this order.',
+            title='订单反馈已提交',
+            content='对方已提交此订单的反馈。',
         )
         return Response(OrderComplaintSerializer(complaint, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
@@ -325,9 +351,19 @@ class VerifiedReviewViewSet(viewsets.ModelViewSet):
         return queryset
 
     def perform_create(self, serializer):
-        ensure_text_fields_safe({'content': serializer.validated_data.get('content', ''), 'tags': serializer.validated_data.get('tags', [])})
-        ensure_no_public_contact_info({'content': serializer.validated_data.get('content', ''), 'tags': serializer.validated_data.get('tags', [])})
+        fields = {'content': serializer.validated_data.get('content', ''), 'tags': serializer.validated_data.get('tags', [])}
+        decision = moderate_text_fields(fields, content_type='review', strict=True)
+        record = record_decision(user=self.request.user, content_type='review', decision=decision)
+        if decision.result == 'block':
+            raise serializers.ValidationError({'detail': decision.message})
+        if decision.result == 'review':
+            review = serializer.save(reviewer=self.request.user, is_verified=False)
+            attach_object_id([record], review.id)
+            return
+        ensure_text_fields_safe(fields)
+        ensure_no_public_contact_info(fields)
         review = serializer.save(reviewer=self.request.user, is_verified=True)
+        attach_object_id([record], review.id)
         schedule_user_metrics_refresh(review.reviewee_id, review.reviewer_id)
         enqueue_teacher_score_refresh(review.reviewee, trigger_reason='review_submitted')
 
@@ -351,7 +387,19 @@ class OrderReportViewSet(viewsets.ModelViewSet):
         return queryset.filter(Q(reporter=self.request.user) | Q(reported_user=self.request.user))
 
     def perform_create(self, serializer):
+        decision = moderate_text_fields(
+            {
+                'reason_type': serializer.validated_data.get('reason_type', ''),
+                'evidence_urls': serializer.validated_data.get('evidence_urls', []),
+            },
+            content_type='order_report',
+            strict=False,
+        )
+        record = record_decision(user=self.request.user, content_type='order_report', decision=decision)
+        if decision.result == 'block':
+            raise serializers.ValidationError({'detail': decision.message})
         report = serializer.save(reporter=self.request.user)
+        attach_object_id([record], report.id)
         order = report.order
         record_risk_event(
             user=self.request.user,
@@ -364,8 +412,8 @@ class OrderReportViewSet(viewsets.ModelViewSet):
         order.save(update_fields=['status', 'updated_at'])
         create_system_message(
             recipient=report.reported_user,
-            title='Order has been reported',
-            content='The counterparty reported this order during the cooling period.',
+            title='订单已被举报',
+            content='对方已在冷静期内举报此订单。',
         )
         bump_post_list_cache_version()
 
@@ -406,7 +454,20 @@ class OrderComplaintViewSet(viewsets.ModelViewSet):
         ).distinct()
 
     def perform_create(self, serializer):
-        serializer.save(submitter=self.request.user)
+        decision = moderate_text_fields(
+            {
+                'complaint_type': serializer.validated_data.get('complaint_type', ''),
+                'reason': serializer.validated_data.get('reason', ''),
+                'evidence_urls': serializer.validated_data.get('evidence_urls', []),
+            },
+            content_type='order_complaint',
+            strict=False,
+        )
+        record = record_decision(user=self.request.user, content_type='order_complaint', decision=decision)
+        if decision.result == 'block':
+            raise serializers.ValidationError({'detail': decision.message})
+        complaint = serializer.save(submitter=self.request.user)
+        attach_object_id([record], complaint.id)
 
 
 class WalletLedgerViewSet(viewsets.ReadOnlyModelViewSet):

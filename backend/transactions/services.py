@@ -7,12 +7,13 @@ from django.db.models import Avg, Q
 from django.utils import timezone
 
 from django.conf import settings
+from rest_framework.exceptions import ValidationError
 
 from interactions.services import create_system_message, create_user_message
 from posts.query import bump_post_list_cache_version
 from users.platform import get_platform_settings
 from users.ranking import enqueue_teacher_score_refresh_for_order
-from users.models import CustomUser
+from users.models import CustomUser, InvitationBinding, ReferralProfile
 from wallet.models import Wallet
 
 from .models import ContactUnlock, HireIntent, MatchOrder, OrderReport, ReferralReward, RiskEvent, VerifiedReview, WalletLedger
@@ -21,8 +22,8 @@ from .models import ContactUnlock, HireIntent, MatchOrder, OrderReport, Referral
 COOLING_OFF_DAYS = 2
 TEACHER_FREEZE_THRESHOLD = 2
 TEACHER_FREEZE_DAYS = 7
-REFERRAL_REWARD_RATE = Decimal('0.30')
-REFERRAL_REWARD_HOLD_DAYS = 2
+REFERRAL_REWARD_RATE = Decimal(str(getattr(settings, 'REFERRAL_DEFAULT_COMMISSION_RATE', '0.20')))
+REFERRAL_REWARD_HOLD_DAYS = int(getattr(settings, 'REFERRAL_REWARD_HOLD_DAYS', 3))
 NEW_USER_ACTION_LIMIT = 2
 NEW_USER_DAYS = 7
 HIGH_UNLOCK_FEE_AMOUNT = Decimal('500.00')
@@ -114,10 +115,10 @@ def record_teacher_failure(*, user, order):
     if user.teacher_failure_streak >= TEACHER_FREEZE_THRESHOLD:
         create_system_message(
             recipient=user,
-            title='璐﹀彿宸茶繘鍏ュ喕缁撴湡',
+            title='账号已进入冻结期',
             content=(
-                f'浣犲凡杩炵画 {user.teacher_failure_streak} 娆″湪瑙ｉ攣鑱旂郴鏂瑰紡鍚庡崗鍟嗗け璐ワ紝'
-                f'Account frozen until {user.teacher_freeze_until.strftime("%Y-%m-%d %H:%M")}. Completing a real order clears the streak.'
+                f'你已连续 {user.teacher_failure_streak} 次在解锁联系方式后协商失败，'
+                f'账号冻结至 {user.teacher_freeze_until.strftime("%Y-%m-%d %H:%M")}。完成真实订单后会清除失败记录。'
             ),
         )
 
@@ -141,8 +142,8 @@ def record_teacher_success(*, user):
     if was_frozen or had_streak:
         create_system_message(
             recipient=user,
-            title='Freeze streak cleared',
-            content='You completed a real order. The failure streak and freeze state have been cleared.',
+            title='冻结记录已清除',
+            content='你已完成真实订单，失败记录和冻结状态已清除。',
         )
 
 
@@ -265,15 +266,18 @@ def record_risk_event(*, user=None, order=None, event_type, request=None, metada
     )
 
 
-def assert_daily_action_limit(*, user, event_type, limit=NEW_USER_ACTION_LIMIT):
+def assert_daily_action_limit(*, user, event_type, limit=NEW_USER_ACTION_LIMIT, count_queryset=None, detail=None):
     if not user or not user.date_joined:
         return
     if timezone.now() - user.date_joined > timedelta(days=NEW_USER_DAYS):
         return
     since = timezone.now() - timedelta(days=1)
-    count = RiskEvent.objects.filter(user=user, event_type=event_type, created_at__gte=since).count()
+    if count_queryset is None:
+        count = RiskEvent.objects.filter(user=user, event_type=event_type, created_at__gte=since).count()
+    else:
+        count = count_queryset.filter(created_at__gte=since).count()
     if count >= limit:
-        raise ValueError('New users can only perform this action twice per day.')
+        raise ValidationError({'detail': detail or 'New users can only perform this action twice per day.'})
 
 
 def _add_risk(flags, flag, score):
@@ -341,22 +345,29 @@ def evaluate_order_risk(order, event='order_update'):
 
 def issue_referral_reward_for_order(order):
     invitee = order.candidate_user
-    inviter = invitee.referred_by
+    binding = InvitationBinding.objects.select_related('inviter', 'inviter__referral_profile').filter(invitee=invitee).first()
+    inviter = binding.inviter if binding else invitee.referred_by
     if not inviter:
         return None
     if order.fraud_confirmed or invitee.is_demo or inviter.is_demo or invitee.is_blacklisted or inviter.is_blacklisted:
         return None
     if inviter.id == invitee.id:
         return None
-    if ReferralReward.objects.filter(invitee=invitee).exists():
+    if getattr(settings, 'REFERRAL_FIRST_ORDER_ONLY', True) and ReferralReward.objects.filter(invitee=invitee).exists():
         return None
     if ReferralReward.objects.filter(order=order).exists():
+        return None
+    profile = ReferralProfile.objects.filter(user=inviter).first()
+    if profile and not profile.is_referral_enabled:
         return None
 
     info_fee_amount = Decimal(order.candidate_deposit_amount or 0).quantize(Decimal('0.01'))
     if info_fee_amount <= 0:
         return None
-    reward_amount = (info_fee_amount * REFERRAL_REWARD_RATE).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    commission_rate = Decimal(profile.commission_rate if profile else REFERRAL_REWARD_RATE).quantize(Decimal('0.0001'))
+    if commission_rate <= 0:
+        return None
+    reward_amount = (info_fee_amount * commission_rate).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
     if reward_amount <= 0:
         return None
 
@@ -366,10 +377,13 @@ def issue_referral_reward_for_order(order):
         invitee=invitee,
         order=order,
         info_fee_amount=info_fee_amount,
-        reward_rate=REFERRAL_REWARD_RATE,
+        reward_base_amount=info_fee_amount,
+        reward_rate=commission_rate,
+        commission_rate=commission_rate,
         reward_amount=reward_amount,
-        status=ReferralReward.Status.PENDING,
+        status=ReferralReward.Status.FROZEN,
         available_at=now + timedelta(days=REFERRAL_REWARD_HOLD_DAYS),
+        reason='order_completed_waiting_hold_period',
         risk_flags=list(order.risk_flags or []),
     )
     record_risk_event(
@@ -380,14 +394,17 @@ def issue_referral_reward_for_order(order):
     )
     create_system_message(
         recipient=inviter,
-        title='Referral reward pending',
-        content=f'Your referral reward of {reward_amount} yuan is pending review.',
+        title='邀请奖励待审核',
+        content=f'你的邀请奖励 {reward_amount} 元正在等待审核。',
     )
     return reward
 
 
 def cancel_pending_referral_rewards_for_order(order, reason='order_risk'):
-    rewards = ReferralReward.objects.select_for_update().filter(order=order, status=ReferralReward.Status.PENDING)
+    rewards = ReferralReward.objects.select_for_update().filter(
+        order=order,
+        status__in=[ReferralReward.Status.PENDING, ReferralReward.Status.FROZEN],
+    )
     now = timezone.now()
     count = 0
     for reward in rewards:
@@ -397,7 +414,8 @@ def cancel_pending_referral_rewards_for_order(order, reason='order_risk'):
         reward.status = ReferralReward.Status.CANCELLED
         reward.cancelled_at = now
         reward.risk_flags = flags
-        reward.save(update_fields=['status', 'cancelled_at', 'risk_flags', 'updated_at'])
+        reward.reason = reason
+        reward.save(update_fields=['status', 'cancelled_at', 'risk_flags', 'reason', 'updated_at'])
         record_risk_event(
             user=reward.inviter,
             order=order,
@@ -410,7 +428,7 @@ def cancel_pending_referral_rewards_for_order(order, reason='order_risk'):
 
 def release_pending_referral_reward(reward):
     reward = ReferralReward.objects.select_for_update().select_related('inviter', 'invitee', 'order').get(pk=reward.pk)
-    if reward.status != ReferralReward.Status.PENDING:
+    if reward.status not in {ReferralReward.Status.PENDING, ReferralReward.Status.FROZEN}:
         return False
     if reward.available_at and reward.available_at > timezone.now():
         return False
@@ -424,8 +442,9 @@ def release_pending_referral_reward(reward):
     ):
         reward.status = ReferralReward.Status.CANCELLED
         reward.cancelled_at = timezone.now()
+        reward.reason = 'release_blocked_by_risk'
         reward.risk_flags = sorted(set(list(reward.risk_flags or []) + ['release_blocked_by_risk']))
-        reward.save(update_fields=['status', 'cancelled_at', 'risk_flags', 'updated_at'])
+        reward.save(update_fields=['status', 'cancelled_at', 'reason', 'risk_flags', 'updated_at'])
         record_risk_event(
             user=reward.inviter,
             order=reward.order,
@@ -439,7 +458,9 @@ def release_pending_referral_reward(reward):
     inviter_wallet.save(update_fields=['balance', 'updated_at'])
     reward.status = ReferralReward.Status.AVAILABLE
     reward.issued_at = timezone.now()
-    reward.save(update_fields=['status', 'issued_at', 'updated_at'])
+    reward.settled_at = reward.issued_at
+    reward.reason = 'hold_period_released'
+    reward.save(update_fields=['status', 'issued_at', 'settled_at', 'reason', 'updated_at'])
     create_wallet_ledger(
         user=reward.inviter,
         order=reward.order,
@@ -448,8 +469,8 @@ def release_pending_referral_reward(reward):
         description='Referral reward released after the review period.',
         metadata={
             'invitee_id': reward.invitee_id,
-            'reward_rate': str(reward.reward_rate),
-            'info_fee_amount': str(reward.info_fee_amount),
+            'commission_rate': str(reward.commission_rate or reward.reward_rate),
+            'reward_base_amount': str(reward.reward_base_amount or reward.info_fee_amount),
         },
     )
     record_risk_event(
@@ -460,15 +481,18 @@ def release_pending_referral_reward(reward):
     )
     create_system_message(
         recipient=reward.inviter,
-        title='Referral reward available',
-        content=f'Referral reward {reward.reward_amount} yuan is now available.',
+        title='邀请奖励已到账',
+        content=f'邀请奖励 {reward.reward_amount} 元已到账。',
     )
     return True
 
 
 def release_pending_referral_rewards(now=None):
     now = now or timezone.now()
-    queryset = ReferralReward.objects.filter(status=ReferralReward.Status.PENDING, available_at__lte=now)
+    queryset = ReferralReward.objects.filter(
+        status__in=[ReferralReward.Status.PENDING, ReferralReward.Status.FROZEN],
+        available_at__lte=now,
+    )
     released = 0
     cancelled = 0
     for reward in queryset.select_related('inviter', 'invitee', 'order'):
@@ -644,8 +668,8 @@ def select_hire_intent(*, intent, actor, request=None):
     create_user_message(
         sender=actor,
         recipient=intent.candidate_user,
-        title='Order confirmation started',
-        content=f'Your application for {intent.post.subject} was selected. Please wait for the publisher deposit.',
+        title='订单确认已开始',
+        content=f'你申请的《{intent.post.subject}》已被选中，请等待发布方支付押金。',
     )
     touch_user_activity(actor)
     bump_post_list_cache_version()
@@ -752,13 +776,13 @@ def confirm_success(*, order, actor, request=None):
 
         create_system_message(
             recipient=order.publisher_user,
-            title='Order completed',
-            content='Both sides confirmed success. The publisher deposit has been refunded.',
+            title='订单已完成',
+            content='双方已确认成功，发布方押金已发起退款。',
         )
         create_system_message(
             recipient=order.candidate_user,
-            title='Order completed',
-            content='Both sides confirmed success. Your deposit has been converted to the platform information fee.',
+            title='订单已完成',
+            content='双方已确认成功，你的押金已转为平台信息服务费。',
         )
         schedule_user_metrics_refresh(order.publisher_user_id, order.candidate_user_id)
         for teacher in _teacher_users_for_order(order):
@@ -782,8 +806,8 @@ def confirm_success(*, order, actor, request=None):
         counterparty = order.candidate_user if side == 'publisher' else order.publisher_user
         create_system_message(
             recipient=counterparty,
-            title='Please confirm order result',
-            content='The counterparty confirmed success. Please confirm the result soon.',
+            title='请确认订单结果',
+            content='对方已确认订单成功，请尽快确认结果。',
         )
 
     touch_user_activity(actor)
@@ -841,8 +865,8 @@ def confirm_fail(*, order, actor, request=None):
         counterparty = order.candidate_user if side == 'publisher' else order.publisher_user
         create_system_message(
             recipient=counterparty,
-            title='Counterparty marked order failed',
-            content='The counterparty marked this order as failed. You can confirm failure or report within 2 days.',
+            title='对方标记订单失败',
+            content='对方已将此订单标记为失败，你可以在 2 天内确认失败或提交举报。',
         )
 
     touch_user_activity(actor)
@@ -924,7 +948,7 @@ def resolve_report(*, report, actor, approved, decision):
             metadata={'reported_user_id': report.reported_user_id},
         )
     report.reported_user.is_blacklisted = True
-    report.reported_user.blacklist_reason = decision or '璁㈠崟璺冲崟涓炬姤鎴愮珛'
+    report.reported_user.blacklist_reason = decision or '订单举报成立'
     report.reported_user.save(update_fields=['is_blacklisted', 'blacklist_reason'])
 
     order.status = MatchOrder.Status.CLOSED
@@ -940,13 +964,13 @@ def resolve_report(*, report, actor, approved, decision):
 
     create_system_message(
         recipient=report.reporter,
-        title='Report approved',
-        content='The report was approved. Your deposit has been refunded and the bounty has been issued.',
+        title='举报已通过',
+        content='举报已通过，你的押金已发起退款，奖励已发放。',
     )
     create_system_message(
         recipient=report.reported_user,
-        title='璐﹀彿宸茶灏佺',
-        content='The report was approved and your account has been blacklisted. Please contact support to appeal.',
+        title='账号已被封禁',
+        content='举报已通过，你的账号已被加入黑名单。如需申诉，请联系平台客服。',
     )
     schedule_user_metrics_refresh(order.publisher_user_id, order.candidate_user_id)
     enqueue_teacher_score_refresh_for_order(order, 'report_confirmed')

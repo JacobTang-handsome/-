@@ -7,8 +7,10 @@ from .admin_audit import create_admin_audit_log
 from .models import (
     AdminAuditLog,
     CustomUser,
+    InvitationBinding,
     PhoneVerificationCode,
     PlatformSettings,
+    ReferralProfile,
     TeacherScoreRefreshJob,
     UserLoginBinding,
 )
@@ -121,6 +123,62 @@ class TeacherScoreRefreshJobAdmin(admin.ModelAdmin):
     list_per_page = 20
 
 
+@admin.register(ReferralProfile)
+class ReferralProfileAdmin(admin.ModelAdmin):
+    list_display = ('id', 'user', 'invite_code', 'commission_rate', 'is_referral_enabled', 'qrcode_url', 'updated_at')
+    list_filter = ('is_referral_enabled',)
+    search_fields = ('invite_code', 'user__phone', 'user__nickname', 'user__wechat_openid')
+    raw_id_fields = ('user',)
+    readonly_fields = ('invite_code', 'qrcode_url', 'created_at', 'updated_at')
+    fields = ('user', 'invite_code', 'qrcode_url', 'commission_rate', 'is_referral_enabled', 'created_at', 'updated_at')
+    list_per_page = 20
+
+    def save_model(self, request, obj, form, change):
+        old = None
+        if change and obj.pk:
+            old = ReferralProfile.objects.filter(pk=obj.pk).first()
+        super().save_model(request, obj, form, change)
+        if not change or not old:
+            return
+        metadata = {}
+        if old.commission_rate != obj.commission_rate:
+            metadata['commission_rate'] = {'from': str(old.commission_rate), 'to': str(obj.commission_rate)}
+        if old.is_referral_enabled != obj.is_referral_enabled:
+            metadata['is_referral_enabled'] = {'from': old.is_referral_enabled, 'to': obj.is_referral_enabled}
+        if metadata:
+            create_admin_audit_log(
+                actor=request.user,
+                obj=obj,
+                action_type='update_referral_profile',
+                note='后台更新邀请资料。',
+                metadata=metadata,
+            )
+
+
+@admin.register(InvitationBinding)
+class InvitationBindingAdmin(admin.ModelAdmin):
+    list_display = ('id', 'inviter', 'invitee', 'invite_code', 'source', 'created_at')
+    list_filter = ('source',)
+    search_fields = (
+        'invite_code',
+        'inviter__phone',
+        'inviter__nickname',
+        'inviter__wechat_openid',
+        'invitee__phone',
+        'invitee__nickname',
+        'invitee__wechat_openid',
+    )
+    raw_id_fields = ('inviter', 'invitee')
+    readonly_fields = ('inviter', 'invitee', 'invite_code', 'source', 'created_at')
+    list_per_page = 20
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(AdminAuditLog)
 class AdminAuditLogAdmin(admin.ModelAdmin):
     list_display = ('id', 'actor', 'content_type', 'object_id', 'action_type', 'created_at')
@@ -146,7 +204,6 @@ class PlatformSettingsAdmin(admin.ModelAdmin):
         'require_post_review',
         'demo_accounts_read_only',
         'enable_teacher_freeze_rule',
-        'chsi_verification_mode',
         'updated_at',
     )
     readonly_fields = ('singleton_key', 'created_at', 'updated_at')
@@ -171,7 +228,6 @@ class PlatformSettingsAdmin(admin.ModelAdmin):
                     'require_post_review',
                     'demo_accounts_read_only',
                     'enable_teacher_freeze_rule',
-                    'chsi_verification_mode',
                 )
             },
         ),

@@ -251,10 +251,12 @@ class WalletLedgerAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
 
 @admin.register(ReferralReward)
 class ReferralRewardAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
-    actions = ['release_rewards', 'cancel_referral_reward']
-    list_display = ('id', 'inviter', 'invitee', 'order', 'info_fee_amount', 'reward_amount', 'status', 'available_at', 'issued_at')
+    action_form = ReviewActionForm
+    actions = ['release_rewards', 'mark_rewards_frozen', 'mark_rewards_available', 'mark_rewards_paid', 'cancel_referral_reward']
+    list_display = ('id', 'inviter', 'invitee', 'order', 'info_fee_amount', 'commission_rate', 'reward_amount', 'status', 'available_at', 'settled_at', 'issued_at', 'cancelled_at')
     list_filter = ('status',)
     raw_id_fields = ('inviter', 'invitee', 'order')
+    readonly_fields = ('inviter', 'invitee', 'order', 'info_fee_amount', 'reward_base_amount', 'reward_rate', 'commission_rate', 'reward_amount', 'created_at', 'updated_at')
     search_fields = (
         'inviter__phone',
         'inviter__nickname',
@@ -266,24 +268,66 @@ class ReferralRewardAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
     )
     list_per_page = 20
 
+    def _action_note(self, request):
+        return (request.POST.get('action_note') or '').strip()
+
     @admin.action(description='释放待解冻推荐奖励')
     def release_rewards(self, request, queryset):
         count = 0
-        for reward in queryset.filter(status=ReferralReward.Status.PENDING):
+        for reward in queryset.filter(status__in=[ReferralReward.Status.PENDING, ReferralReward.Status.FROZEN]):
             if release_pending_referral_reward(reward):
                 create_admin_audit_log(actor=request.user, obj=reward, action_type='release_referral_reward', note='后台释放推荐奖励')
                 count += 1
         self.message_user(request, f'已释放 {count} 条推荐奖励。', level=messages.SUCCESS)
 
-    @admin.action(description='取消待解冻推荐奖励')
+    def _manual_status_update(self, request, queryset, *, target_status, action_type):
+        note = self._action_note(request)
+        if not note:
+            self.message_user(request, '修改奖励状态前请填写处理备注。', level=messages.ERROR)
+            return
+        now = timezone.now()
+        count = 0
+        for reward in queryset:
+            reward.status = target_status
+            reward.reason = note
+            update_fields = ['status', 'reason', 'updated_at']
+            if target_status == ReferralReward.Status.AVAILABLE:
+                reward.settled_at = reward.settled_at or now
+                update_fields.append('settled_at')
+            elif target_status == ReferralReward.Status.PAID:
+                reward.issued_at = reward.issued_at or now
+                reward.settled_at = reward.settled_at or now
+                update_fields.extend(['issued_at', 'settled_at'])
+            elif target_status == ReferralReward.Status.CANCELLED:
+                reward.cancelled_at = reward.cancelled_at or now
+                reward.risk_flags = sorted(set(list(reward.risk_flags or []) + ['admin_cancelled']))
+                update_fields.extend(['cancelled_at', 'risk_flags'])
+            reward.save(update_fields=list(dict.fromkeys(update_fields)))
+            create_admin_audit_log(actor=request.user, obj=reward, action_type=action_type, note=note)
+            count += 1
+        self.message_user(request, f'已更新 {count} 条推荐奖励。', level=messages.SUCCESS)
+
+    @admin.action(description='标记为冻结')
+    def mark_rewards_frozen(self, request, queryset):
+        self._manual_status_update(request, queryset, target_status=ReferralReward.Status.FROZEN, action_type='mark_referral_reward_frozen')
+
+    @admin.action(description='标记为可用')
+    def mark_rewards_available(self, request, queryset):
+        self._manual_status_update(request, queryset, target_status=ReferralReward.Status.AVAILABLE, action_type='mark_referral_reward_available')
+
+    @admin.action(description='标记为已发放')
+    def mark_rewards_paid(self, request, queryset):
+        self._manual_status_update(request, queryset, target_status=ReferralReward.Status.PAID, action_type='mark_referral_reward_paid')
+
     def cancel_referral_reward(self, request, queryset):
         count = 0
-        for reward in queryset.filter(status=ReferralReward.Status.PENDING):
+        for reward in queryset.filter(status__in=[ReferralReward.Status.PENDING, ReferralReward.Status.FROZEN]):
             reward.status = ReferralReward.Status.CANCELLED
             reward.cancelled_at = timezone.now()
             reward.risk_flags = sorted(set(list(reward.risk_flags or []) + ['admin_cancelled']))
-            reward.save(update_fields=['status', 'cancelled_at', 'risk_flags', 'updated_at'])
-            create_admin_audit_log(actor=request.user, obj=reward, action_type='cancel_referral_reward', note='后台取消推荐奖励')
+            reward.reason = self._action_note(request) or 'admin_cancelled'
+            reward.save(update_fields=['status', 'cancelled_at', 'risk_flags', 'reason', 'updated_at'])
+            create_admin_audit_log(actor=request.user, obj=reward, action_type='cancel_referral_reward', note=reward.reason)
             count += 1
         self.message_user(request, f'已取消 {count} 条推荐奖励。', level=messages.SUCCESS)
 

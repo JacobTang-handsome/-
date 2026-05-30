@@ -28,10 +28,11 @@ from .auth_services import (
     set_user_phone_binding,
     verify_phone_code,
 )
-from .models import CustomUser, MediaAuditRecord, PhoneVerificationCode
+from .models import CustomUser, InvitationBinding, MediaAuditRecord, PhoneVerificationCode
 from .platform import get_platform_settings, get_public_platform_settings_summary
-from .referrals import get_or_create_referral_qr_url
+from .referrals import bind_referral_code, ensure_referral_profile, get_or_create_referral_qr_url
 from .serializers import UserSerializer
+from profiles.models import UserProfile
 from .tasks import handle_media_audit_result_task
 
 logger = logging.getLogger(__name__)
@@ -43,6 +44,43 @@ def _validate_role(role):
     return role
 
 
+def _role_label(role):
+    return dict(CustomUser.Role.choices).get(role, role or '')
+
+
+def _assert_role_compatible(user, selected_role):
+    if not selected_role:
+        return
+    selected_role = _validate_role(selected_role)
+    if user.role != selected_role:
+        raise ValueError(
+            f'该手机号已绑定为「{_role_label(user.role)}」身份，不能再绑定为「{_role_label(selected_role)}」。'
+        )
+
+
+def _apply_onboarding_profile(user, *, real_name='', employer_identity=''):
+    real_name = str(real_name or '').strip()
+    employer_identity = str(employer_identity or '').strip()
+    if employer_identity and employer_identity not in {UserProfile.EmployerIdentity.PARENT, UserProfile.EmployerIdentity.STUDENT}:
+        raise ValueError('invalid employer_identity')
+
+    profile, _ = UserProfile.objects.get_or_create(user=user)
+    update_fields = []
+    if real_name and not profile.real_name:
+        profile.real_name = real_name
+        update_fields.append('real_name')
+    if user.role == CustomUser.Role.EMPLOYER:
+        if profile.employer_identity and employer_identity and profile.employer_identity != employer_identity:
+            raise ValueError(
+                f'该手机号已绑定为「{profile.get_employer_identity_display()}」身份，不能再绑定为「{dict(UserProfile.EmployerIdentity.choices).get(employer_identity, employer_identity)}」。'
+            )
+        if employer_identity and not profile.employer_identity:
+            profile.employer_identity = employer_identity
+            update_fields.append('employer_identity')
+    if update_fields:
+        profile.save(update_fields=[*update_fields, 'updated_at'])
+
+
 def _auth_response(user):
     refresh = RefreshToken.for_user(user)
     return Response(
@@ -51,6 +89,15 @@ def _auth_response(user):
             'refresh': str(refresh),
             'user': UserSerializer(user).data,
         }
+    )
+
+
+def _sync_selected_role(user, role):
+    role = _validate_role(role)
+    if user.role == role:
+        return False
+    raise ValueError(
+        f'该账号已绑定为「{_role_label(user.role)}」身份，不能再绑定为「{_role_label(role)}」。'
     )
 
 
@@ -147,6 +194,8 @@ class PhoneLoginView(APIView):
         code = request.data.get('code')
         role = request.data.get('role')
         referral_code = request.data.get('referral_code', '')
+        real_name = request.data.get('real_name', '')
+        employer_identity = request.data.get('employer_identity', '')
         if not phone:
             return Response({'detail': 'missing phone'}, status=status.HTTP_400_BAD_REQUEST)
         if not code:
@@ -163,6 +212,9 @@ class PhoneLoginView(APIView):
                 role=existing_user.role if existing_user else role,
                 referral_code=referral_code if existing_user is None else '',
             )
+            if existing_user is not None:
+                _assert_role_compatible(user, role)
+            _apply_onboarding_profile(user, real_name=real_name, employer_identity=employer_identity)
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -210,9 +262,10 @@ class WeChatLoginView(APIView):
 
         user = get_user_by_wechat_openid(openid)
         if user:
-            if not user.role:
-                user.role = role
-                user.save(update_fields=['role'])
+            try:
+                _assert_role_compatible(user, role)
+            except ValueError as exc:
+                return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
             record_risk_event(user=user, event_type=RiskEvent.EventType.LOGIN, request=request, metadata={'provider': 'wechat_mp'})
             return _auth_response(user)
 
@@ -287,9 +340,7 @@ class WeChatPhoneLoginView(APIView):
             created = False
             if existing_user:
                 user = existing_user
-                if not user.role:
-                    user.role = _validate_role(role)
-                    user.save(update_fields=['role'])
+                _assert_role_compatible(user, role)
                 set_user_phone_binding(user, phone)
             else:
                 role = _validate_role(role)
@@ -340,12 +391,15 @@ class WeChatBindView(APIView):
             payload = parse_wechat_bind_token(bind_token)
             verify_phone_code(phone=phone, purpose=PhoneVerificationCode.Purpose.BIND, code=code)
             existing_user = get_user_by_phone(phone)
-            role = existing_user.role if existing_user else _validate_role(payload.get('role'))
+            selected_role = _validate_role(payload.get('role'))
+            role = existing_user.role if existing_user else selected_role
             user, created = get_or_create_user_by_phone(
                 phone=phone,
                 role=role,
                 referral_code='' if existing_user else (referral_code or payload.get('referral_code', '')),
             )
+            if existing_user is not None:
+                _assert_role_compatible(user, selected_role)
             ensure_wechat_binding(
                 user=user,
                 openid=payload['openid'],
@@ -361,6 +415,52 @@ class WeChatBindView(APIView):
             metadata={'provider': 'wechat_bind'},
         )
         return _auth_response(user)
+
+
+class WeChatLinkView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        platform_settings = get_platform_settings()
+        if not platform_settings.enable_wechat_login:
+            return Response(
+                {'detail': 'WeChat login is currently disabled.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        code = request.data.get('code')
+        if not code:
+            return Response({'detail': 'missing code'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if settings.WECHAT_MOCK_LOGIN:
+            openid = f'mock_{str(code)[:48]}'
+            unionid = ''
+        else:
+            session_payload = _code_to_wechat_session(code)
+            if not session_payload or not session_payload.get('openid'):
+                return Response({'detail': 'wechat login failed'}, status=status.HTTP_400_BAD_REQUEST)
+            openid = session_payload['openid']
+            unionid = session_payload.get('unionid', '')
+
+        existing_wechat_user = get_user_by_wechat_openid(openid)
+        if existing_wechat_user and existing_wechat_user.id != request.user.id:
+            return Response(
+                {'detail': 'This WeChat account is already bound to another account.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            ensure_wechat_binding(user=request.user, openid=openid, unionid=unionid)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        record_risk_event(
+            user=request.user,
+            event_type=RiskEvent.EventType.LOGIN,
+            request=request,
+            metadata={'provider': 'wechat_link'},
+        )
+        return _auth_response(request.user)
 
 
 class MeView(APIView):
@@ -381,12 +481,14 @@ class ReferralMeView(APIView):
         from transactions.models import ReferralReward
 
         user = request.user
-        if not user.invite_code:
-            user.save(update_fields=['invite_code'])
+        profile = ensure_referral_profile(user)
 
-        rewards = ReferralReward.objects.filter(inviter=user, status=ReferralReward.Status.AVAILABLE)
-        total_reward = rewards.aggregate(total=Sum('reward_amount'))['total'] or 0
-        recent_rewards = rewards.select_related('invitee', 'order').order_by('-issued_at', '-created_at')[:10]
+        all_rewards = ReferralReward.objects.filter(inviter=user)
+        total_reward = all_rewards.exclude(status__in=[ReferralReward.Status.CANCELLED, ReferralReward.Status.REVERSED]).aggregate(total=Sum('reward_amount'))['total'] or 0
+        available_reward = all_rewards.filter(status=ReferralReward.Status.AVAILABLE).aggregate(total=Sum('reward_amount'))['total'] or 0
+        frozen_reward = all_rewards.filter(status__in=[ReferralReward.Status.PENDING, ReferralReward.Status.FROZEN]).aggregate(total=Sum('reward_amount'))['total'] or 0
+        paid_reward = all_rewards.filter(status=ReferralReward.Status.PAID).aggregate(total=Sum('reward_amount'))['total'] or 0
+        recent_rewards = all_rewards.select_related('invitee', 'order').order_by('-issued_at', '-created_at')[:10]
 
         qr_code_url = get_or_create_referral_qr_url(user)
         if qr_code_url and qr_code_url.startswith('/'):
@@ -394,9 +496,16 @@ class ReferralMeView(APIView):
 
         return Response(
             {
-                'invite_code': user.invite_code,
+                'invite_code': profile.invite_code,
+                'qrcode_url': qr_code_url,
                 'qr_code_url': qr_code_url,
-                'invited_count': user.referred_users.count(),
+                'commission_rate': str(profile.commission_rate),
+                'is_referral_enabled': profile.is_referral_enabled,
+                'invited_count': InvitationBinding.objects.filter(inviter=user).count(),
+                'total_reward': str(total_reward),
+                'frozen_reward': str(frozen_reward),
+                'available_reward': str(available_reward),
+                'paid_reward': str(paid_reward),
                 'issued_reward_total': str(total_reward),
                 'recent_rewards': [
                     {
@@ -405,15 +514,51 @@ class ReferralMeView(APIView):
                         'invitee_name': reward.invitee.nickname or reward.invitee.phone or '',
                         'order': reward.order_id,
                         'info_fee_amount': str(reward.info_fee_amount),
+                        'reward_base_amount': str(getattr(reward, 'reward_base_amount', reward.info_fee_amount)),
+                        'commission_rate': str(getattr(reward, 'commission_rate', reward.reward_rate)),
                         'reward_amount': str(reward.reward_amount),
                         'status': reward.status,
                         'available_at': reward.available_at,
+                        'settled_at': getattr(reward, 'settled_at', None),
+                        'reason': getattr(reward, 'reason', ''),
                         'issued_at': reward.issued_at,
                         'created_at': reward.created_at,
                     }
                     for reward in recent_rewards
                 ],
             }
+        )
+
+
+class ReferralBindView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        invite_code = request.data.get('invite_code') or request.data.get('referral_code') or ''
+        source = request.data.get('source') or 'mini_program'
+        try:
+            binding, created, bind_status = bind_referral_code(
+                user=request.user,
+                invite_code=invite_code,
+                source=source,
+            )
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        if binding is None:
+            return Response({'status': bind_status, 'bound': False})
+        return Response(
+            {
+                'status': bind_status,
+                'bound': True,
+                'created': created,
+                'inviter': binding.inviter_id,
+                'invitee': binding.invitee_id,
+                'invite_code': binding.invite_code,
+                'source': binding.source,
+                'created_at': binding.created_at,
+            },
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
 
 

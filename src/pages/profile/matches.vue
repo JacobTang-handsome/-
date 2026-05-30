@@ -252,7 +252,7 @@ const freezeUntilText = computed(() => {
 
 const tabs = [
   { label: "收到的联系", value: "received" },
-  { label: "我发起的联系", value: "sent" },
+  { label: "发起的联系", value: "sent" },
   { label: "合作流程", value: "orders" },
   { label: "资金流水", value: "wallet" },
 ];

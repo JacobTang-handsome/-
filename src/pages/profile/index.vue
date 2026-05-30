@@ -12,6 +12,19 @@
         <text class="username">{{ userName }}</text>
         <text class="subtitle">{{ isAuthenticated ? roleLabel : "游客模式" }}</text>
       </view>
+      <view v-if="isAuthenticated && isEmployer" class="identity-switch">
+        <button
+          v-for="item in employerIdentityOptions"
+          :key="item.value"
+          class="identity-option feedback-button"
+          :class="{ 'identity-option--active': editForm.employer_identity === item.value }"
+          :disabled="saving"
+          hover-class="none"
+          @click="selectEmployerIdentity(item.value)"
+        >
+          {{ item.label }}
+        </button>
+      </view>
     </view>
 
     <view v-if="!isAuthenticated" class="card feedback-card">
@@ -24,16 +37,16 @@
 
     <template v-else>
       <view
-        class="card profile-card feedback-card feedback-card--static"
-        :class="{ 'is-pending': saving || profileRefreshing, 'is-disabled': saving }"
+        class="card profile-card feedback-card"
+        :class="{ 'is-pending': saving || profileRefreshing, 'is-disabled': saving, 'profile-card--editing': focusedField }"
       >
         <view class="card-head">
-          <text class="card-title">{{ role === "teacher" ? "老师基础资料" : "家长/学生基础资料" }}</text>
+          <text class="card-title">{{ isTeacher ? "老师基础资料" : `${employerDisplayLabel}基础资料` }}</text>
           <view class="card-head-actions">
             <text v-if="saving" class="save-status">资料保存中...</text>
             <text v-else-if="profileRefreshing" class="save-status subtle">正在同步最新资料...</text>
             <button
-              v-if="role === 'teacher'"
+              v-if="isTeacher"
               class="refresh-btn feedback-button"
               :class="{ 'is-loading': profileRefreshing, 'is-disabled': saving || profileRefreshing }"
               :disabled="saving || profileRefreshing"
@@ -46,116 +59,127 @@
 
         <view class="field">
           <text class="label">真实姓名</text>
-          <input
-            v-model="editForm.real_name"
-            :class="['input', { 'input--focused': focusedField === 'real_name' }]"
-            :disabled="saving"
-            :placeholder="profileRefreshing ? '' : '请输入真实姓名'"
-            placeholder-style="color:#94a3b8;"
-            :cursor-spacing="32"
-            :adjust-position="true"
-            @focus="setFocusedField('real_name')"
-            @blur="clearFocusedField"
-          />
-        </view>
-
-        <view class="field">
-          <text class="label">所在地区</text>
-          <input
-            v-model="editForm.location_province"
-            :class="['input', { 'input--focused': focusedField === 'location_province' }]"
-            :disabled="saving"
-            :placeholder="profileRefreshing ? '' : '省份，例如：广东省'"
-            placeholder-style="color:#94a3b8;"
-            @focus="setFocusedField('location_province')"
-            @blur="clearFocusedField"
-          />
-          <input
-            v-model="editForm.location_city"
-            class="input region-input"
-            :disabled="saving"
-            placeholder="城市，例如：深圳市"
-            placeholder-style="color:#94a3b8;"
-          />
-          <input
-            v-model="editForm.location_district"
-            class="input region-input"
-            :disabled="saving"
-            placeholder="区县，例如：南山区"
-            placeholder-style="color:#94a3b8;"
-          />
-          <input
-            v-model="editForm.location_street"
-            class="input region-input"
-            :disabled="saving"
-            placeholder="街道（可选）"
-            placeholder-style="color:#94a3b8;"
-          />
-          <input
-            v-model="editForm.location_subway_station"
-            class="input region-input"
-            :disabled="saving"
-            placeholder="地铁站（可选）"
-            placeholder-style="color:#94a3b8;"
-          />
-          <input
-            v-model="editForm.location_subway_line"
-            class="input region-input"
-            :disabled="saving"
-            placeholder="地铁线（可选）"
-            placeholder-style="color:#94a3b8;"
-          />
-          <input
-            v-model="editForm.location_text"
-            class="input region-input"
-            :disabled="saving"
-            placeholder="详细地点描述，例如：万象天地附近"
-            placeholder-style="color:#94a3b8;"
-          />
-        </view>
-
-        <template v-if="role === 'employer'">
-          <view class="field">
-            <text class="label">学生年级</text>
+          <view class="name-row">
             <input
-              v-model="editForm.employer_student_grade"
-              :class="['input', { 'input--focused': focusedField === 'employer_student_grade' }]"
+              v-model="editForm.real_name_family"
+              :class="['input', 'name-input', { 'input--focused': focusedField === 'real_name_family' }]"
               :disabled="saving"
-              placeholder="例如：初二 / 大一"
+              :placeholder="profileRefreshing ? '' : '姓'"
               placeholder-style="color:#94a3b8;"
               :cursor-spacing="32"
               :adjust-position="true"
-              @focus="setFocusedField('employer_student_grade')"
+              @input="syncRealName"
+              @focus="setFocusedField('real_name_family')"
               @blur="clearFocusedField"
             />
+            <input
+              v-model="editForm.real_name_given"
+              :class="['input', 'name-input', { 'input--focused': focusedField === 'real_name_given' }]"
+              :disabled="saving"
+              :placeholder="profileRefreshing ? '' : '名'"
+              placeholder-style="color:#94a3b8;"
+              :cursor-spacing="32"
+              :adjust-position="true"
+              @input="syncRealName"
+              @focus="setFocusedField('real_name_given')"
+              @blur="clearFocusedField"
+            />
+          </view>
+        </view>
+
+        <view class="field">
+          <text class="label">地址</text>
+          <picker
+            mode="multiSelector"
+            :range="regionPickerColumns"
+            :value="regionPickerValue"
+            :disabled="saving"
+            @columnchange="onRegionColumnChange"
+            @change="onRegionChange"
+            @cancel="clearFocusedField"
+          >
+            <view
+              :class="[
+                'input',
+                'region-picker-input',
+                { 'input-placeholder': !addressText, 'input--focused': focusedField === 'location' },
+              ]"
+              @tap="setFocusedField('location')"
+            >
+              <text>{{ addressText || (profileRefreshing ? "" : "请选择省 / 市 / 区县") }}</text>
+              <text class="region-picker-arrow">⌄</text>
+            </view>
+          </picker>
+          <input
+            v-model="editForm.location_street"
+            :class="['input', 'region-input', { 'input--focused': focusedField === 'location_street' }]"
+            :disabled="saving"
+            placeholder="补充详细地址，例如：万象天地附近"
+            placeholder-style="color:#94a3b8;"
+            :cursor-spacing="32"
+            :adjust-position="true"
+            @input="syncLocationText"
+            @focus="setFocusedField('location_street')"
+            @blur="clearFocusedField"
+          />
+        </view>
+
+        <template v-if="isEmployer">
+          <view class="field">
+            <text class="label">学生年级</text>
+            <picker
+              :range="studentGradeOptions"
+              :value="studentGradeIndex"
+              :disabled="saving"
+              @change="onStudentGradeChange"
+              @cancel="clearFocusedField"
+            >
+              <view
+                :class="[
+                  'input',
+                  'region-picker-input',
+                  { 'input-placeholder': !editForm.employer_student_grade, 'input--focused': focusedField === 'employer_student_grade' },
+                ]"
+                @tap="setFocusedField('employer_student_grade')"
+              >
+                <text>{{ editForm.employer_student_grade || "请选择学生年级" }}</text>
+                <text class="region-picker-arrow">⌄</text>
+              </view>
+            </picker>
           </view>
 
           <view class="field">
             <text class="label">目标学科</text>
+            <picker
+              v-if="targetSubjectOptions.length"
+              :range="targetSubjectOptions"
+              :value="targetSubjectIndex"
+              :disabled="saving"
+              @change="onTargetSubjectChange"
+              @cancel="clearFocusedField"
+            >
+              <view
+                :class="[
+                  'input',
+                  'region-picker-input',
+                  { 'input-placeholder': !editForm.employer_target_subject, 'input--focused': focusedField === 'employer_target_subject' },
+                ]"
+                @tap="setFocusedField('employer_target_subject')"
+              >
+                <text>{{ editForm.employer_target_subject || "请选择目标学科" }}</text>
+                <text class="region-picker-arrow">⌄</text>
+              </view>
+            </picker>
             <input
+              v-else
               v-model="editForm.employer_target_subject"
               :class="['input', { 'input--focused': focusedField === 'employer_target_subject' }]"
               :disabled="saving"
-              placeholder="例如：数学、英语"
+              placeholder="请填写目标学科"
               placeholder-style="color:#94a3b8;"
               :cursor-spacing="32"
               :adjust-position="true"
               @focus="setFocusedField('employer_target_subject')"
-              @blur="clearFocusedField"
-            />
-          </view>
-
-          <view class="field">
-            <text class="label">预算说明</text>
-            <input
-              v-model="editForm.employer_budget_note"
-              :class="['input', { 'input--focused': focusedField === 'employer_budget_note' }]"
-              :disabled="saving"
-              placeholder="例如：每小时 150 元"
-              placeholder-style="color:#94a3b8;"
-              :cursor-spacing="32"
-              :adjust-position="true"
-              @focus="setFocusedField('employer_budget_note')"
               @blur="clearFocusedField"
             />
           </view>
@@ -187,7 +211,7 @@
       </view>
 
       <view v-if="summaryLoading" class="summary-grid">
-        <view v-for="n in 6" :key="`summary-${n}`" class="summary-card feedback-card feedback-skeleton">
+        <view v-for="n in 4" :key="`summary-${n}`" class="summary-card feedback-card feedback-skeleton">
           <view class="summary-skeleton-value feedback-skeleton-block"></view>
           <view class="summary-skeleton-label feedback-skeleton-block"></view>
         </view>
@@ -195,19 +219,11 @@
 
       <view v-else class="summary-grid">
         <view class="summary-card feedback-card">
-          <text class="summary-value">{{ summary.posts }}</text>
-          <text class="summary-label">我的帖子</text>
-        </view>
-        <view class="summary-card feedback-card">
-          <text class="summary-value">{{ summary.favorites }}</text>
-          <text class="summary-label">我的收藏</text>
-        </view>
-        <view class="summary-card feedback-card">
-          <text class="summary-value">{{ me.completed_order_count || 0 }}</text>
+          <text class="summary-value">{{ completedOrderText }}</text>
           <text class="summary-label">完成订单</text>
         </view>
         <view class="summary-card feedback-card">
-          <text class="summary-value">{{ me.cancel_or_fail_count || 0 }}</text>
+          <text class="summary-value">{{ failedOrderText }}</text>
           <text class="summary-label">失败订单</text>
         </view>
         <view class="summary-card feedback-card">
@@ -215,7 +231,7 @@
           <text class="summary-label">成交率</text>
         </view>
         <view class="summary-card summary-card--link feedback-card feedback-button" @click="openMyReviews">
-          <text class="summary-value small">{{ me.verified_review_count || 0 }}</text>
+          <text class="summary-value small">{{ verifiedReviewText }}</text>
           <text class="summary-label">有效评价</text>
         </view>
       </view>
@@ -274,10 +290,55 @@ import { listFavorites, getMessageStats } from "../../api/interactions";
 import { listMyPosts } from "../../api/posts";
 import { getMyProfile, getMyResume, upsertMyProfile } from "../../api/profiles";
 import { listMatchOrders } from "../../api/transactions";
+import { API_BASE_URL, APP_ENV } from "../../config";
 import { useSessionStore } from "../../store/session";
+import {
+  EMPLOYER_IDENTITY_OPTIONS,
+  getEmployerDisplayLabel,
+  getEmployerNameSuffix,
+  getEmployerRoleLabel,
+} from "../../utils/employer-identity";
 import { triggerHaptic } from "../../utils/haptics";
+import { buildRegionText, getCityOptions, getDistrictOptions, getProvinceOptions } from "../../utils/region-picker";
 
 const session = useSessionStore();
+const COMPOUND_SURNAMES = ["欧阳", "司马", "诸葛", "上官", "夏侯", "慕容"];
+const EVENT_TOKEN_RE = /^e[0-9a-f]+_[0-9a-f]+$/i;
+const STUDENT_GRADE_OPTIONS = [
+  "幼儿园",
+  "一年级",
+  "二年级",
+  "三年级",
+  "四年级",
+  "五年级",
+  "六年级",
+  "初一",
+  "初二",
+  "初三",
+  "高一",
+  "高二",
+  "高三",
+];
+const PRIMARY_SUBJECT_OPTIONS = ["语文", "数学", "英语", "科学"];
+const JUNIOR_SUBJECT_OPTIONS = ["语文", "数学", "英语", "物理", "化学", "生物", "历史", "政治", "地理"];
+const SENIOR_SUBJECT_OPTIONS = [...JUNIOR_SUBJECT_OPTIONS, "技术"];
+
+function cleanText(value) {
+  const text = String(value ?? "").trim();
+  if (!text || text === "false" || text === "true" || EVENT_TOKEN_RE.test(text)) return "";
+  return text;
+}
+
+function safeCount(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) : 0;
+}
+
+function getFamilyName(name) {
+  const text = cleanText(name);
+  if (!text) return "";
+  return COMPOUND_SURNAMES.find((item) => text.startsWith(item)) || text.slice(0, 1);
+}
 
 export default {
   components: {
@@ -291,6 +352,8 @@ export default {
       focusedField: "",
       editForm: {
         real_name: "",
+        real_name_family: "",
+        real_name_given: "",
         location_province: "",
         location_city: "",
         location_district: "",
@@ -298,9 +361,9 @@ export default {
         location_subway_station: "",
         location_subway_line: "",
         location_text: "",
+        employer_identity: "",
         employer_student_grade: "",
         employer_target_subject: "",
-        employer_budget_note: "",
         employer_requirements: "",
       },
       summary: {
@@ -309,6 +372,10 @@ export default {
         orders: 0,
         unreadMessages: 0,
       },
+      regionPickerColumns: [[], [], []],
+      regionPickerValue: [0, 0, 0],
+      studentGradeOptions: STUDENT_GRADE_OPTIONS,
+      employerIdentityOptions: EMPLOYER_IDENTITY_OPTIONS,
     };
   },
   computed: {
@@ -319,28 +386,82 @@ export default {
       return session.state.isAuthenticated;
     },
     role() {
-      return session.state.role;
+      return cleanText(session.state.role || this.me.role);
+    },
+    isTeacher() {
+      return this.role === "teacher";
+    },
+    isEmployer() {
+      return this.role === "employer";
     },
     me() {
       return session.state.me || {};
     },
     roleLabel() {
-      return this.role === "teacher" ? "老师身份" : "家长/学生身份";
+      return this.isTeacher ? "老师身份" : getEmployerRoleLabel(this.editForm.employer_identity);
+    },
+    employerDisplayLabel() {
+      return getEmployerDisplayLabel(this.editForm.employer_identity);
     },
     userName() {
-      return this.me.nickname || this.me.username || this.me.phone || "游客";
+      const familyName = getFamilyName(this.me.real_name);
+      if (this.isTeacher && familyName) {
+        return `${familyName}老师`;
+      }
+      const employerSuffix = getEmployerNameSuffix(this.editForm.employer_identity);
+      if (this.isEmployer && familyName && employerSuffix) {
+        return `${familyName}${employerSuffix}`;
+      }
+      return cleanText(this.me.nickname) || cleanText(this.me.username) || cleanText(this.me.phone) || "游客";
     },
     completionStatusText() {
       return session.state.isProfileComplete ? "已完成" : "待完善";
     },
     successRateText() {
-      return `${Number(this.me.success_rate || 0).toFixed(0)}%`;
+      return `${safeCount(this.me.success_rate)}%`;
+    },
+    summaryPostsText() {
+      return safeCount(this.summary.posts);
+    },
+    summaryFavoritesText() {
+      return safeCount(this.summary.favorites);
+    },
+    completedOrderText() {
+      return safeCount(this.me.completed_order_count);
+    },
+    failedOrderText() {
+      return safeCount(this.me.cancel_or_fail_count);
+    },
+    verifiedReviewText() {
+      return safeCount(this.me.verified_review_count);
+    },
+    addressText() {
+      return this.editForm.location_text || this.buildAddressText();
+    },
+    studentGradeIndex() {
+      return Math.max(this.studentGradeOptions.indexOf(this.editForm.employer_student_grade), 0);
+    },
+    targetSubjectOptions() {
+      const grade = this.editForm.employer_student_grade;
+      if (["一年级", "二年级", "三年级", "四年级", "五年级", "六年级"].includes(grade)) {
+        return PRIMARY_SUBJECT_OPTIONS;
+      }
+      if (["初一", "初二", "初三"].includes(grade)) {
+        return JUNIOR_SUBJECT_OPTIONS;
+      }
+      if (["高一", "高二", "高三"].includes(grade)) {
+        return SENIOR_SUBJECT_OPTIONS;
+      }
+      return [];
+    },
+    targetSubjectIndex() {
+      return Math.max(this.targetSubjectOptions.indexOf(this.editForm.employer_target_subject), 0);
     },
     missingFieldsText() {
       return (session.state.missingProfileFields || []).join("、");
     },
     teacherFailureStreak() {
-      return Number(session.state.teacherFailureStreak || 0);
+      return safeCount(session.state.teacherFailureStreak);
     },
     isTemporarilyFrozen() {
       return !!session.state.isTemporarilyFrozen;
@@ -358,18 +479,18 @@ export default {
       return session.state.hapticsEnabled;
     },
     showFreezeCard() {
-      return this.role === "teacher" && (this.teacherFailureStreak > 0 || this.isTemporarilyFrozen);
+      return this.isTeacher && (this.teacherFailureStreak > 0 || this.isTemporarilyFrozen);
     },
     menuItems() {
       const common = [
         { label: "我的帖子", desc: "管理自己发布的帖子", url: "/packageProfile/posts" },
+        { label: "我的订单", desc: "管理联系记录、合作流程、评价和反馈", url: "/packageProfile/matches" },
         { label: "我的收藏", desc: "查看收藏的帖子", url: "/packageProfile/favorites" },
         { label: "我的消息", desc: "查看系统消息和用户消息", url: "/packageProfile/messages" },
-        { label: "合作进度", desc: "管理联系记录、合作流程、评价和反馈", url: "/packageProfile/matches" },
         { label: "邀请有奖", desc: "生成专属小程序码，查看推荐奖励", url: "/packageProfile/referrals" },
       ];
-      if (this.role === "teacher") {
-        common.splice(1, 0, { label: "我的简历", desc: "维护老师简历与学历认证", url: "/packageProfile/resume" });
+      if (this.isTeacher) {
+        common.splice(2, 0, { label: "我的简历", desc: "维护老师简历与学历认证", url: "/packageProfile/resume" });
       }
       return common;
     },
@@ -380,6 +501,9 @@ export default {
         this.loadData();
       }
     },
+  },
+  created() {
+    this.syncRegionPickerColumns();
   },
   onShow() {
     if (!this.sessionReady) return;
@@ -393,24 +517,173 @@ export default {
       this.focusedField = "";
     },
     syncFormFromSession() {
-      this.editForm.real_name = this.me.real_name || "";
-      this.editForm.location_province = this.me.location_province || "";
-      this.editForm.location_city = this.me.location_city || "";
-      this.editForm.location_district = this.me.location_district || "";
-      this.editForm.location_street = this.me.location_street || "";
-      this.editForm.location_subway_station = this.me.location_subway_station || "";
-      this.editForm.location_subway_line = this.me.location_subway_line || "";
-      this.editForm.location_text = this.me.location_text || "";
-      this.editForm.employer_student_grade = this.me.employer_student_grade || "";
-      this.editForm.employer_target_subject = this.me.employer_target_subject || "";
-      this.editForm.employer_budget_note = this.me.employer_budget_note || "";
-      this.editForm.employer_requirements = this.me.employer_requirements || "";
+      this.editForm.real_name = cleanText(this.me.real_name);
+      this.syncNamePartsFromRealName(this.editForm.real_name);
+      this.editForm.location_province = cleanText(this.me.location_province);
+      this.editForm.location_city = cleanText(this.me.location_city);
+      this.editForm.location_district = cleanText(this.me.location_district);
+      this.editForm.location_street = cleanText(this.me.location_street);
+      this.editForm.location_subway_station = cleanText(this.me.location_subway_station);
+      this.editForm.location_subway_line = cleanText(this.me.location_subway_line);
+      this.editForm.location_text = cleanText(this.me.location_text) || this.buildAddressText();
+      this.editForm.employer_identity = cleanText(this.me.employer_identity);
+      this.syncRegionPickerColumns(
+        this.editForm.location_province,
+        this.editForm.location_city,
+        this.editForm.location_district,
+      );
+      this.editForm.employer_student_grade = cleanText(this.me.employer_student_grade);
+      this.editForm.employer_target_subject = cleanText(this.me.employer_target_subject);
+      this.editForm.employer_requirements = cleanText(this.me.employer_requirements);
+      this.syncTargetSubjectForGrade();
+    },
+    syncRegionPickerColumns(provinceName = "", cityName = "", districtName = "") {
+      const provinces = getProvinceOptions();
+      const provinceIndex = Math.max(provinces.indexOf(provinceName), 0);
+      const province = provinces[provinceIndex] || "";
+      const cities = getCityOptions(province);
+      const cityIndex = Math.max(cities.indexOf(cityName), 0);
+      const city = cities[cityIndex] || "";
+      const districts = getDistrictOptions(province, city);
+      const districtIndex = Math.max(districts.indexOf(districtName), 0);
+
+      this.regionPickerColumns = [provinces, cities, districts];
+      this.regionPickerValue = [provinceIndex, cityIndex, districtIndex];
+    },
+    onRegionColumnChange(event) {
+      const column = Number(event?.detail?.column || 0);
+      const row = Number(event?.detail?.value || 0);
+      const value = [...this.regionPickerValue];
+      value[column] = row;
+
+      if (column === 0) {
+        const province = this.regionPickerColumns[0][row] || "";
+        const cities = getCityOptions(province);
+        const city = cities[0] || "";
+        this.regionPickerColumns = [
+          this.regionPickerColumns[0],
+          cities,
+          getDistrictOptions(province, city),
+        ];
+        this.regionPickerValue = [row, 0, 0];
+        return;
+      }
+
+      if (column === 1) {
+        const province = this.regionPickerColumns[0][value[0]] || "";
+        const city = this.regionPickerColumns[1][row] || "";
+        this.regionPickerColumns = [
+          this.regionPickerColumns[0],
+          this.regionPickerColumns[1],
+          getDistrictOptions(province, city),
+        ];
+        this.regionPickerValue = [value[0], row, 0];
+        return;
+      }
+
+      this.regionPickerValue = value;
+    },
+    onRegionChange(event) {
+      const value = event?.detail?.value || this.regionPickerValue;
+      const province = this.regionPickerColumns[0][value[0]] || "";
+      const city = this.regionPickerColumns[1][value[1]] || "";
+      const district = this.regionPickerColumns[2][value[2]] || "";
+
+      this.regionPickerValue = value;
+      this.editForm.location_province = province;
+      this.editForm.location_city = city;
+      this.editForm.location_district = district;
+      this.syncLocationText();
+      this.clearFocusedField();
+    },
+    syncLocationText() {
+      this.editForm.location_text = this.buildAddressText();
+    },
+    buildAddressText() {
+      return buildRegionText({
+        province: this.editForm.location_province,
+        city: this.editForm.location_city,
+        district: this.editForm.location_district,
+        location_text: this.editForm.location_street,
+      });
+    },
+    syncTargetSubjectForGrade() {
+      const options = this.targetSubjectOptions;
+      if (options.length && !options.includes(this.editForm.employer_target_subject)) {
+        this.editForm.employer_target_subject = options[0] || "";
+      }
+      if (!options.length && this.editForm.employer_student_grade !== "幼儿园") {
+        this.editForm.employer_target_subject = "";
+      }
+    },
+    onStudentGradeChange(event) {
+      const index = Number(event?.detail?.value || 0);
+      this.editForm.employer_student_grade = this.studentGradeOptions[index] || "";
+      if (this.editForm.employer_student_grade === "幼儿园") {
+        this.editForm.employer_target_subject = "";
+      }
+      this.syncTargetSubjectForGrade();
+      this.clearFocusedField();
+    },
+    onTargetSubjectChange(event) {
+      const index = Number(event?.detail?.value || 0);
+      this.editForm.employer_target_subject = this.targetSubjectOptions[index] || "";
+      this.clearFocusedField();
+    },
+    async selectEmployerIdentity(value) {
+      if (this.editForm.employer_identity === value || this.saving) return;
+      this.editForm.employer_identity = value;
+      this.syncRealName();
+      this.syncLocationText();
+      triggerHaptic("tap");
+      if (!this.isAuthenticated) return;
+
+      this.saving = true;
+      try {
+        const result = await upsertMyProfile({
+          real_name: this.editForm.real_name,
+          location_province: this.editForm.location_province,
+          location_city: this.editForm.location_city,
+          location_district: this.editForm.location_district,
+          location_street: this.editForm.location_street,
+          location_subway_station: "",
+          location_subway_line: "",
+          location_text: this.editForm.location_text,
+          employer_identity: value,
+          employer_student_grade: this.editForm.employer_student_grade,
+          employer_target_subject: this.editForm.employer_target_subject,
+          employer_budget_note: "",
+          employer_requirements: this.editForm.employer_requirements,
+        });
+        session.patchMe(result);
+        await session.refreshMe(true);
+        session.patchMe(result);
+        this.syncFormFromSession();
+      } catch (error) {
+        triggerHaptic("error");
+        uni.showToast({ title: "身份保存失败", icon: "none" });
+      } finally {
+        this.saving = false;
+      }
+    },
+    syncNamePartsFromRealName(name) {
+      const text = cleanText(name);
+      const surname = getFamilyName(text);
+
+      this.editForm.real_name_family = surname;
+      this.editForm.real_name_given = text.slice(surname.length);
+    },
+    syncRealName() {
+      this.editForm.real_name = [
+        this.editForm.real_name_family,
+        this.editForm.real_name_given,
+      ].map(cleanText).join("");
     },
     async loadSummary() {
       this.summaryLoading = true;
       try {
         const tasks = [listMyPosts(), listFavorites(), getMessageStats(), listMatchOrders()];
-        if (this.role === "teacher") {
+        if (this.isTeacher) {
           tasks.push(getMyResume());
         }
 
@@ -420,10 +693,10 @@ export default {
         const orders = Array.isArray(orderRes) ? orderRes : orderRes.results || [];
 
         this.summary = {
-          posts: posts.length,
-          favorites: favorites.length,
-          orders: orders.length,
-          unreadMessages: messageStats?.unread || 0,
+          posts: safeCount(posts.length),
+          favorites: safeCount(favorites.length),
+          orders: safeCount(orders.length),
+          unreadMessages: safeCount(messageStats?.unread),
         };
       } catch (error) {
         // Keep the page usable even if one of the requests fails.
@@ -470,28 +743,50 @@ export default {
 
       this.saving = true;
       try {
-        const result = await upsertMyProfile({
+        this.syncRealName();
+        if (cleanText(this.editForm.location_street).length > 10) {
+          uni.showToast({ title: "详细地址最多 10 个字", icon: "none" });
+          return;
+        }
+        this.syncLocationText();
+        const payload = {
           real_name: this.editForm.real_name,
           location_province: this.editForm.location_province,
           location_city: this.editForm.location_city,
           location_district: this.editForm.location_district,
           location_street: this.editForm.location_street,
-          location_subway_station: this.editForm.location_subway_station,
-          location_subway_line: this.editForm.location_subway_line,
+          location_subway_station: "",
+          location_subway_line: "",
           location_text: this.editForm.location_text,
-          employer_student_grade: this.editForm.employer_student_grade,
-          employer_target_subject: this.editForm.employer_target_subject,
-          employer_budget_note: this.editForm.employer_budget_note,
-          employer_requirements: this.editForm.employer_requirements,
+          employer_identity: this.isEmployer ? this.editForm.employer_identity : "",
+          employer_student_grade: this.isEmployer ? this.editForm.employer_student_grade : "",
+          employer_target_subject: this.isEmployer ? this.editForm.employer_target_subject : "",
+          employer_budget_note: "",
+          employer_requirements: this.isEmployer ? this.editForm.employer_requirements : "",
+        };
+        console.log("[profile] saveProfile submit", {
+          appEnv: APP_ENV,
+          apiBaseUrl: API_BASE_URL,
+          url: `${API_BASE_URL}/api/v1/user-profiles/me/`,
+          method: "PATCH",
+          userId: this.me.id,
+          role: this.role,
+          payload,
         });
+        const result = await upsertMyProfile(payload);
+        console.log("[profile] saveProfile success", result);
         session.patchMe(result);
         this.syncFormFromSession();
         this.refreshProfileFields({ silent: true });
         triggerHaptic("success");
         uni.showToast({ title: "保存成功", icon: "success" });
       } catch (error) {
+        console.error("[profile] saveProfile failed", error);
         triggerHaptic("error");
-        uni.showToast({ title: "保存失败", icon: "none" });
+        uni.showToast({
+          title: error?.message ? `保存失败：${error.message}`.slice(0, 30) : "保存失败",
+          icon: "none",
+        });
       } finally {
         this.saving = false;
       }
@@ -520,13 +815,13 @@ export default {
     },
     goLogin() {
       triggerHaptic("tap");
-      uni.navigateTo({ url: "/pages/login/index" });
+      uni.navigateTo({ url: "/pages/onboarding/identity" });
     },
     logout() {
       triggerHaptic("tap");
       session.logout();
       this.syncFormFromSession();
-      uni.switchTab({ url: "/pages/index/index" });
+      uni.reLaunch({ url: "/pages/login/index" });
     },
   },
 };
@@ -568,9 +863,40 @@ export default {
 }
 
 .hero-copy {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8rpx;
+}
+
+.identity-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.identity-option {
+  width: 112rpx;
+  min-height: 52rpx;
+  padding: 0 18rpx;
+  border-radius: 9999rpx;
+  border: 2rpx solid rgba(var(--brand-primary-rgb), 0.2);
+  background: #ffffff;
+  color: var(--brand-primary-deep);
+  font-size: 24rpx;
+  font-weight: 600;
+  line-height: 52rpx;
+}
+
+.identity-option::after {
+  border: none;
+}
+
+.identity-option--active {
+  border-color: var(--brand-primary-strong);
+  background: rgba(var(--brand-primary-rgb), 0.12);
+  color: var(--brand-primary-strong);
 }
 
 .username {
@@ -592,7 +918,14 @@ export default {
 }
 
 .profile-card {
-  transition: opacity 160ms ease, transform 160ms ease;
+  transition: opacity 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+
+.profile-card--editing {
+  border-left: 6rpx solid var(--brand-primary-strong);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(var(--brand-primary-rgb), 0.14),
+    var(--feedback-shadow-rest);
 }
 
 .card-head {
@@ -667,10 +1000,38 @@ export default {
     background 0.2s ease;
 }
 
+.name-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14rpx;
+}
+
+.name-input {
+  min-width: 0;
+}
+
 .input--focused {
   border-color: var(--brand-primary-strong);
   background: #fdfbff;
   box-shadow: 0 0 0 6rpx rgba(var(--brand-primary-rgb), 0.12);
+}
+
+.input-placeholder {
+  color: #94a3b8;
+}
+
+.region-picker-input {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.region-picker-arrow {
+  flex-shrink: 0;
+  margin-left: 18rpx;
+  color: #94a3b8;
+  font-size: 28rpx;
+  line-height: 1;
 }
 
 .textarea {
@@ -824,19 +1185,16 @@ export default {
   text-align: left;
 }
 
-.menu-item::after {
-  border: none;
-}
-
-.menu-item.feedback-button:active {
-  transform: none;
-  opacity: 1;
-  box-shadow: none;
-  background: transparent;
-}
-
 .menu-item:last-child {
   border-bottom: none;
+}
+
+.menu-item:active,
+.menu-item.button-hover {
+  transform: none !important;
+  opacity: 1 !important;
+  box-shadow: none !important;
+  background: transparent !important;
 }
 
 .menu-item > view:first-child {
