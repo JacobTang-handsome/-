@@ -1,5 +1,7 @@
 from django.db import transaction
 from django.db.models import Prefetch, Q
+from django.utils import timezone
+from rest_framework.views import APIView
 from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -12,8 +14,16 @@ from users.platform import get_platform_settings
 from users.ranking import enqueue_teacher_score_refresh
 from users.wechat_security import ensure_no_public_contact_info, ensure_text_fields_safe
 
-from .models import HireIntent, MatchOrder, OrderComplaint, OrderReport, RiskEvent, VerifiedReview, WalletLedger
+from .agreement_content import (
+    ANTI_FRAUD_DEPOSIT_AGREEMENT_TYPE,
+    ANTI_FRAUD_DEPOSIT_AGREEMENT_VERSION,
+    INFO_FEE_AGREEMENT_TYPE,
+    INFO_FEE_AGREEMENT_VERSION,
+    get_agreement_payload,
+)
+from .models import AgreementConsentRecord, HireIntent, MatchOrder, OrderComplaint, OrderReport, RiskEvent, VerifiedReview, WalletLedger
 from .serializers import (
+    AgreementConsentRecordSerializer,
     HireIntentSerializer,
     MatchOrderSerializer,
     OrderComplaintSerializer,
@@ -28,6 +38,7 @@ from .services import (
     confirm_success,
     is_teacher_temporarily_frozen,
     pay_candidate_deposit,
+    pay_info_fee,
     pay_publisher_deposit,
     record_risk_event,
     resolve_report,
@@ -218,6 +229,15 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
         order = self.get_object()
         try:
             payload = pay_candidate_deposit(order=order, actor=request.user, request=request)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(payload)
+
+    @action(detail=True, methods=['post'], url_path='pay-info-fee')
+    def pay_info_fee(self, request, pk=None):
+        order = self.get_object()
+        try:
+            payload = pay_info_fee(order=order, actor=request.user, request=request)
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(payload)
@@ -484,3 +504,55 @@ class WalletLedgerViewSet(viewsets.ReadOnlyModelViewSet):
         if self.request.user.is_staff:
             return queryset
         return queryset.filter(Q(user=self.request.user) | Q(user__isnull=True))
+
+
+class AgreementCurrentView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, agreement_type):
+        try:
+            payload = get_agreement_payload(agreement_type)
+        except ValueError:
+            return Response({'detail': 'Unsupported agreement_type.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(payload)
+
+
+class AgreementConsentCreateView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        serializer = AgreementConsentRecordSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        order = serializer.validated_data['order']
+        if request.user.id not in {order.publisher_user_id, order.candidate_user_id}:
+            return Response({'detail': 'Only order participants can consent agreements.'}, status=status.HTTP_403_FORBIDDEN)
+
+        agreement_type = serializer.validated_data['agreement_type']
+        agreement_version = serializer.validated_data['agreement_version']
+        if agreement_type == ANTI_FRAUD_DEPOSIT_AGREEMENT_TYPE and agreement_version != ANTI_FRAUD_DEPOSIT_AGREEMENT_VERSION:
+            return Response({'detail': 'Outdated anti-fraud deposit agreement version.'}, status=status.HTTP_400_BAD_REQUEST)
+        if agreement_type == INFO_FEE_AGREEMENT_TYPE and agreement_version != INFO_FEE_AGREEMENT_VERSION:
+            return Response({'detail': 'Outdated info-fee agreement version.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if serializer.validated_data.get('must_scroll_to_bottom', True) and not serializer.validated_data.get('scrolled_to_bottom_at'):
+            return Response({'detail': 'Scroll-to-bottom confirmation is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not serializer.validated_data.get('checked_agreement_at'):
+            return Response({'detail': 'Agreement checkbox confirmation is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
+        remote_addr = request.META.get('REMOTE_ADDR', '')
+        ip_address = (forwarded_for.split(',', 1)[0].strip() if forwarded_for else remote_addr).strip()
+        consent = AgreementConsentRecord.objects.create(
+            user=request.user,
+            order=order,
+            agreement_type=agreement_type,
+            agreement_version=agreement_version,
+            agreed_at=serializer.validated_data.get('agreed_at') or timezone.now(),
+            ip_address=ip_address[:64],
+            user_agent=(request.META.get('HTTP_USER_AGENT', '') or '')[:255],
+            scene=serializer.validated_data.get('scene', ''),
+            must_scroll_to_bottom=serializer.validated_data.get('must_scroll_to_bottom', True),
+            scrolled_to_bottom_at=serializer.validated_data.get('scrolled_to_bottom_at'),
+            checked_agreement_at=serializer.validated_data.get('checked_agreement_at'),
+        )
+        return Response(AgreementConsentRecordSerializer(consent, context={'request': request}).data, status=status.HTTP_201_CREATED)

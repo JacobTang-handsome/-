@@ -1,12 +1,14 @@
+﻿from decimal import Decimal
+
 from django.conf import settings
 from django.db import models
 
 
 class PaymentOrder(models.Model):
     class PayType(models.TextChoices):
-        PUBLISHER_DEPOSIT = 'publisher_deposit', '发布方押金'
-        CANDIDATE_DEPOSIT = 'candidate_deposit', '接单方押金'
-        INFO_FEE = 'info_fee', '信息费'
+        PUBLISHER_DEPOSIT = 'publisher_deposit', '发布方防欺诈保证金'
+        CANDIDATE_DEPOSIT = 'candidate_deposit', '浏览方防欺诈保证金'
+        INFO_FEE = 'info_fee', '信息服务费'
 
     class Status(models.TextChoices):
         PENDING = 'pending', '待支付'
@@ -28,7 +30,8 @@ class PaymentOrder(models.Model):
     )
     out_trade_no = models.CharField(max_length=64, unique=True, db_index=True, verbose_name='商户订单号')
     wechat_transaction_id = models.CharField(max_length=128, blank=True, default='', verbose_name='微信支付订单号')
-    amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='金额')
+    amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='金额（元）')
+    amount_fen = models.PositiveIntegerField(default=0, verbose_name='金额（分）')
     pay_type = models.CharField(max_length=32, choices=PayType.choices, db_index=True, verbose_name='支付类型')
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True, verbose_name='支付状态')
     paid_at = models.DateTimeField(null=True, blank=True, verbose_name='支付时间')
@@ -49,6 +52,11 @@ class PaymentOrder(models.Model):
     def __str__(self):
         return f'payment:{self.out_trade_no}:{self.status}'
 
+    def save(self, *args, **kwargs):
+        if self.amount is not None:
+            self.amount_fen = int((Decimal(str(self.amount)) * Decimal('100')).quantize(Decimal('1')))
+        super().save(*args, **kwargs)
+
 
 class RefundOrder(models.Model):
     class Status(models.TextChoices):
@@ -64,7 +72,8 @@ class RefundOrder(models.Model):
         verbose_name='支付订单',
     )
     out_refund_no = models.CharField(max_length=64, unique=True, db_index=True, verbose_name='商户退款单号')
-    amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='退款金额')
+    amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='退款金额（元）')
+    amount_fen = models.PositiveIntegerField(default=0, verbose_name='退款金额（分）')
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True, verbose_name='退款状态')
     wechat_refund_id = models.CharField(max_length=128, blank=True, default='', verbose_name='微信退款单号')
     raw_notify = models.JSONField(blank=True, default=dict, verbose_name='原始回调')
@@ -82,6 +91,11 @@ class RefundOrder(models.Model):
 
     def __str__(self):
         return f'refund:{self.out_refund_no}:{self.status}'
+
+    def save(self, *args, **kwargs):
+        if self.amount is not None:
+            self.amount_fen = int((Decimal(str(self.amount)) * Decimal('100')).quantize(Decimal('1')))
+        super().save(*args, **kwargs)
 
 
 class PaymentCallbackLog(models.Model):

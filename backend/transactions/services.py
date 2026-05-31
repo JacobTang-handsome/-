@@ -4,6 +4,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from django.db import transaction
 from django.db.models import Avg, Q
+from django.core.cache import cache
 from django.utils import timezone
 
 from django.conf import settings
@@ -16,7 +17,8 @@ from users.ranking import enqueue_teacher_score_refresh_for_order
 from users.models import CustomUser, InvitationBinding, ReferralProfile
 from wallet.models import Wallet
 
-from .models import ContactUnlock, HireIntent, MatchOrder, OrderReport, ReferralReward, RiskEvent, VerifiedReview, WalletLedger
+from .decision_dispatch import dispatch_report_decision_notices
+from .models import ContactUnlock, HireIntent, MatchOrder, OrderReport, OrderStatusLog, ReferralReward, RiskEvent, VerifiedReview, WalletLedger
 
 
 COOLING_OFF_DAYS = 2
@@ -28,8 +30,22 @@ NEW_USER_ACTION_LIMIT = 2
 NEW_USER_DAYS = 7
 HIGH_UNLOCK_FEE_AMOUNT = Decimal('500.00')
 RAPID_CONFIRM_WINDOW = timedelta(minutes=10)
+PAYMENT_TIMEOUT_HOURS = 48
+TASK_LOCK_TTL_SECONDS = 120
 
 ACTIVE_ORDER_STATUSES = {
+    MatchOrder.Status.VIEWER_CONFIRM_PENDING,
+    MatchOrder.Status.PAYMENT_PENDING,
+    MatchOrder.Status.PUBLISHER_DEPOSIT_PAID,
+    MatchOrder.Status.VIEWER_DEPOSIT_PAID,
+    MatchOrder.Status.DEPOSITS_PAID,
+    MatchOrder.Status.INFO_FEE_PENDING,
+    MatchOrder.Status.INFO_FEE_PAID,
+    MatchOrder.Status.CONTACT_RELEASED,
+    MatchOrder.Status.PROTECTION_ACTIVE,
+    MatchOrder.Status.COMPLAINT_OPENED,
+    MatchOrder.Status.COMPLAINT_UNDER_REVIEW,
+    MatchOrder.Status.COMPLAINT_EXTENDED,
     MatchOrder.Status.AWAITING_PUBLISHER_DEPOSIT,
     MatchOrder.Status.AWAITING_CANDIDATE_DEPOSIT,
     MatchOrder.Status.NEGOTIATING,
@@ -38,6 +54,24 @@ ACTIVE_ORDER_STATUSES = {
     MatchOrder.Status.COOLING_OFF,
     MatchOrder.Status.REPORTED,
 }
+
+
+def transition_order_status(*, order, to_status, actor_user=None, actor_type=OrderStatusLog.ActorType.SYSTEM, reason='', metadata=None):
+    from_status = order.status or ''
+    if from_status == to_status:
+        return order
+    order.status = to_status
+    order.save(update_fields=['status', 'updated_at'])
+    OrderStatusLog.objects.create(
+        order=order,
+        from_status=from_status,
+        to_status=to_status,
+        actor_user=actor_user,
+        actor_type=actor_type,
+        reason=reason,
+        metadata=metadata or {},
+    )
+    return order
 
 
 def schedule_user_metrics_refresh(*user_ids):
@@ -284,6 +318,13 @@ def _add_risk(flags, flag, score):
     flags[flag] = max(flags.get(flag, 0), score)
 
 
+def _order_amount_yuan(order, fen_attr, yuan_attr):
+    fen_value = getattr(order, fen_attr, None)
+    if fen_value is not None:
+        return (Decimal(str(fen_value)) / Decimal('100')).quantize(Decimal('0.01'))
+    return Decimal(getattr(order, yuan_attr, 0) or 0).quantize(Decimal('0.01'))
+
+
 def _users_share_recent_signal(first_user_id, second_user_id, field_name):
     since = timezone.now() - timedelta(days=30)
     values = set(
@@ -321,7 +362,9 @@ def evaluate_order_risk(order, event='order_update'):
     if _users_share_recent_signal(order.publisher_user_id, order.candidate_user_id, 'device_hash'):
         _add_risk(flags, 'suspicious_same_device', 60)
 
-    amount = Decimal(order.candidate_deposit_amount or order.publisher_deposit_amount or 0)
+    amount = _order_amount_yuan(order, 'candidate_deposit_amount_fen', 'candidate_deposit_amount')
+    if amount <= 0:
+        amount = _order_amount_yuan(order, 'publisher_deposit_amount_fen', 'publisher_deposit_amount')
     if amount >= HIGH_UNLOCK_FEE_AMOUNT:
         _add_risk(flags, 'high_unlock_fee', 20)
     if order.publisher_success_confirmed_at and order.candidate_success_confirmed_at and order.contact_unlocked_at:
@@ -361,7 +404,7 @@ def issue_referral_reward_for_order(order):
     if profile and not profile.is_referral_enabled:
         return None
 
-    info_fee_amount = Decimal(order.candidate_deposit_amount or 0).quantize(Decimal('0.01'))
+    info_fee_amount = _order_amount_yuan(order, 'info_fee_amount_fen', 'info_fee_amount')
     if info_fee_amount <= 0:
         return None
     commission_rate = Decimal(profile.commission_rate if profile else REFERRAL_REWARD_RATE).quantize(Decimal('0.0001'))
@@ -516,8 +559,8 @@ def get_order_side(order, user):
 
 def _deposit_amount_for_side(order, side):
     if side == 'publisher':
-        return Decimal(order.publisher_deposit_amount or 0)
-    return Decimal(order.candidate_deposit_amount or 0)
+        return _order_amount_yuan(order, 'publisher_deposit_amount_fen', 'publisher_deposit_amount')
+    return _order_amount_yuan(order, 'candidate_deposit_amount_fen', 'candidate_deposit_amount')
 
 
 def _refund_entry_type(side):
@@ -564,10 +607,15 @@ def _finalize_failed_order_locked(order):
             reason='order_failed',
         )
 
-    order.status = MatchOrder.Status.FAILED_REFUNDED
     order.failure_finalized_at = now
     order.report_window_open = False
-    order.save(update_fields=['status', 'failure_finalized_at', 'report_window_open', 'updated_at'])
+    order.save(update_fields=['failure_finalized_at', 'report_window_open', 'updated_at'])
+    transition_order_status(
+        order=order,
+        to_status=MatchOrder.Status.FAILED_REFUNDED,
+        actor_type=OrderStatusLog.ActorType.SYSTEM,
+        reason='finalize_failed_order',
+    )
 
     _restore_frozen_intents(order)
     bump_post_list_cache_version()
@@ -613,6 +661,157 @@ def finalize_expired_orders_for_user(user):
         MatchOrder.objects.filter(Q(publisher_user=user) | Q(candidate_user=user))
     )
 
+
+def _acquire_task_lock(lock_key, ttl_seconds=TASK_LOCK_TTL_SECONDS):
+    return cache.add(lock_key, timezone.now().isoformat(), timeout=ttl_seconds)
+
+
+def _release_task_lock(lock_key):
+    cache.delete(lock_key)
+
+
+def _mark_order_refund_state_locked(order, reason, mutate_status=True):
+    from payments.models import PaymentOrder, RefundOrder
+    from payments.services import create_deposit_refund
+
+    created_any = False
+    refundable_types = (
+        PaymentOrder.PayType.PUBLISHER_DEPOSIT,
+        PaymentOrder.PayType.CANDIDATE_DEPOSIT,
+    )
+    for pay_type in refundable_types:
+        refund = create_deposit_refund(
+            order=order,
+            pay_type=pay_type,
+            reason=reason,
+        )
+        if refund is not None:
+            created_any = True
+
+    non_failed_refunds = RefundOrder.objects.filter(
+        payment_order__match_order=order,
+    ).exclude(status=RefundOrder.Status.FAILED)
+    has_pending_refund = non_failed_refunds.exclude(status=RefundOrder.Status.SUCCESS).exists()
+    has_success_refund = non_failed_refunds.filter(status=RefundOrder.Status.SUCCESS).exists()
+
+    if mutate_status and has_pending_refund:
+        transition_order_status(
+            order=order,
+            to_status=MatchOrder.Status.REFUNDING,
+            actor_type=OrderStatusLog.ActorType.SYSTEM,
+            reason=f'{reason}_refund_processing',
+        )
+        return
+
+    if mutate_status and (has_success_refund or created_any):
+        transition_order_status(
+            order=order,
+            to_status=MatchOrder.Status.REFUNDED,
+            actor_type=OrderStatusLog.ActorType.SYSTEM,
+            reason=f'{reason}_refund_done',
+        )
+
+
+def process_payment_timeout_orders(now=None):
+    lock_key = 'task_lock:transactions:process_payment_timeout_orders'
+    if not _acquire_task_lock(lock_key):
+        return {'processed': 0, 'skipped_locked': True}
+
+    now = now or timezone.now()
+    processed = 0
+    payment_wait_statuses = {
+        MatchOrder.Status.AWAITING_PUBLISHER_DEPOSIT,
+        MatchOrder.Status.AWAITING_CANDIDATE_DEPOSIT,
+        MatchOrder.Status.DEPOSITS_PAID,
+        MatchOrder.Status.INFO_FEE_PENDING,
+    }
+    try:
+        queryset = MatchOrder.objects.filter(
+            status__in=payment_wait_statuses,
+            payment_deadline_at__isnull=False,
+            payment_deadline_at__lte=now,
+            contact_unlocked_at__isnull=True,
+            has_complaint=False,
+        ).only(
+            'id',
+            'status',
+            'payment_deadline_at',
+            'publisher_deposit_paid_at',
+            'candidate_deposit_paid_at',
+            'cancelled_at',
+            'cancel_reason',
+        )
+
+        for row in queryset.iterator():
+            with transaction.atomic():
+                order = MatchOrder.objects.select_for_update().get(pk=row.pk)
+                if order.status not in payment_wait_statuses:
+                    continue
+                if not order.payment_deadline_at or order.payment_deadline_at > now:
+                    continue
+                if order.contact_unlocked_at or order.has_complaint:
+                    continue
+
+                if order.cancelled_at is None:
+                    order.cancelled_at = now
+                    order.cancel_reason = 'payment_timeout_48h'
+                    order.save(update_fields=['cancelled_at', 'cancel_reason', 'updated_at'])
+
+                transition_order_status(
+                    order=order,
+                    to_status=MatchOrder.Status.EXPIRED_BEFORE_PAYMENT,
+                    actor_type=OrderStatusLog.ActorType.SYSTEM,
+                    reason='payment_timeout_48h',
+                )
+                _mark_order_refund_state_locked(order, reason='payment_timeout_48h')
+                processed += 1
+        return {'processed': processed, 'skipped_locked': False}
+    finally:
+        _release_task_lock(lock_key)
+
+
+def auto_complete_protection_orders(now=None):
+    lock_key = 'task_lock:transactions:auto_complete_protection_orders'
+    if not _acquire_task_lock(lock_key):
+        return {'processed': 0, 'skipped_locked': True}
+
+    now = now or timezone.now()
+    processed = 0
+    try:
+        queryset = MatchOrder.objects.filter(
+            status=MatchOrder.Status.PROTECTION_ACTIVE,
+            protection_deadline_at__isnull=False,
+            protection_deadline_at__lte=now,
+            has_complaint=False,
+        ).only('id', 'status', 'completed_at', 'protection_deadline_at', 'publisher_deposit_paid_at', 'candidate_deposit_paid_at')
+
+        for row in queryset.iterator():
+            with transaction.atomic():
+                order = MatchOrder.objects.select_for_update().get(pk=row.pk)
+                if order.status != MatchOrder.Status.PROTECTION_ACTIVE:
+                    continue
+                if not order.protection_deadline_at or order.protection_deadline_at > now:
+                    continue
+                if order.has_complaint:
+                    continue
+
+                _mark_order_refund_state_locked(
+                    order,
+                    reason='protection_auto_complete_72h',
+                    mutate_status=False,
+                )
+                order.completed_at = order.completed_at or now
+                order.save(update_fields=['completed_at', 'updated_at'])
+                transition_order_status(
+                    order=order,
+                    to_status=MatchOrder.Status.COMPLETED,
+                    actor_type=OrderStatusLog.ActorType.SYSTEM,
+                    reason='protection_auto_complete_72h',
+                )
+                processed += 1
+        return {'processed': processed, 'skipped_locked': False}
+    finally:
+        _release_task_lock(lock_key)
 
 def ensure_order_is_current(order):
     if order.status in {MatchOrder.Status.PENDING_FAIL_CONFIRMATION, MatchOrder.Status.COOLING_OFF} and (
@@ -661,7 +860,21 @@ def select_hire_intent(*, intent, actor, request=None):
         candidate_user=intent.candidate_user,
         publisher_deposit_amount=amount,
         candidate_deposit_amount=amount,
+        publisher_deposit_amount_fen=int((amount * Decimal('100')).quantize(Decimal('1'))),
+        candidate_deposit_amount_fen=int((amount * Decimal('100')).quantize(Decimal('1'))),
+        info_fee_amount_fen=2990,
+        publisher_confirmed_at=timezone.now(),
+        payment_deadline_at=timezone.now() + timedelta(hours=PAYMENT_TIMEOUT_HOURS),
         status=MatchOrder.Status.AWAITING_PUBLISHER_DEPOSIT,
+    )
+    OrderStatusLog.objects.create(
+        order=order,
+        from_status='',
+        to_status=order.status,
+        actor_user=actor,
+        actor_type=OrderStatusLog.ActorType.USER,
+        reason='publisher_selected_intent_create_order',
+        metadata={'intent_id': intent.id},
     )
     record_risk_event(user=actor, order=order, event_type=RiskEvent.EventType.ORDER_SELECTED, request=request)
     evaluate_order_risk(order, event='order_selected')
@@ -704,6 +917,27 @@ def pay_candidate_deposit(*, order, actor, request=None):
     touch_user_activity(actor)
     return payload
 
+
+@transaction.atomic
+def pay_info_fee(*, order, actor, request=None):
+    from payments.models import PaymentOrder
+    from payments.services import create_wechat_prepay
+
+    payload = create_wechat_prepay(
+        order_id=order.pk,
+        actor=actor,
+        pay_type=PaymentOrder.PayType.INFO_FEE,
+    )
+    record_risk_event(
+        user=actor,
+        order=order,
+        event_type=RiskEvent.EventType.PAY_INFO_FEE,
+        request=request,
+        metadata={'pay_type': PaymentOrder.PayType.INFO_FEE},
+    )
+    touch_user_activity(actor)
+    return payload
+
 @transaction.atomic
 def confirm_success(*, order, actor, request=None):
     order = MatchOrder.objects.select_for_update().select_related('publisher_user', 'candidate_user', 'post').get(pk=order.pk)
@@ -731,7 +965,6 @@ def confirm_success(*, order, actor, request=None):
         from payments.models import PaymentOrder
         from payments.services import create_deposit_refund
 
-        order.status = MatchOrder.Status.COMPLETED
         order.failure_finalized_at = now
         order.save(
             update_fields=[
@@ -741,10 +974,16 @@ def confirm_success(*, order, actor, request=None):
                 'candidate_fail_confirmed_at',
                 'cooling_off_until',
                 'report_window_open',
-                'status',
                 'failure_finalized_at',
                 'updated_at',
             ]
+        )
+        transition_order_status(
+            order=order,
+            to_status=MatchOrder.Status.COMPLETED,
+            actor_user=actor,
+            actor_type=OrderStatusLog.ActorType.USER,
+            reason='both_sides_confirm_success',
         )
         order = evaluate_order_risk(order, event='completed')
 
@@ -752,20 +991,6 @@ def confirm_success(*, order, actor, request=None):
             order=order,
             pay_type=PaymentOrder.PayType.PUBLISHER_DEPOSIT,
             reason='order_completed',
-        )
-        create_wallet_ledger(
-            user=order.candidate_user,
-            order=order,
-            entry_type=WalletLedger.EntryType.CANDIDATE_DEPOSIT_BURN,
-            amount=order.candidate_deposit_amount,
-            description='Order completed; candidate deposit converted to information service fee.',
-        )
-        create_wallet_ledger(
-            user=None,
-            order=order,
-            entry_type=WalletLedger.EntryType.PLATFORM_INFO_FEE_INCOME,
-            amount=order.candidate_deposit_amount,
-            description='Platform information service fee income for this order.',
         )
         issue_referral_reward_for_order(order)
 
@@ -789,7 +1014,6 @@ def confirm_success(*, order, actor, request=None):
             record_teacher_success(user=teacher)
         enqueue_teacher_score_refresh_for_order(order, 'completed')
     else:
-        order.status = MatchOrder.Status.PENDING_SUCCESS_CONFIRMATION
         order.save(
             update_fields=[
                 'publisher_success_confirmed_at',
@@ -798,9 +1022,15 @@ def confirm_success(*, order, actor, request=None):
                 'candidate_fail_confirmed_at',
                 'cooling_off_until',
                 'report_window_open',
-                'status',
                 'updated_at',
             ]
+        )
+        transition_order_status(
+            order=order,
+            to_status=MatchOrder.Status.PENDING_SUCCESS_CONFIRMATION,
+            actor_user=actor,
+            actor_type=OrderStatusLog.ActorType.USER,
+            reason='single_side_confirm_success',
         )
         order = evaluate_order_risk(order, event='pending_success_confirmation')
         counterparty = order.candidate_user if side == 'publisher' else order.publisher_user
@@ -848,7 +1078,6 @@ def confirm_fail(*, order, actor, request=None):
     if order.publisher_fail_confirmed_at and order.candidate_fail_confirmed_at:
         order = _finalize_failed_order_locked(order)
     else:
-        order.status = MatchOrder.Status.PENDING_FAIL_CONFIRMATION
         order.save(
             update_fields=[
                 'publisher_success_confirmed_at',
@@ -857,9 +1086,15 @@ def confirm_fail(*, order, actor, request=None):
                 'candidate_fail_confirmed_at',
                 'report_window_open',
                 'cooling_off_until',
-                'status',
                 'updated_at',
             ]
+        )
+        transition_order_status(
+            order=order,
+            to_status=MatchOrder.Status.PENDING_FAIL_CONFIRMATION,
+            actor_user=actor,
+            actor_type=OrderStatusLog.ActorType.USER,
+            reason='single_side_confirm_fail',
         )
         evaluate_order_risk(order, event='pending_fail_confirmation')
         counterparty = order.candidate_user if side == 'publisher' else order.publisher_user
@@ -901,8 +1136,14 @@ def resolve_report(*, report, actor, approved, decision):
         if order.cooling_off_until and order.cooling_off_until <= timezone.now():
             _finalize_failed_order_locked(order)
         else:
-            order.status = MatchOrder.Status.PENDING_FAIL_CONFIRMATION
-            order.save(update_fields=['status', 'updated_at'])
+            transition_order_status(
+                order=order,
+                to_status=MatchOrder.Status.PENDING_FAIL_CONFIRMATION,
+                actor_user=actor,
+                actor_type=OrderStatusLog.ActorType.ADMIN,
+                reason='report_rejected_back_to_fail_confirmation',
+            )
+        dispatch_report_decision_notices(report=report, approved=False, decision=decision)
         return report
 
     reporter_side = get_order_side(order, report.reporter)
@@ -951,11 +1192,17 @@ def resolve_report(*, report, actor, approved, decision):
     report.reported_user.blacklist_reason = decision or '订单举报成立'
     report.reported_user.save(update_fields=['is_blacklisted', 'blacklist_reason'])
 
-    order.status = MatchOrder.Status.CLOSED
     order.fraud_confirmed = True
     order.report_window_open = False
     order.failure_finalized_at = timezone.now()
-    order.save(update_fields=['status', 'fraud_confirmed', 'report_window_open', 'failure_finalized_at', 'updated_at'])
+    order.save(update_fields=['fraud_confirmed', 'report_window_open', 'failure_finalized_at', 'updated_at'])
+    transition_order_status(
+        order=order,
+        to_status=MatchOrder.Status.CLOSED,
+        actor_user=actor,
+        actor_type=OrderStatusLog.ActorType.ADMIN,
+        reason='report_confirmed_close_order',
+    )
     cancel_pending_referral_rewards_for_order(order, reason='report_confirmed')
     evaluate_order_risk(order, event='report_confirmed')
 
@@ -972,6 +1219,7 @@ def resolve_report(*, report, actor, approved, decision):
         title='账号已被封禁',
         content='举报已通过，你的账号已被加入黑名单。如需申诉，请联系平台客服。',
     )
+    dispatch_report_decision_notices(report=report, approved=True, decision=decision)
     schedule_user_metrics_refresh(order.publisher_user_id, order.candidate_user_id)
     enqueue_teacher_score_refresh_for_order(order, 'report_confirmed')
     return report

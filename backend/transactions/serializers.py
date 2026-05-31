@@ -3,7 +3,7 @@ from rest_framework import serializers
 from posts.serializers import PostSerializer
 from users.serializers import UserSerializer
 
-from .models import ContactUnlock, HireIntent, MatchOrder, OrderComplaint, OrderReport, VerifiedReview, WalletLedger
+from .models import AgreementConsentRecord, ContactUnlock, HireIntent, MatchOrder, OrderComplaint, OrderReport, VerifiedReview, WalletLedger
 
 
 class HireIntentSerializer(serializers.ModelSerializer):
@@ -77,9 +77,17 @@ class MatchOrderSerializer(serializers.ModelSerializer):
             'candidate_user_detail',
             'status',
             'publisher_deposit_amount',
+            'publisher_deposit_amount_fen',
             'candidate_deposit_amount',
+            'candidate_deposit_amount_fen',
+            'info_fee_amount',
+            'info_fee_amount_fen',
+            'publisher_confirmed_at',
+            'viewer_confirmed_at',
+            'payment_deadline_at',
             'publisher_deposit_paid_at',
             'candidate_deposit_paid_at',
+            'info_fee_paid_at',
             'publisher_success_confirmed_at',
             'candidate_success_confirmed_at',
             'publisher_fail_confirmed_at',
@@ -87,6 +95,13 @@ class MatchOrderSerializer(serializers.ModelSerializer):
             'cooling_off_until',
             'failure_finalized_at',
             'contact_unlocked_at',
+            'protection_started_at',
+            'protection_deadline_at',
+            'completed_at',
+            'cancelled_at',
+            'cancel_reason',
+            'has_complaint',
+            'complaint_freeze_at',
             'report_window_open',
             'fraud_confirmed',
             'risk_score',
@@ -141,6 +156,27 @@ class WalletLedgerSerializer(serializers.ModelSerializer):
             'created_at',
         ]
         read_only_fields = fields
+
+
+class AgreementConsentRecordSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AgreementConsentRecord
+        fields = [
+            'id',
+            'user',
+            'order',
+            'agreement_type',
+            'agreement_version',
+            'agreed_at',
+            'ip_address',
+            'user_agent',
+            'scene',
+            'must_scroll_to_bottom',
+            'scrolled_to_bottom_at',
+            'checked_agreement_at',
+            'created_at',
+        ]
+        read_only_fields = ['id', 'user', 'ip_address', 'user_agent', 'created_at']
 
 
 class VerifiedReviewSerializer(serializers.ModelSerializer):

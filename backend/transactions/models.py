@@ -1,4 +1,4 @@
-from decimal import Decimal
+﻿from decimal import Decimal
 
 from django.conf import settings
 from django.db import models
@@ -52,6 +52,27 @@ class HireIntent(models.Model):
 
 class MatchOrder(models.Model):
     class Status(models.TextChoices):
+        INTENT_SENT = 'intent_sent', '浏览者已发送意向'
+        PUBLISHER_SELECTED = 'publisher_selected', '发布者已选择浏览者'
+        VIEWER_CONFIRM_PENDING = 'viewer_confirm_pending', '待浏览者确认继续'
+        PAYMENT_PENDING = 'payment_pending', '48小时付款期'
+        PUBLISHER_DEPOSIT_PAID = 'publisher_deposit_paid', '发布者防欺诈保证金已付'
+        VIEWER_DEPOSIT_PAID = 'viewer_deposit_paid', '浏览者防欺诈保证金已付'
+        DEPOSITS_PAID = 'deposits_paid', '双方防欺诈保证金已付'
+        INFO_FEE_PENDING = 'info_fee_pending', '待支付信息服务费'
+        INFO_FEE_PAID = 'info_fee_paid', '信息服务费已付'
+        CONTACT_RELEASED = 'contact_released', '联系方式已释放'
+        PROTECTION_ACTIVE = 'protection_active', '72小时保障期中'
+        COMPLAINT_OPENED = 'complaint_opened', '投诉已提交'
+        COMPLAINT_UNDER_REVIEW = 'complaint_under_review', '投诉审核中'
+        COMPLAINT_EXTENDED = 'complaint_extended', '投诉延期审核中'
+        COMPLAINT_RESOLVED_VALID = 'complaint_resolved_valid', '投诉成立'
+        COMPLAINT_RESOLVED_INVALID = 'complaint_resolved_invalid', '投诉不成立'
+        CANCELLED_BEFORE_RELEASE = 'cancelled_before_release', '释放前取消'
+        EXPIRED_BEFORE_PAYMENT = 'expired_before_payment', '付款超时取消'
+        REFUNDING = 'refunding', '退款中'
+        REFUNDED = 'refunded', '已退款'
+        PARTIALLY_REFUNDED = 'partially_refunded', '部分退款'
         AWAITING_PUBLISHER_DEPOSIT = 'awaiting_publisher_deposit', '待发布方支付押金'
         AWAITING_CANDIDATE_DEPOSIT = 'awaiting_candidate_deposit', '待接单方支付押金'
         NEGOTIATING = 'negotiating', '协商中'
@@ -88,8 +109,16 @@ class MatchOrder(models.Model):
     )
     publisher_deposit_amount = models.DecimalField(max_digits=8, decimal_places=2, default=0, verbose_name='发布方押金')
     candidate_deposit_amount = models.DecimalField(max_digits=8, decimal_places=2, default=0, verbose_name='接单方押金')
+    info_fee_amount = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('29.90'), verbose_name='信息服务费')
+    publisher_deposit_amount_fen = models.PositiveIntegerField(default=0, verbose_name='发布方防欺诈保证金（分）')
+    candidate_deposit_amount_fen = models.PositiveIntegerField(default=0, verbose_name='浏览方防欺诈保证金（分）')
+    info_fee_amount_fen = models.PositiveIntegerField(default=2990, verbose_name='信息服务费（分）')
+    publisher_confirmed_at = models.DateTimeField(null=True, blank=True, verbose_name='发布者确认时间')
+    viewer_confirmed_at = models.DateTimeField(null=True, blank=True, verbose_name='浏览者确认继续时间')
+    payment_deadline_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='付款截止时间')
     publisher_deposit_paid_at = models.DateTimeField(null=True, blank=True, verbose_name='发布方押金支付时间')
     candidate_deposit_paid_at = models.DateTimeField(null=True, blank=True, verbose_name='接单方押金支付时间')
+    info_fee_paid_at = models.DateTimeField(null=True, blank=True, verbose_name='信息服务费支付时间')
     publisher_success_confirmed_at = models.DateTimeField(null=True, blank=True, verbose_name='发布方成功确认时间')
     candidate_success_confirmed_at = models.DateTimeField(null=True, blank=True, verbose_name='接单方成功确认时间')
     publisher_fail_confirmed_at = models.DateTimeField(null=True, blank=True, verbose_name='发布方失败确认时间')
@@ -97,6 +126,13 @@ class MatchOrder(models.Model):
     cooling_off_until = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='冷静期截止时间')
     failure_finalized_at = models.DateTimeField(null=True, blank=True, verbose_name='失败结案时间')
     contact_unlocked_at = models.DateTimeField(null=True, blank=True, verbose_name='联系方式解锁时间')
+    protection_started_at = models.DateTimeField(null=True, blank=True, verbose_name='保障期开始时间')
+    protection_deadline_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='保障期截止时间')
+    completed_at = models.DateTimeField(null=True, blank=True, verbose_name='完成时间')
+    cancelled_at = models.DateTimeField(null=True, blank=True, verbose_name='取消时间')
+    cancel_reason = models.CharField(max_length=255, blank=True, default='', verbose_name='取消原因')
+    has_complaint = models.BooleanField(default=False, db_index=True, verbose_name='是否有投诉')
+    complaint_freeze_at = models.DateTimeField(null=True, blank=True, verbose_name='投诉冻结时间')
     report_window_open = models.BooleanField(default=False, db_index=True, verbose_name='举报窗口开启')
     fraud_confirmed = models.BooleanField(default=False, db_index=True, verbose_name='是否确认违规')
     risk_score = models.IntegerField(default=0, db_index=True, verbose_name='风险分')
@@ -123,6 +159,160 @@ class MatchOrder(models.Model):
 
     def __str__(self):
         return f'订单#{self.pk}'
+
+    def save(self, *args, **kwargs):
+        self.publisher_deposit_amount_fen = int(
+            (Decimal(str(self.publisher_deposit_amount or 0)) * Decimal('100')).quantize(Decimal('1'))
+        )
+        self.candidate_deposit_amount_fen = int(
+            (Decimal(str(self.candidate_deposit_amount or 0)) * Decimal('100')).quantize(Decimal('1'))
+        )
+        self.info_fee_amount_fen = int(
+            (Decimal(str(self.info_fee_amount or 0)) * Decimal('100')).quantize(Decimal('1'))
+        )
+        super().save(*args, **kwargs)
+
+
+class OrderStatusLog(models.Model):
+    class ActorType(models.TextChoices):
+        USER = 'user', '用户'
+        SYSTEM = 'system', '系统'
+        ADMIN = 'admin', '管理员'
+
+    order = models.ForeignKey(
+        MatchOrder,
+        on_delete=models.CASCADE,
+        related_name='status_logs',
+        db_index=True,
+        verbose_name='订单',
+    )
+    from_status = models.CharField(max_length=40, blank=True, default='', db_index=True, verbose_name='原状态')
+    to_status = models.CharField(max_length=40, db_index=True, verbose_name='新状态')
+    actor_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='order_status_logs',
+        null=True,
+        blank=True,
+        verbose_name='操作人',
+    )
+    actor_type = models.CharField(max_length=20, choices=ActorType.choices, default=ActorType.SYSTEM, verbose_name='操作人类型')
+    reason = models.CharField(max_length=255, blank=True, default='', verbose_name='变更原因')
+    metadata = models.JSONField(blank=True, default=dict, verbose_name='附加数据')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True, verbose_name='创建时间')
+
+    class Meta:
+        db_table = 'transactions_order_status_log'
+        indexes = [
+            models.Index(fields=['order', '-created_at'], name='ordstatuslog_order_created_idx'),
+            models.Index(fields=['to_status', '-created_at'], name='ordstatuslog_to_created_idx'),
+        ]
+        ordering = ['-created_at']
+        verbose_name = '订单状态日志'
+        verbose_name_plural = '订单状态日志'
+
+    def __str__(self):
+        return f'状态日志#{self.pk}:{self.from_status}->{self.to_status}'
+
+
+class AgreementConsentRecord(models.Model):
+    class AgreementType(models.TextChoices):
+        ANTI_FRAUD_DEPOSIT = 'anti_fraud_deposit_agreement', '防欺诈保证金协议'
+        INFO_FEE = 'info_fee_agreement', '信息服务费协议'
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='agreement_consents',
+        db_index=True,
+        verbose_name='用户',
+    )
+    order = models.ForeignKey(
+        MatchOrder,
+        on_delete=models.CASCADE,
+        related_name='agreement_consents',
+        db_index=True,
+        verbose_name='订单',
+    )
+    agreement_type = models.CharField(max_length=64, choices=AgreementType.choices, db_index=True, verbose_name='协议类型')
+    agreement_version = models.CharField(max_length=20, db_index=True, verbose_name='协议版本')
+    agreed_at = models.DateTimeField(db_index=True, verbose_name='同意时间')
+    ip_address = models.CharField(max_length=64, blank=True, default='', verbose_name='IP地址')
+    user_agent = models.CharField(max_length=255, blank=True, default='', verbose_name='User-Agent')
+    scene = models.CharField(max_length=64, blank=True, default='', verbose_name='场景')
+    must_scroll_to_bottom = models.BooleanField(default=True, verbose_name='是否要求滚动到底')
+    scrolled_to_bottom_at = models.DateTimeField(null=True, blank=True, verbose_name='滚动到底时间')
+    checked_agreement_at = models.DateTimeField(null=True, blank=True, verbose_name='勾选时间')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
+
+    class Meta:
+        db_table = 'transactions_agreement_consent_record'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['order', 'user', 'agreement_type'], name='agreeconsent_order_user_type_idx'),
+            models.Index(fields=['agreement_type', '-agreed_at'], name='agreeconsent_type_agreed_idx'),
+        ]
+        verbose_name = '协议同意记录'
+        verbose_name_plural = '协议同意记录'
+
+    def __str__(self):
+        return f'协议同意#{self.pk}:{self.agreement_type}:{self.agreement_version}'
+
+
+class ViolationDecisionNotice(models.Model):
+    class NoticeType(models.TextChoices):
+        REPORT_DECISION = 'report_decision', '举报处理决定书'
+        COMPLAINT_DECISION = 'complaint_decision', '投诉处理决定书'
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', '待发送'
+        SENT = 'sent', '已发送'
+        FAILED = 'failed', '发送失败'
+
+    order = models.ForeignKey(
+        MatchOrder,
+        on_delete=models.CASCADE,
+        related_name='decision_notices',
+        db_index=True,
+        verbose_name='订单',
+    )
+    report = models.ForeignKey(
+        'OrderReport',
+        on_delete=models.SET_NULL,
+        related_name='decision_notices',
+        null=True,
+        blank=True,
+        verbose_name='关联举报',
+    )
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='received_decision_notices',
+        db_index=True,
+        verbose_name='接收人',
+    )
+    notice_type = models.CharField(max_length=40, choices=NoticeType.choices, db_index=True, verbose_name='决定书类型')
+    document_no = models.CharField(max_length=40, db_index=True, verbose_name='决定书编号')
+    title = models.CharField(max_length=120, verbose_name='标题')
+    content = models.TextField(verbose_name='正文')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True, verbose_name='发送状态')
+    sent_at = models.DateTimeField(null=True, blank=True, verbose_name='发送时间')
+    metadata = models.JSONField(blank=True, default=dict, verbose_name='附加数据')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
+
+    class Meta:
+        db_table = 'transactions_violation_decision_notice'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['order', '-created_at'], name='decnotice_order_created_idx'),
+            models.Index(fields=['recipient', 'status'], name='decnotice_rec_status_idx'),
+            models.Index(fields=['document_no'], name='decnotice_doc_no_idx'),
+        ]
+        verbose_name = '违规处理决定书派发记录'
+        verbose_name_plural = '违规处理决定书派发记录'
+
+    def __str__(self):
+        return f'决定书派发#{self.pk}:{self.document_no}:{self.status}'
 
 
 class WalletLedger(models.Model):

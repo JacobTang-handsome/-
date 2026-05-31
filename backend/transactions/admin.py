@@ -8,7 +8,7 @@ from django.utils.html import format_html
 from users.admin_audit import create_admin_audit_log
 from users.models import AdminAuditLog
 
-from .models import ContactUnlock, HireIntent, MatchOrder, OrderComplaint, OrderReport, ReferralReward, RiskEvent, VerifiedReview, WalletLedger
+from .models import AgreementConsentRecord, ContactUnlock, HireIntent, MatchOrder, OrderComplaint, OrderReport, OrderStatusLog, ReferralReward, RiskEvent, VerifiedReview, ViolationDecisionNotice, WalletLedger
 from .services import cancel_pending_referral_rewards_for_order, evaluate_order_risk, release_pending_referral_reward, resolve_report
 
 
@@ -494,4 +494,30 @@ class OrderComplaintAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
     list_filter = ('status', 'complaint_type')
     raw_id_fields = ('order', 'submitter', 'target_user')
     search_fields = ('reason', 'admin_reply', 'submitter__phone', 'submitter__nickname', 'target_user__phone', 'target_user__nickname')
+
+
+@admin.register(OrderStatusLog)
+class OrderStatusLogAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
+    list_display = ('id', 'order', 'from_status', 'to_status', 'actor_type', 'actor_user', 'reason', 'created_at')
+    list_filter = ('to_status', 'actor_type')
+    raw_id_fields = ('order', 'actor_user')
+    search_fields = ('=order__id', 'reason', 'actor_user__phone', 'actor_user__nickname')
+    list_per_page = 20
+
+
+@admin.register(AgreementConsentRecord)
+class AgreementConsentRecordAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
+    list_display = ('id', 'order', 'user', 'agreement_type', 'agreement_version', 'agreed_at', 'scene')
+    list_filter = ('agreement_type', 'agreement_version', 'scene')
+    raw_id_fields = ('order', 'user')
+    search_fields = ('=order__id', 'user__phone', 'user__nickname', 'ip_address')
+    list_per_page = 20
+
+
+@admin.register(ViolationDecisionNotice)
+class ViolationDecisionNoticeAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
+    list_display = ('id', 'document_no', 'notice_type', 'order', 'report', 'recipient', 'status', 'sent_at', 'created_at')
+    list_filter = ('notice_type', 'status')
+    raw_id_fields = ('order', 'report', 'recipient')
+    search_fields = ('document_no', '=order__id', '=report__id', 'recipient__phone', 'recipient__nickname')
     list_per_page = 20

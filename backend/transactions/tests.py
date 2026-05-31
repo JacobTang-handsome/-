@@ -13,7 +13,14 @@ from rest_framework.test import APIClient, APITestCase
 from payments.models import PaymentOrder, RefundOrder
 from posts.models import Post
 from profiles.models import Resume, UserProfile
-from transactions.models import ContactUnlock, HireIntent, MatchOrder, OrderReport, ReferralReward, RiskEvent, VerifiedReview, WalletLedger
+from transactions.agreement_content import (
+    ANTI_FRAUD_DEPOSIT_AGREEMENT_TYPE,
+    ANTI_FRAUD_DEPOSIT_AGREEMENT_VERSION,
+    INFO_FEE_AGREEMENT_TYPE,
+    INFO_FEE_AGREEMENT_VERSION,
+)
+from transactions.models import AgreementConsentRecord, ContactUnlock, HireIntent, MatchOrder, OrderReport, ReferralReward, RiskEvent, VerifiedReview, ViolationDecisionNotice, WalletLedger
+from transactions.services import auto_complete_protection_orders, process_payment_timeout_orders
 from wallet.models import Wallet
 
 
@@ -21,6 +28,22 @@ User = get_user_model()
 
 
 class TransactionFlowTests(APITestCase):
+    def grant_agreement_consent(self, *, user, order, agreement_type, version, scene='tests'):
+        now = timezone.now()
+        return AgreementConsentRecord.objects.create(
+            user=user,
+            order=order,
+            agreement_type=agreement_type,
+            agreement_version=version,
+            agreed_at=now,
+            ip_address='127.0.0.1',
+            user_agent='tests',
+            scene=scene,
+            must_scroll_to_bottom=True,
+            scrolled_to_bottom_at=now,
+            checked_agreement_at=now,
+        )
+
     def create_user(self, suffix, *, role='employer', is_staff=False, exposure_score='0', total_score='0'):
         user = User.objects.create_user(
             username=f'user_{suffix}',
@@ -107,6 +130,20 @@ class TransactionFlowTests(APITestCase):
     ):
         Wallet.objects.update_or_create(user=publisher, defaults={'balance': Decimal(publisher_balance)})
         Wallet.objects.update_or_create(user=candidate, defaults={'balance': Decimal(candidate_balance)})
+        self.grant_agreement_consent(
+            user=publisher,
+            order=order,
+            agreement_type=ANTI_FRAUD_DEPOSIT_AGREEMENT_TYPE,
+            version=ANTI_FRAUD_DEPOSIT_AGREEMENT_VERSION,
+            scene='publisher_deposit_payment',
+        )
+        self.grant_agreement_consent(
+            user=candidate,
+            order=order,
+            agreement_type=ANTI_FRAUD_DEPOSIT_AGREEMENT_TYPE,
+            version=ANTI_FRAUD_DEPOSIT_AGREEMENT_VERSION,
+            scene='candidate_deposit_payment',
+        )
 
         publisher_resp = publisher_client.post(reverse('match-orders-pay-publisher-deposit', args=[order.id]))
         self.assertEqual(publisher_resp.status_code, status.HTTP_200_OK)
@@ -119,6 +156,20 @@ class TransactionFlowTests(APITestCase):
 
         order.refresh_from_db()
         return publisher_resp, candidate_resp
+
+    def pay_info_fee(self, *, order, candidate, candidate_client):
+        self.grant_agreement_consent(
+            user=candidate,
+            order=order,
+            agreement_type=INFO_FEE_AGREEMENT_TYPE,
+            version=INFO_FEE_AGREEMENT_VERSION,
+            scene='viewer_info_fee_payment',
+        )
+        response = candidate_client.post(reverse('match-orders-pay-info-fee', args=[order.id]))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.simulate_payment_success(candidate_client, response.data)
+        order.refresh_from_db()
+        return response
 
     def simulate_payment_success(self, client, payload):
         response = client.post(
@@ -162,9 +213,58 @@ class TransactionFlowTests(APITestCase):
             publisher_client=publisher_client,
             candidate_client=candidate_client,
         )
+        self.pay_info_fee(order=order, candidate=candidate, candidate_client=candidate_client)
         return order, publisher_client, candidate_client
 
-    def test_publisher_and_candidate_deposits_unlock_contact_for_both_sides(self):
+    def test_48h_payment_timeout_cancels_order_and_refunds_paid_deposits(self):
+        employer = self.create_user(701, role='employer')
+        teacher = self.create_user(702, role='teacher')
+        _, order, employer_client, teacher_client = self.create_selected_order(publisher=employer, candidate=teacher)
+
+        self.pay_both_deposits(
+            order=order,
+            publisher=employer,
+            candidate=teacher,
+            publisher_client=employer_client,
+            candidate_client=teacher_client,
+        )
+        order.payment_deadline_at = timezone.now() - timedelta(minutes=1)
+        order.save(update_fields=['payment_deadline_at', 'updated_at'])
+
+        result = process_payment_timeout_orders()
+        self.assertEqual(result['processed'], 1)
+        order.refresh_from_db()
+        self.assertEqual(order.status, MatchOrder.Status.REFUNDING)
+        self.assertEqual(order.cancel_reason, 'payment_timeout_48h')
+        self.assertTrue(RefundOrder.objects.filter(payment_order__match_order=order).exists())
+
+    def test_72h_protection_auto_complete_refunds_both_deposits(self):
+        employer = self.create_user(711, role='employer')
+        teacher = self.create_user(712, role='teacher')
+        order, employer_client, teacher_client = self.make_unlocked_order(publisher=employer, candidate=teacher)
+        order.protection_deadline_at = timezone.now() - timedelta(minutes=1)
+        order.has_complaint = False
+        order.save(update_fields=['protection_deadline_at', 'has_complaint', 'updated_at'])
+
+        result = auto_complete_protection_orders()
+        self.assertEqual(result['processed'], 1)
+        order.refresh_from_db()
+        self.assertEqual(order.status, MatchOrder.Status.COMPLETED)
+        self.assertIsNotNone(order.completed_at)
+        self.assertTrue(
+            RefundOrder.objects.filter(
+                payment_order__match_order=order,
+                payment_order__pay_type=PaymentOrder.PayType.PUBLISHER_DEPOSIT,
+            ).exists()
+        )
+        self.assertTrue(
+            RefundOrder.objects.filter(
+                payment_order__match_order=order,
+                payment_order__pay_type=PaymentOrder.PayType.CANDIDATE_DEPOSIT,
+            ).exists()
+        )
+
+    def test_contact_is_released_only_after_info_fee_paid(self):
         employer = self.create_user(1, role='employer')
         teacher = self.create_user(2, role='teacher')
         _, order, employer_client, teacher_client = self.create_selected_order(publisher=employer, candidate=teacher)
@@ -176,7 +276,13 @@ class TransactionFlowTests(APITestCase):
             publisher_client=employer_client,
             candidate_client=teacher_client,
         )
-        self.assertEqual(order.status, MatchOrder.Status.NEGOTIATING)
+        self.assertEqual(order.status, MatchOrder.Status.INFO_FEE_PENDING)
+        self.assertIsNone(order.contact_unlocked_at)
+        self.assertFalse(ContactUnlock.objects.filter(order=order).exists())
+
+        self.pay_info_fee(order=order, candidate=teacher, candidate_client=teacher_client)
+        order.refresh_from_db()
+        self.assertEqual(order.status, MatchOrder.Status.PROTECTION_ACTIVE)
         candidate_order_resp = teacher_client.get(reverse('match-orders-detail', args=[order.id]))
         self.assertEqual(candidate_order_resp.status_code, status.HTTP_200_OK)
         self.assertEqual(candidate_order_resp.data['contact_phone_visible'], employer.phone)
@@ -185,6 +291,16 @@ class TransactionFlowTests(APITestCase):
         self.assertEqual(publisher_order_resp.status_code, status.HTTP_200_OK)
         self.assertEqual(publisher_order_resp.data['contact_phone_visible'], teacher.phone)
         self.assertTrue(ContactUnlock.objects.filter(order=order).exists())
+
+    def test_deposit_payment_requires_latest_agreement_consent(self):
+        employer = self.create_user(61, role='employer')
+        teacher = self.create_user(62, role='teacher')
+        _, order, employer_client, _ = self.create_selected_order(publisher=employer, candidate=teacher)
+        Wallet.objects.update_or_create(user=employer, defaults={'balance': Decimal('200.00')})
+
+        no_consent = employer_client.post(reverse('match-orders-pay-publisher-deposit', args=[order.id]))
+        self.assertEqual(no_consent.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('agreement', str(no_consent.data.get('detail', '')).lower())
 
     def test_same_device_order_is_flagged_for_manual_review(self):
         employer = self.create_user(301, role='employer')
@@ -491,6 +607,10 @@ class TransactionFlowTests(APITestCase):
                 user=employer,
             ).exists()
         )
+        notices = ViolationDecisionNotice.objects.filter(order=order, report_id=report_resp.data['id'])
+        self.assertEqual(notices.count(), 2)
+        self.assertTrue(all(n.document_no.startswith('MTA-') for n in notices))
+        self.assertTrue(all('违规处理决定书' in n.title for n in notices))
 
     def test_failure_restores_frozen_candidate_pool(self):
         employer = self.create_user(10, role='employer')
@@ -745,6 +865,13 @@ class TransactionFlowTests(APITestCase):
         _, order, employer_client, _ = self.create_selected_order(publisher=employer, candidate=teacher)
 
         Wallet.objects.update_or_create(user=employer, defaults={'balance': Decimal('200.00')})
+        self.grant_agreement_consent(
+            user=employer,
+            order=order,
+            agreement_type=ANTI_FRAUD_DEPOSIT_AGREEMENT_TYPE,
+            version=ANTI_FRAUD_DEPOSIT_AGREEMENT_VERSION,
+            scene='publisher_deposit_payment',
+        )
         pay_resp = employer_client.post(reverse('match-orders-pay-publisher-deposit', args=[order.id]))
         self.assertEqual(pay_resp.status_code, status.HTTP_200_OK)
         self.simulate_payment_success(employer_client, pay_resp.data)

@@ -66,6 +66,28 @@ export async function payCandidateDeposit(orderId) {
   });
 }
 
+export async function payInfoFee(orderId) {
+  return request({
+    url: `/api/v1/match-orders/${orderId}/pay-info-fee/`,
+    method: 'POST',
+  });
+}
+
+export async function getCurrentAgreement(agreementType) {
+  return request({
+    url: `/api/v1/agreements/${encodeURIComponent(agreementType)}/current/`,
+    method: 'GET',
+  });
+}
+
+export async function createAgreementConsent(payload) {
+  return request({
+    url: '/api/v1/agreements/consents/',
+    method: 'POST',
+    data: payload,
+  });
+}
+
 export async function getPaymentOrder(paymentOrderId) {
   return request({
     url: `/api/v1/payments/orders/${paymentOrderId}/`,
