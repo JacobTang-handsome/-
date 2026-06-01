@@ -1,10 +1,12 @@
 from celery import shared_task
 
 from payments.services import sync_processing_refunds
+from .decision_dispatch import retry_pending_decision_notices
 
 from .services import (
     auto_complete_protection_orders,
     finalize_expired_orders,
+    process_complaint_response_timeouts,
     process_payment_timeout_orders,
     release_pending_referral_rewards,
 )
@@ -33,3 +35,13 @@ def auto_complete_protection_orders_task():
 @shared_task(name='transactions.sync_processing_refunds')
 def sync_processing_refunds_task():
     return sync_processing_refunds()
+
+
+@shared_task(name='transactions.retry_pending_decision_notices')
+def retry_pending_decision_notices_task():
+    return retry_pending_decision_notices()
+
+
+@shared_task(name='transactions.process_complaint_response_timeouts')
+def process_complaint_response_timeouts_task():
+    return process_complaint_response_timeouts()

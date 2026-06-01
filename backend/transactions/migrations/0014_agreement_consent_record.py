@@ -37,7 +37,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddIndex(
             model_name='agreementconsentrecord',
-            index=models.Index(fields=['order', 'user', 'agreement_type'], name='agreeconsent_order_user_type_idx'),
+            index=models.Index(fields=['order', 'user', 'agreement_type'], name='agrcon_order_user_type_idx'),
         ),
         migrations.AddIndex(
             model_name='agreementconsentrecord',

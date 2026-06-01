@@ -1,7 +1,8 @@
-import secrets
+﻿import secrets
 from datetime import timedelta
 from decimal import Decimal
 
+from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 from django.conf import settings
@@ -15,10 +16,18 @@ from transactions.agreement_content import (
     INFO_FEE_AGREEMENT_VERSION,
 )
 from transactions.models import AgreementConsentRecord, ContactUnlock, MatchOrder, WalletLedger
-from transactions.services import create_wallet_ledger, transition_order_status
+from transactions.services import create_wallet_ledger, record_risk_event, transition_order_status
 
 from .gateways import get_wechat_pay_gateway
 from .models import PaymentCallbackLog, PaymentOrder, RefundOrder
+
+NOTIFY_DEDUP_TTL_SECONDS = 7 * 24 * 3600
+
+
+def _notify_once(*, order, user, title, content):
+    key = f'notify:refund:{order.id}:{user.id}:{title}:{content}'
+    if cache.add(key, '1', timeout=NOTIFY_DEDUP_TTL_SECONDS):
+        create_system_message(recipient=user, title=title, content=content)
 
 
 def _fen_to_yuan_decimal(fen):
@@ -317,12 +326,12 @@ def _apply_paid_payment_locked(*, order, payment_order):
         )
         create_system_message(
             recipient=order.publisher_user,
-            title='发布方押金已支付',
-            content='你的押金已通过微信支付完成，请等待候选人支付押金。',
+            title='发布方防欺诈保证金已支付',
+            content='你的防欺诈保证金已通过微信支付完成，请等待联系方支付防欺诈保证金。',
         )
         create_system_message(
             recipient=order.candidate_user,
-            title='请支付押金',
+            title='请支付防欺诈保证金',
             content='发布方已支付防欺诈保证金，请支付你的防欺诈保证金。',
         )
     elif payment_order.pay_type == PaymentOrder.PayType.CANDIDATE_DEPOSIT:
@@ -354,13 +363,13 @@ def _apply_paid_payment_locked(*, order, payment_order):
         )
         create_system_message(
             recipient=order.publisher_user,
-            title='双方保证金已完成',
-            content='双方防欺诈保证金已支付完成，等待浏览者支付信息服务费后释放联系方式。',
+            title='双方防欺诈保证金已完成',
+            content='双方防欺诈保证金已支付完成，等待浏览联系方支付信息服务费后释放联系方式。',
         )
         create_system_message(
             recipient=order.candidate_user,
             title='请支付信息服务费',
-            content='双方防欺诈保证金已完成，请支付 29.9 元信息服务费以释放联系方式。',
+            content='双方防欺诈保证金已完成，请支付29.9元信息服务费以释放联系方式。',
         )
     elif payment_order.pay_type == PaymentOrder.PayType.INFO_FEE:
         if order.info_fee_paid_at:
@@ -426,7 +435,7 @@ def _apply_paid_payment_locked(*, order, payment_order):
         create_system_message(
             recipient=order.publisher_user,
             title='联系方式已释放',
-            content='浏览者已支付信息服务费，双方联系方式已释放并进入72小时有效联系保障期。',
+            content='浏览联系方已支付信息服务费，双方联系方式已释放并进入72小时有效联系保障期。',
         )
         create_system_message(
             recipient=order.candidate_user,
@@ -532,9 +541,10 @@ def sync_processing_refunds(*, limit=100):
                 skipped_count += 1
                 continue
 
+            payment_order = PaymentOrder.objects.select_for_update().get(pk=refund_order.payment_order_id)
+            order = MatchOrder.objects.select_for_update().get(pk=payment_order.match_order_id)
+
             if settings.WECHAT_PAY_MODE == 'mock':
-                payment_order = PaymentOrder.objects.select_for_update().get(pk=refund_order.payment_order_id)
-                order = MatchOrder.objects.select_for_update().get(pk=payment_order.match_order_id)
                 refund_order.status = RefundOrder.Status.SUCCESS
                 refund_order.wechat_refund_id = refund_order.wechat_refund_id or f'mock_refund_{refund_order.out_refund_no}'
                 refund_order.raw_notify = {
@@ -544,25 +554,62 @@ def sync_processing_refunds(*, limit=100):
                 }
                 refund_order.save(update_fields=['status', 'wechat_refund_id', 'raw_notify', 'updated_at'])
                 _write_refund_ledger(order=order, payment_order=payment_order, refund_order=refund_order)
+                _notify_once(order=order, user=order.publisher_user, title='退款已完成', content='订单相关退款已完成，资金已按原路退回，请留意到账。')
+                _notify_once(order=order, user=order.candidate_user, title='退款已完成', content='订单相关退款已完成，资金已按原路退回，请留意到账。')
                 success_count += 1
                 continue
-            # For real WeChat mode, query refund result as callback compensation.
-            queried = get_wechat_pay_gateway().query_refund(out_refund_no=refund_order.out_refund_no)
-            if not queried.get('success'):
+
+            try:
+                queried = get_wechat_pay_gateway().query_refund(out_refund_no=refund_order.out_refund_no)
+            except Exception as exc:
+                refund_order.raw_notify = {
+                    **(refund_order.raw_notify or {}),
+                    'sync_source': 'refund_sync_task',
+                    'query_error': str(exc),
+                }
+                refund_order.save(update_fields=['raw_notify', 'updated_at'])
                 skipped_count += 1
                 continue
 
-            payment_order = PaymentOrder.objects.select_for_update().get(pk=refund_order.payment_order_id)
-            order = MatchOrder.objects.select_for_update().get(pk=payment_order.match_order_id)
-            refund_order.status = RefundOrder.Status.SUCCESS
-            refund_order.wechat_refund_id = queried.get('refund_id', '') or refund_order.wechat_refund_id
-            refund_order.raw_notify = {
-                **(refund_order.raw_notify or {}),
-                'sync_source': 'refund_sync_task',
-                'query_refund': queried.get('raw', {}),
-            }
-            refund_order.save(update_fields=['status', 'wechat_refund_id', 'raw_notify', 'updated_at'])
-            _write_refund_ledger(order=order, payment_order=payment_order, refund_order=refund_order)
-            success_count += 1
+            queried_status = str(queried.get('status', '') or '').upper()
+            if queried.get('success'):
+                refund_order.status = RefundOrder.Status.SUCCESS
+                refund_order.wechat_refund_id = queried.get('refund_id', '') or refund_order.wechat_refund_id
+                refund_order.raw_notify = {
+                    **(refund_order.raw_notify or {}),
+                    'sync_source': 'refund_sync_task',
+                    'query_refund': queried.get('raw', {}),
+                }
+                refund_order.save(update_fields=['status', 'wechat_refund_id', 'raw_notify', 'updated_at'])
+                _write_refund_ledger(order=order, payment_order=payment_order, refund_order=refund_order)
+                _notify_once(order=order, user=order.publisher_user, title='退款已完成', content='订单相关退款已完成，资金已按原路退回，请留意到账。')
+                _notify_once(order=order, user=order.candidate_user, title='退款已完成', content='订单相关退款已完成，资金已按原路退回，请留意到账。')
+                success_count += 1
+                continue
+
+            if queried_status in {'ABNORMAL', 'CLOSED'}:
+                refund_order.status = RefundOrder.Status.FAILED
+                refund_order.raw_notify = {
+                    **(refund_order.raw_notify or {}),
+                    'sync_source': 'refund_sync_task',
+                    'query_refund': queried.get('raw', {}),
+                }
+                refund_order.save(update_fields=['status', 'raw_notify', 'updated_at'])
+                _notify_once(order=order, user=order.publisher_user, title='退款处理异常', content='退款结果出现异常，平台将继续跟进处理，请稍后在订单中查看最新状态。')
+                _notify_once(order=order, user=order.candidate_user, title='退款处理异常', content='退款结果出现异常，平台将继续跟进处理，请稍后在订单中查看最新状态。')
+                record_risk_event(
+                    order=order,
+                    event_type='refund_sync_exception',
+                    metadata={
+                        'out_refund_no': refund_order.out_refund_no,
+                        'query_status': queried_status,
+                        'source': 'sync_processing_refunds',
+                    },
+                )
+                skipped_count += 1
+                continue
+
+            skipped_count += 1
 
     return {'success': success_count, 'skipped': skipped_count}
+

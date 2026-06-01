@@ -1,4 +1,4 @@
-{
+﻿{
   "pages": [
     {
       "path": "pages/splash/index",
@@ -78,66 +78,18 @@
     {
       "root": "packageProfile",
       "pages": [
-        {
-          "path": "public",
-          "style": {
-            "navigationBarTitleText": "个人主页"
-          }
-        },
-        {
-          "path": "posts",
-          "style": {
-            "navigationBarTitleText": "我的帖子"
-          }
-        },
-        {
-          "path": "posts-edit",
-          "style": {
-            "navigationBarTitleText": "编辑帖子"
-          }
-        },
-        {
-          "path": "favorites",
-          "style": {
-            "navigationBarTitleText": "我的收藏"
-          }
-        },
-        {
-          "path": "messages",
-          "style": {
-            "navigationBarTitleText": "我的消息"
-          }
-        },
-        {
-          "path": "reviews",
-          "style": {
-            "navigationBarTitleText": "有效评价"
-          }
-        },
-        {
-          "path": "resume",
-          "style": {
-            "navigationBarTitleText": "我的简历"
-          }
-        },
-        {
-          "path": "student-verification",
-          "style": {
-            "navigationBarTitleText": "学生邮箱认证"
-          }
-        },
-        {
-          "path": "matches",
-          "style": {
-            "navigationBarTitleText": "订单中心"
-          }
-        },
-        {
-          "path": "referrals",
-          "style": {
-            "navigationBarTitleText": "邀请有奖"
-          }
-        }
+        { "path": "public", "style": { "navigationBarTitleText": "个人主页" } },
+        { "path": "posts", "style": { "navigationBarTitleText": "我的帖子" } },
+        { "path": "posts-edit", "style": { "navigationBarTitleText": "编辑帖子" } },
+        { "path": "favorites", "style": { "navigationBarTitleText": "我的收藏" } },
+        { "path": "messages", "style": { "navigationBarTitleText": "我的消息" } },
+        { "path": "reviews", "style": { "navigationBarTitleText": "有效评价" } },
+        { "path": "resume", "style": { "navigationBarTitleText": "我的简历" } },
+        { "path": "student-verification", "style": { "navigationBarTitleText": "学生邮箱认证" } },
+        { "path": "matches", "style": { "navigationBarTitleText": "订单中心" } },
+        { "path": "complaint-submit", "style": { "navigationBarTitleText": "提交投诉" } },
+        { "path": "complaint-detail", "style": { "navigationBarTitleText": "投诉详情" } },
+        { "path": "referrals", "style": { "navigationBarTitleText": "邀请好友" } }
       ]
     },
     {
@@ -165,18 +117,9 @@
     "backgroundColor": "#ffffff",
     "borderStyle": "black",
     "list": [
-      {
-        "pagePath": "pages/index/index",
-        "text": "首页"
-      },
-      {
-        "pagePath": "pages/search/index",
-        "text": "搜索"
-      },
-      {
-        "pagePath": "pages/profile/index",
-        "text": "我的"
-      }
+      { "pagePath": "pages/index/index", "text": "首页" },
+      { "pagePath": "pages/search/index", "text": "搜索" },
+      { "pagePath": "pages/profile/index", "text": "我的" }
     ]
   }
 }

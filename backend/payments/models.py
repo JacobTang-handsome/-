@@ -53,8 +53,7 @@ class PaymentOrder(models.Model):
         return f'payment:{self.out_trade_no}:{self.status}'
 
     def save(self, *args, **kwargs):
-        if self.amount is not None:
-            self.amount_fen = int((Decimal(str(self.amount)) * Decimal('100')).quantize(Decimal('1')))
+        self.amount_fen, self.amount = _sync_amount_pair(self.amount_fen, self.amount)
         super().save(*args, **kwargs)
 
 
@@ -93,9 +92,18 @@ class RefundOrder(models.Model):
         return f'refund:{self.out_refund_no}:{self.status}'
 
     def save(self, *args, **kwargs):
-        if self.amount is not None:
-            self.amount_fen = int((Decimal(str(self.amount)) * Decimal('100')).quantize(Decimal('1')))
+        self.amount_fen, self.amount = _sync_amount_pair(self.amount_fen, self.amount)
         super().save(*args, **kwargs)
+
+
+def _sync_amount_pair(fen_value, yuan_value):
+    fen_int = int(fen_value or 0)
+    yuan_decimal = Decimal(str(yuan_value or 0)).quantize(Decimal('0.01'))
+    if fen_int > 0 and yuan_decimal <= Decimal('0'):
+        yuan_decimal = (Decimal(fen_int) / Decimal('100')).quantize(Decimal('0.01'))
+    else:
+        fen_int = int((yuan_decimal * Decimal('100')).quantize(Decimal('1')))
+    return fen_int, yuan_decimal
 
 
 class PaymentCallbackLog(models.Model):

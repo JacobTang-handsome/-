@@ -1,14 +1,15 @@
 ﻿<template>
   <view class="page">
     <view class="hero-card feedback-card">
-      <text class="hero-title">鍚堜綔杩涘害</text>
-      <text class="hero-subtitle">缁熶竴澶勭悊鑱旂郴璁板綍銆佸悎浣滄祦绋嬨€佽瘎浠峰弽棣堜笌寮傚父鐢宠瘔銆?/text>
+      <text class="hero-title">合作进度</text>
+      <text class="hero-subtitle">统一处理联系记录、合作流程、评价反馈与异常投诉。</text>
     </view>
 
     <view v-if="showFreezeBanner" class="freeze-banner feedback-card">
-      <text class="freeze-title">鑰佸笀璐﹀彿鍐荤粨涓?/text>
+      <text class="freeze-title">账号处于临时限制中</text>
       <text class="freeze-text">
-        鍐荤粨鑷?{{ freezeUntilText }}銆傚綋鍓嶄笉鑳藉彂璧锋柊鐨勮仈绯伙紝浣嗗凡鏈夊悎浣滄祦绋嬩粛鍙户缁鐞嗐€?      </text>
+        限制至 {{ freezeUntilText }}。当前不能发起新的联系，但已有合作流程仍可继续处理。
+      </text>
     </view>
 
     <view class="tab-row">
@@ -35,20 +36,20 @@
     <template v-else>
       <view v-if="activeTab === 'received'" class="list-wrap">
         <view v-if="receivedIntents.length === 0" class="state-box feedback-card">
-          <text class="state-title">鏆傛椂杩樻病鏈夋敹鍒拌仈绯?/text>
-          <text class="state-subtitle">淇℃伅琚祻瑙堝苟鎻愪氦鍚庯紝杩欓噷浼氭樉绀鸿仈绯昏褰曘€?/text>
+          <text class="state-title">暂时还没有收到联系</text>
+          <text class="state-subtitle">信息被浏览并提交后，这里会显示联系记录。</text>
         </view>
 
         <view v-for="intent in receivedIntents" :key="intent.id" class="card feedback-card">
           <view class="row-between">
             <view>
-              <text class="card-title">{{ intent.post_detail?.subject || "鏈懡鍚嶅笘瀛? }}</text>
-              <text class="card-subtitle">鑱旂郴鏂癸細{{ displayUserName(intent.candidate_user_detail) }}</text>
+              <text class="card-title">{{ intent.post_detail?.subject || "未命名帖子" }}</text>
+              <text class="card-subtitle">联系方：{{ displayUserName(intent.candidate_user_detail) }}</text>
             </view>
             <text class="status-chip">{{ formatIntentStatus(intent.status) }}</text>
           </view>
-          <text class="meta-text">鎻愪氦鏃堕棿锛歿{ formatDateTime(intent.created_at) }}</text>
-          <text class="meta-text">褰撳墠鏂瑰悜锛歿{ intent.post_detail?.post_type_display || "甯栧瓙" }}</text>
+          <text class="meta-text">提交时间：{{ formatDateTime(intent.created_at) }}</text>
+          <text class="meta-text">当前方向：{{ intent.post_detail?.post_type_display || "帖子" }}</text>
 
           <view v-if="intent.status === 'pending'" class="action-row">
             <button
@@ -57,7 +58,7 @@
               :disabled="pendingIntentIds.includes(intent.id)"
               @click="handleIntent(intent, 'select')"
             >
-              {{ pendingIntentIds.includes(intent.id) ? "澶勭悊涓?.." : "纭骞惰繘鍏ュ悎浣? }}
+              {{ pendingIntentIds.includes(intent.id) ? "处理中..." : "确认并进入合作" }}
             </button>
             <button
               class="ghost-btn small feedback-button"
@@ -65,30 +66,31 @@
               :disabled="pendingIntentIds.includes(intent.id)"
               @click="handleIntent(intent, 'reject')"
             >
-              鎷掔粷
+              拒绝
             </button>
           </view>
 
           <view v-else-if="intent.status === 'frozen'" class="inline-note">
-            褰撳墠淇℃伅宸叉湁杩涜涓殑鍚堜綔娴佺▼锛岃繖浣嶇敤鎴锋鍦ㄧ瓑寰呭鐞嗐€?          </view>
+            当前信息已有进行中的合作流程，这位用户正在等待处理。
+          </view>
         </view>
       </view>
 
       <view v-else-if="activeTab === 'sent'" class="list-wrap">
         <view v-if="sentIntents.length === 0" class="state-box feedback-card">
-          <text class="state-title">浣犺繕娌℃湁鍙戣捣鑱旂郴</text>
-          <text class="state-subtitle">鍙互浠庨椤垫垨鎼滅储椤电偣鍑烩€滃彂璧疯仈绯烩€濄€?/text>
+          <text class="state-title">你还没有发起联系</text>
+          <text class="state-subtitle">可以从首页或搜索页点击“发起联系”。</text>
         </view>
 
         <view v-for="intent in sentIntents" :key="intent.id" class="card feedback-card">
           <view class="row-between">
             <view>
-              <text class="card-title">{{ intent.post_detail?.subject || "鏈懡鍚嶅笘瀛? }}</text>
-              <text class="card-subtitle">鍙戝竷鑰咃細{{ displayUserName(intent.publisher_user_detail) }}</text>
+              <text class="card-title">{{ intent.post_detail?.subject || "未命名帖子" }}</text>
+              <text class="card-subtitle">发布方：{{ displayUserName(intent.publisher_user_detail) }}</text>
             </view>
             <text class="status-chip">{{ formatIntentStatus(intent.status) }}</text>
           </view>
-          <text class="meta-text">鎻愪氦鏃堕棿锛歿{ formatDateTime(intent.created_at) }}</text>
+          <text class="meta-text">提交时间：{{ formatDateTime(intent.created_at) }}</text>
 
           <view v-if="['pending', 'frozen'].includes(intent.status)" class="action-row">
             <button
@@ -97,7 +99,7 @@
               :disabled="pendingIntentIds.includes(intent.id)"
               @click="handleIntent(intent, 'withdraw')"
             >
-              {{ pendingIntentIds.includes(intent.id) ? "澶勭悊涓?.." : "鎾ゅ洖" }}
+              {{ pendingIntentIds.includes(intent.id) ? "处理中..." : "撤回" }}
             </button>
           </view>
         </view>
@@ -105,32 +107,32 @@
 
       <view v-else-if="activeTab === 'orders'" class="list-wrap">
         <view v-if="orders.length === 0" class="state-box feedback-card">
-          <text class="state-title">浣犺繕娌℃湁鍚堜綔璁板綍</text>
-          <text class="state-subtitle">鍙屾柟纭鑱旂郴鍚庯紝绯荤粺浼氳嚜鍔ㄥ垱寤哄悎浣滄祦绋嬨€?/text>
+          <text class="state-title">你还没有合作记录</text>
+          <text class="state-subtitle">双方确认联系后，系统会自动创建合作流程。</text>
         </view>
 
         <view v-for="order in orders" :key="order.id" class="card feedback-card">
           <view class="row-between">
             <view>
-              <text class="card-title">{{ order.post_detail?.subject || "鏈懡鍚嶅笘瀛? }}</text>
-              <text class="card-subtitle">{{ order.viewer_side === "publisher" ? "浣犳槸淇℃伅鍙戝竷鏂? : "浣犳槸鑱旂郴鏂? }}</text>
+              <text class="card-title">{{ order.post_detail?.subject || "未命名帖子" }}</text>
+              <text class="card-subtitle">{{ order.viewer_side === "publisher" ? "你是信息发布方" : "你是浏览联系方" }}</text>
             </view>
             <text class="status-chip strong">{{ formatOrderStatus(order.status) }}</text>
           </view>
 
           <view class="info-grid">
-            <text class="meta-text">瀵规柟锛歿{ counterpartyName(order) }}</text>
-            <text class="meta-text">鍙戝竷鏂逛繚璇侀噾锛毬{ formatMoney(order.publisher_deposit_amount) }}</text>
-            <text class="meta-text">鑱旂郴鏂逛繚璇侀噾锛毬{ formatMoney(order.candidate_deposit_amount) }}</text>
+            <text class="meta-text">对方：{{ counterpartyName(order) }}</text>
+            <text class="meta-text">发布方防欺诈保证金：¥{{ formatMoney(order.publisher_deposit_amount) }}</text>
+            <text class="meta-text">联系方防欺诈保证金：¥{{ formatMoney(order.candidate_deposit_amount) }}</text>
             <text v-if="getPaymentCountdownText(order)" class="meta-text">{{ getPaymentCountdownText(order) }}</text>
             <text v-if="getProtectionCountdownText(order)" class="meta-text">{{ getProtectionCountdownText(order) }}</text>
             <text class="meta-text">
-              鍐烽潤鎴锛歿{ order.cooling_off_until ? formatDateTime(order.cooling_off_until) : "鏆傛棤" }}
+              冷静期截止：{{ order.cooling_off_until ? formatDateTime(order.cooling_off_until) : "暂无" }}
             </text>
           </view>
 
           <view v-if="order.contact_phone_visible" class="contact-box">
-            <text class="contact-label">宸茶В閿佽仈绯绘柟寮?/text>
+              <text class="contact-label">已解锁联系方式</text>
             <text class="contact-phone">{{ order.contact_phone_visible }}</text>
           </view>
 
@@ -142,7 +144,7 @@
               :disabled="pendingOrderIds.includes(order.id)"
               @click="handleOrderAction(order, 'payPublisherDeposit')"
             >
-              {{ pendingOrderIds.includes(order.id) ? "澶勭悊涓?.." : "鏀粯鍙戝竷鏂逛繚璇侀噾" }}
+              {{ pendingOrderIds.includes(order.id) ? "处理中..." : "支付发布方防欺诈保证金" }}
             </button>
             <button
               v-if="canPayCandidateDeposit(order)"
@@ -151,7 +153,7 @@
               :disabled="pendingOrderIds.includes(order.id)"
               @click="handleOrderAction(order, 'payCandidateDeposit')"
             >
-              {{ pendingOrderIds.includes(order.id) ? "澶勭悊涓?.." : "鏀粯鑱旂郴鏂逛繚璇侀噾" }}
+              {{ pendingOrderIds.includes(order.id) ? "处理中..." : "支付联系方防欺诈保证金" }}
             </button>
             <button
               v-if="canPayInfoFee(order)"
@@ -160,7 +162,7 @@
               :disabled="pendingOrderIds.includes(order.id)"
               @click="handleOrderAction(order, 'payInfoFee')"
             >
-              {{ pendingOrderIds.includes(order.id) ? "澶勭悊涓?.." : "鏀粯淇℃伅鏈嶅姟璐?29.9 鍏? }}
+              {{ pendingOrderIds.includes(order.id) ? "处理中..." : "支付信息服务费 29.9 元" }}
             </button>
             <button
               v-if="canConfirmSuccess(order)"
@@ -169,7 +171,7 @@
               :disabled="pendingOrderIds.includes(order.id)"
               @click="handleOrderAction(order, 'confirmSuccess')"
             >
-              {{ pendingOrderIds.includes(order.id) ? "澶勭悊涓?.." : "纭鎴愪氦" }}
+              {{ pendingOrderIds.includes(order.id) ? "处理中..." : "确认已建立有效联系" }}
             </button>
             <button
               v-if="canConfirmFail(order)"
@@ -178,28 +180,31 @@
               :disabled="pendingOrderIds.includes(order.id)"
               @click="handleOrderAction(order, 'confirmFail')"
             >
-              {{ pendingOrderIds.includes(order.id) ? "澶勭悊涓?.." : "鍗忓晢澶辫触" }}
+              {{ pendingOrderIds.includes(order.id) ? "处理中..." : "取消并发起退款" }}
             </button>
-            <button v-if="canReview(order)" class="ghost-btn small feedback-button" @click="openReviewDialog(order)">鍐欒瘎浠?/button>
+            <button v-if="canReview(order)" class="ghost-btn small feedback-button" @click="openReviewDialog(order)">写评价</button>
             <text v-else-if="order.status === 'completed'" class="review-done-text">{{ reviewStatusText(order) }}</text>
-            <button v-if="canReport(order)" class="danger-btn small feedback-button" @click="openReportDialog(order)">璺冲崟涓炬姤</button>
+            <button v-if="canSubmitResultFeedback(order)" class="ghost-btn small feedback-button" @click="openResultFeedbackDialog(order)">结果反馈</button>
+            <button v-if="canSubmitTagReview(order)" class="ghost-btn small feedback-button" @click="openTagReviewDialog(order)">标签评价</button>
+            <button v-if="canReport(order)" class="danger-btn small feedback-button" @click="openReportDialog(order)">违规举报</button>
+            <button v-if="canOpenComplaint(order)" class="danger-btn small feedback-button" @click="openComplaintSubmit(order)">提交投诉</button>
           </view>
         </view>
       </view>
 
       <view v-else class="list-wrap">
         <view v-if="walletLedgers.length === 0" class="state-box feedback-card">
-          <text class="state-title">浣犺繕娌℃湁璧勯噾娴佹按</text>
-          <text class="state-subtitle">淇濊瘉閲戙€侀€€娆俱€佷俊鎭垂鍜屽弽棣堝鍔遍兘浼氭樉绀哄湪杩欓噷銆?/text>
+          <text class="state-title">你还没有资金流水</text>
+          <text class="state-subtitle">防欺诈保证金、退款、信息服务费和奖励都会显示在这里。</text>
         </view>
 
         <view v-for="ledger in walletLedgers" :key="ledger.id" class="card feedback-card">
           <view class="row-between">
             <text class="card-title">{{ formatLedgerType(ledger.entry_type) }}</text>
-            <text class="amount-text">楼{{ formatMoney(ledger.amount) }}</text>
+            <text class="amount-text">¥{{ formatMoney(ledger.amount) }}</text>
           </view>
-          <text class="meta-text">{{ ledger.description || "鏆傛棤璇存槑" }}</text>
-          <text class="meta-text">鏃堕棿锛歿{ formatDateTime(ledger.created_at) }}</text>
+          <text class="meta-text">{{ ledger.description || "暂无说明" }}</text>
+          <text class="meta-text">时间：{{ formatDateTime(ledger.created_at) }}</text>
         </view>
       </view>
     </template>
@@ -227,11 +232,11 @@
           <button class="ghost-btn small feedback-button" @click="cancelAgreementDialog">取消</button>
           <button
             class="primary-btn small feedback-button"
-            :class="{ 'is-disabled': !agreementDialog.scrolledToBottom || !agreementDialog.checked }"
-            :disabled="!agreementDialog.scrolledToBottom || !agreementDialog.checked"
+            :class="{ 'is-disabled': !agreementDialog.scrolledToBottom || !agreementDialog.checked || agreementDialog.confirming }"
+            :disabled="!agreementDialog.scrolledToBottom || !agreementDialog.checked || agreementDialog.confirming"
             @click="confirmAgreementDialog"
           >
-            同意并继续
+            {{ agreementDialog.confirming ? "提交中..." : "同意并继续" }}
           </button>
         </view>
       </view>
@@ -260,6 +265,8 @@ import {
   rejectHireIntent,
   reportMatchOrder,
   selectHireIntent,
+  submitOrderResultFeedback,
+  submitOrderTagReview,
   withdrawHireIntent,
 } from "@/api/transactions";
 import { useSessionStore } from "@/store/session";
@@ -288,6 +295,7 @@ const agreementDialog = ref({
   scene: "",
   scrolledToBottom: false,
   checked: false,
+  confirming: false,
   resolve: null,
   reject: null,
 });
@@ -300,17 +308,17 @@ const showFreezeBanner = computed(
   () => role.value === "teacher" && session.state.isTemporarilyFrozen
 );
 const freezeUntilText = computed(() => {
-  if (!session.state.freezeUntil) return "鏈煡";
+  if (!session.state.freezeUntil) return "未知";
   const date = new Date(session.state.freezeUntil);
-  if (Number.isNaN(date.getTime())) return "鏈煡";
+  if (Number.isNaN(date.getTime())) return "未知";
   return date.toLocaleString("zh-CN");
 });
 
 const tabs = [
-  { label: "鏀跺埌鐨勮仈绯?, value: "received" },
-  { label: "鍙戣捣鐨勮仈绯?, value: "sent" },
-  { label: "鍚堜綔娴佺▼", value: "orders" },
-  { label: "璧勯噾娴佹按", value: "wallet" },
+  { label: "收到的联系", value: "received" },
+  { label: "发起的联系", value: "sent" },
+  { label: "合作流程", value: "orders" },
+  { label: "资金流水", value: "wallet" },
 ];
 
 onShow(async () => {
@@ -350,7 +358,7 @@ const loadAll = async () => {
     reviews.value = normalizeRows(reviewRes);
     walletLedgers.value = normalizeRows(walletRes);
   } catch (error) {
-    loadError.value = "鍚堜綔鏁版嵁鍔犺浇澶辫触锛岃纭鍚庣鏈嶅姟鍜岀櫥褰曠姸鎬佹甯搞€?;
+    loadError.value = "合作数据加载失败，请确认后端服务和登录状态正常。";
   } finally {
     loading.value = false;
   }
@@ -359,9 +367,9 @@ const loadAll = async () => {
 const normalizeRows = (payload) => (Array.isArray(payload) ? payload : payload?.results || []);
 
 const formatDateTime = (value) => {
-  if (!value) return "鏈煡";
+  if (!value) return "未知";
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "鏈煡";
+  if (Number.isNaN(date.getTime())) return "未知";
   return date.toLocaleString("zh-CN");
 };
 
@@ -415,58 +423,58 @@ const getProtectionCountdownText = (order) => {
 
 const formatIntentStatus = (status) => {
   const map = {
-    pending: "寰呭鐞?,
-    selected: "宸查€変腑",
-    rejected: "宸叉嫆缁?,
-    withdrawn: "宸叉挙鍥?,
-    frozen: "鑱旂郴澶勭悊涓?,
-    closed_due_to_other_success: "鍥犱粬浜烘垚浜ゅ凡鍏抽棴",
+    pending: "待处理",
+    selected: "已选中",
+    rejected: "已拒绝",
+    withdrawn: "已撤回",
+    frozen: "联系处理中",
+    closed_due_to_other_success: "因其他合作成功已关闭",
   };
-  return map[status] || status || "鏈煡";
+  return map[status] || status || "未知";
 };
 
 const formatOrderStatus = (status) => {
   const map = {
-    viewer_confirm_pending: "绛夊緟鑱旂郴鏂圭‘璁?,
-    payment_pending: "绛夊緟浠樻",
-    awaiting_publisher_deposit: "绛夊緟鍙戝竷鏂逛繚璇侀噾",
-    publisher_deposit_paid: "鍙戝竷鏂逛繚璇侀噾宸蹭粯",
-    awaiting_candidate_deposit: "绛夊緟鑱旂郴鏂逛繚璇侀噾",
-    viewer_deposit_paid: "鑱旂郴鏂逛繚璇侀噾宸蹭粯",
-    deposits_paid: "鍙屾柟淇濊瘉閲戝凡浠?,
-    info_fee_pending: "绛夊緟淇℃伅鏈嶅姟璐?,
-    info_fee_paid: "淇℃伅鏈嶅姟璐瑰凡浠?,
-    contact_released: "鑱旂郴鏂瑰紡宸查噴鏀?,
-    protection_active: "淇濋殰鏈熶腑",
-    pending_success_confirmation: "寰呭弻鏂圭‘璁ゆ垚浜?,
-    pending_fail_confirmation: "寰呯‘璁ゅ崗鍟嗗け璐?,
-    cooling_off: "鍐烽潤鏈熶腑",
-    completed: "宸插畬鎴?,
-    failed_refunded: "澶辫触骞跺凡閫€娆?,
-    cancelled_before_release: "宸插彇娑堬紙鏈噴鏀捐仈绯绘柟寮忥級",
-    expired_before_payment: "浠樻瓒呮椂鍙栨秷",
-    reported: "涓炬姤澶勭悊涓?,
-    closed: "宸插叧闂?,
+    viewer_confirm_pending: "等待联系方确认",
+    payment_pending: "等待支付",
+    awaiting_publisher_deposit: "等待发布方防欺诈保证金",
+    publisher_deposit_paid: "发布方防欺诈保证金已付",
+    awaiting_candidate_deposit: "等待联系方防欺诈保证金",
+    viewer_deposit_paid: "联系方防欺诈保证金已付",
+    deposits_paid: "双方防欺诈保证金已支付",
+    info_fee_pending: "等待支付信息服务费",
+    info_fee_paid: "信息服务费已支付",
+    contact_released: "联系方式已释放",
+    protection_active: "72小时保障期中",
+    pending_success_confirmation: "待双方确认成功",
+    pending_fail_confirmation: "待确认协商失败",
+    cooling_off: "冷静期中",
+    completed: "已完成",
+    failed_refunded: "已退款",
+    cancelled_before_release: "释放前取消",
+    expired_before_payment: "付款超时取消",
+    reported: "举报处理中",
+    closed: "已关闭",
   };
-  return map[status] || status || "鏈煡";
+  return map[status] || status || "未知";
 };
 
 const formatLedgerType = (type) => {
   const map = {
-    publisher_deposit_lock: "鍙戝竷鏂逛繚璇侀噾鍐荤粨",
-    candidate_deposit_lock: "鑱旂郴鏂逛繚璇侀噾鍐荤粨",
-    publisher_deposit_refund: "鍙戝竷鏂逛繚璇侀噾閫€鍥?,
-    candidate_deposit_refund: "鑱旂郴鏂逛繚璇侀噾閫€鍥?,
-    candidate_deposit_burn: "鑱旂郴鏂逛俊鎭垂鎵ｉ櫎",
-    platform_info_fee_income: "骞冲彴淇℃伅璐规敹鍏?,
-    report_bounty_reward: "涓炬姤濂栧姳",
-    platform_penalty_income: "骞冲彴缃氭病鏀跺叆",
-    manual_adjustment: "浜哄伐璋冭处",
+    publisher_deposit_lock: "发布方防欺诈保证金冻结",
+    candidate_deposit_lock: "联系方防欺诈保证金冻结",
+    publisher_deposit_refund: "发布方防欺诈保证金退回",
+    candidate_deposit_refund: "联系方防欺诈保证金退回",
+    candidate_deposit_burn: "信息服务费扣除",
+    platform_info_fee_income: "平台信息服务费收入",
+    report_bounty_reward: "举报奖励",
+    platform_penalty_income: "平台违规扣款收入",
+    manual_adjustment: "人工调账",
   };
-  return map[type] || type || "娴佹按";
+  return map[type] || type || "流水";
 };
 
-const displayUserName = (detail) => detail?.nickname || detail?.phone || "鍖垮悕鐢ㄦ埛";
+const displayUserName = (detail) => detail?.nickname || detail?.phone || "匿名用户";
 
 const counterpartyName = (order) =>
   order.viewer_side === "publisher"
@@ -482,10 +490,10 @@ const hasReceivedOrderReview = (order) =>
 const reviewStatusText = (order) => {
   const mine = hasReviewedOrder(order);
   const received = hasReceivedOrderReview(order);
-  if (mine && received) return "鍙屾柟璇勪环宸叉敹褰?;
-  if (mine) return "鎴戠殑璇勪环宸叉敹褰?;
-  if (received) return "瀵规柟宸茶瘎浠?;
-  return "浜ゆ槗鎴愬姛鍚庡彲璇勪环";
+  if (mine && received) return "双方评价已完成";
+  if (mine) return "我的评价已提交";
+  if (received) return "对方已评价";
+  return "订单完成后可评价";
 };
 
 const canPayPublisherDeposit = (order) =>
@@ -512,12 +520,18 @@ const canConfirmFail = (order) =>
   ].includes(order.status);
 
 const canReview = (order) => order.status === "completed" && !hasReviewedOrder(order);
+const canSubmitResultFeedback = (order) =>
+  ["contact_released", "protection_active", "completed", "complaint_opened", "complaint_under_review", "complaint_extended"].includes(order.status);
+const canSubmitTagReview = (order) => order.status === "completed";
 
 const canReport = (order) => {
   if (!order.report_window_open || !order.cooling_off_until) return false;
   const deadline = new Date(order.cooling_off_until).getTime();
   return Number.isFinite(deadline) && deadline > Date.now();
 };
+
+const canOpenComplaint = (order) =>
+  ["contact_released", "protection_active", "complaint_opened", "complaint_under_review", "complaint_extended"].includes(order.status);
 
 const setPendingIntent = (id, active) => {
   if (active) {
@@ -540,15 +554,15 @@ const setPendingOrder = (id, active) => {
 };
 
 const SERVICE_FEE_NOTICE =
-  "骞冲彴鏀跺彇鐨勪俊鎭湇鍔¤垂锛岀敤浜庢彁渚涘鏁欎俊鎭挳鍚堛€佸弻鏂硅仈绯绘柟寮忎氦鎹€侀渶姹傚尮閰嶄笌娌熼€氭敮鎸佹湇鍔°€傜敤鎴锋敮浠樹俊鎭湇鍔¤垂骞惰幏寰楃浉搴旀挳鍚堜俊鎭悗锛岃涓哄钩鍙板凡瀹屾垚鏍稿績淇℃伅鏈嶅姟锛屽師鍒欎笂涓嶆敮鎸佹棤鐞嗙敱閫€娆俱€俓n\n濡傚洜骞冲彴鎻愪緵鐨勪俊鎭槑鏄鹃敊璇€佽櫄鍋囥€侀噸澶嶏紝鎴栧钩鍙版湭鑳藉疄闄呮彁渚涚害瀹氱殑淇℃伅鎾悎鏈嶅姟锛岀敤鎴峰彲鍦ㄨ瀹氭椂闂村唴鐢宠鏍告煡锛岀粡骞冲彴纭鍚庝簣浠ラ€€娆俱€佹崲鍗曟垨琛ュ伩銆?;
+  "信息服务费用于提供信息撮合、联系方式释放与沟通支持服务。支付信息服务费并成功释放联系方式后，视为平台已完成核心信息服务，一般不支持无理由退款。\n\n如平台提供的信息存在明显错误、虚假、重复，或平台未实际提供约定的信息服务，用户可在规定时限内申请核查，经平台确认后进行退款、换单或补偿。";
 
 const confirmServiceFeeNotice = () =>
   new Promise((resolve) => {
     uni.showModal({
-      title: "淇℃伅鏈嶅姟璐瑰０鏄?,
+      title: "信息服务费说明",
       content: SERVICE_FEE_NOTICE,
-      confirmText: "纭鎴愪氦",
-      cancelText: "鍐嶆兂鎯?,
+      confirmText: "确认支付",
+      cancelText: "再想想",
       success: (res) => resolve(!!res.confirm),
       fail: () => resolve(false),
     });
@@ -572,6 +586,7 @@ const openAgreementConsentDialog = ({ order, agreementType, scene, title, versio
       scene,
       scrolledToBottom: false,
       checked: false,
+      confirming: false,
       resolve,
       reject,
     };
@@ -579,6 +594,7 @@ const openAgreementConsentDialog = ({ order, agreementType, scene, title, versio
 
 const closeAgreementDialog = () => {
   agreementDialog.value.visible = false;
+  agreementDialog.value.confirming = false;
 };
 
 const onAgreementScrollToBottom = () => {
@@ -598,6 +614,8 @@ const cancelAgreementDialog = () => {
 
 const confirmAgreementDialog = async () => {
   if (!agreementDialog.value.scrolledToBottom || !agreementDialog.value.checked) return;
+  if (agreementDialog.value.confirming) return;
+  agreementDialog.value.confirming = true;
   const resolve = agreementDialog.value.resolve;
   closeAgreementDialog();
   if (resolve) resolve(true);
@@ -626,9 +644,9 @@ const ensureAgreementConsent = async (order, agreementType, scene) => {
 const handleIntent = async (intent, action) => {
   if (pendingIntentIds.value.includes(intent.id)) return;
   const actionMap = {
-    select: { fn: selectHireIntent, success: "宸茶繘鍏ュ悎浣滄祦绋? },
-    reject: { fn: rejectHireIntent, success: "宸叉嫆缁? },
-    withdraw: { fn: withdrawHireIntent, success: "宸叉挙鍥? },
+    select: { fn: selectHireIntent, success: "已进入合作流程" },
+    reject: { fn: rejectHireIntent, success: "已拒绝" },
+    withdraw: { fn: withdrawHireIntent, success: "已撤回" },
   };
   const current = actionMap[action];
   if (!current) return;
@@ -642,7 +660,7 @@ const handleIntent = async (intent, action) => {
     await loadAll();
   } catch (error) {
     triggerHaptic("error");
-    uni.showToast({ title: error.message || "鎿嶄綔澶辫触", icon: "none" });
+    uni.showToast({ title: error.message || "操作失败", icon: "none" });
   } finally {
     setPendingIntent(intent.id, false);
   }
@@ -651,11 +669,11 @@ const handleIntent = async (intent, action) => {
 const handleOrderAction = async (order, action) => {
   if (pendingOrderIds.value.includes(order.id)) return;
   const actionMap = {
-    payPublisherDeposit: { fn: payPublisherDeposit, success: "宸叉敮浠樺彂甯冩柟淇濊瘉閲? },
-    payCandidateDeposit: { fn: payCandidateDeposit, success: "宸叉敮浠樿仈绯绘柟淇濊瘉閲? },
-    payInfoFee: { fn: payInfoFee, success: "宸叉敮浠樹俊鎭湇鍔¤垂" },
-    confirmSuccess: { fn: confirmOrderSuccess, success: "宸茬‘璁ゆ垚浜? },
-    confirmFail: { fn: confirmOrderFail, success: "宸叉彁浜ゅ崗鍟嗗け璐? },
+    payPublisherDeposit: { fn: payPublisherDeposit, success: "已支付发布方防欺诈保证金" },
+    payCandidateDeposit: { fn: payCandidateDeposit, success: "已支付联系方防欺诈保证金" },
+    payInfoFee: { fn: payInfoFee, success: "已支付信息服务费" },
+    confirmSuccess: { fn: confirmOrderSuccess, success: "已确认有效联系" },
+    confirmFail: { fn: confirmOrderFail, success: "已取消并发起退款" },
   };
   const current = actionMap[action];
   if (!current) return;
@@ -672,11 +690,13 @@ const handleOrderAction = async (order, action) => {
       await ensureAgreementConsent(order, "anti_fraud_deposit_agreement", "deposit_payment");
     }
     if (action === "payInfoFee") {
+      const acceptedSafety = await confirmOfflineSafetyNotice(order);
+      if (!acceptedSafety) return;
       await ensureAgreementConsent(order, "info_fee_agreement", "viewer_info_fee_payment");
     }
     const paymentPayload = await runPaymentAction(() => current.fn(order.id));
     triggerHaptic("success");
-    uni.showToast({ title: action.startsWith("pay") ? "鏀粯澶勭悊涓? : current.success, icon: "success" });
+    uni.showToast({ title: action.startsWith("pay") ? "支付处理中" : current.success, icon: "success" });
     if (action.startsWith("pay")) {
       await waitForPaymentConfirmation(paymentPayload?.payment_order_id, getPaymentOrder);
     }
@@ -684,16 +704,28 @@ const handleOrderAction = async (order, action) => {
     await session.refreshMe(true);
   } catch (error) {
     triggerHaptic("error");
-    uni.showToast({ title: error.message || "鎿嶄綔澶辫触", icon: "none" });
+    uni.showToast({ title: error.message || "操作失败", icon: "none" });
   } finally {
     setPendingOrder(order.id, false);
   }
 };
 
+const confirmOfflineSafetyNotice = (order) =>
+  new Promise((resolve) => {
+    uni.showModal({
+      title: "线下安全提示",
+      content: order?.safety_notice_text || "线下联系请勿提前转账，不点击陌生链接，不泄露验证码。",
+      confirmText: "我已知晓",
+      cancelText: "取消",
+      success: (res) => resolve(!!res.confirm),
+      fail: () => resolve(false),
+    });
+  });
+
 const openReviewDialog = (order) => {
   triggerHaptic("tap");
   uni.showActionSheet({
-    itemList: ["浜旀槦濂借瘎", "鍥涙槦璇勪环", "涓夋槦璇勪环"],
+    itemList: ["五星好评", "四星评价", "三星评价"],
     success: async (res) => {
       const scoreMap = [5, 4, 3];
       const score = scoreMap[res.tapIndex] || 5;
@@ -704,19 +736,54 @@ const openReviewDialog = (order) => {
           order: order.id,
           reviewee,
           score,
-          tags: score >= 4 ? ["娌熼€氶『鐣?, "閰嶅悎鍙婃椂"] : ["寰呮敼杩?],
-          content:
-            score >= 4
-              ? "鏈鍚堜綔娌熼€氶『鐣咃紝骞冲彴璁㈠崟娴佺▼娓呮櫚銆?
-              : "鏈鍚堜綔鏁翠綋涓€鑸紝鍚庣画杩樺彲浠ョ户缁（鍚堛€?,
+          tags: score >= 4 ? ["沟通顺畅", "配合及时"] : ["待改进"],
+          content: score >= 4 ? "本次合作沟通顺畅。" : "本次合作体验一般。",
         });
         triggerHaptic("success");
-        uni.showToast({ title: "璇勪环宸叉彁浜?, icon: "success" });
+        uni.showToast({ title: "评价已提交", icon: "success" });
         await loadAll();
         await session.refreshMe(true);
       } catch (error) {
         triggerHaptic("error");
-        uni.showToast({ title: error.message || "璇勪环澶辫触", icon: "none" });
+        uni.showToast({ title: error.message || "评价失败", icon: "none" });
+      }
+    },
+  });
+};
+
+const openResultFeedbackDialog = (order) => {
+  triggerHaptic("tap");
+  uni.showActionSheet({
+    itemList: ["已联系", "未合作", "已合作"],
+    success: async (res) => {
+      const values = ["contacted", "not_cooperate", "cooperated"];
+      try {
+        await submitOrderResultFeedback(order.id, { result_feedback: values[res.tapIndex] || "contacted" });
+        triggerHaptic("success");
+        uni.showToast({ title: "结果反馈已提交", icon: "success" });
+        await loadAll();
+      } catch (error) {
+        triggerHaptic("error");
+        uni.showToast({ title: error.message || "结果反馈失败", icon: "none" });
+      }
+    },
+  });
+};
+
+const openTagReviewDialog = (order) => {
+  triggerHaptic("tap");
+  uni.showActionSheet({
+    itemList: ["沟通顺畅", "回应及时", "信息真实", "沟通困难", "信息不符", "体验一般"],
+    success: async (res) => {
+      const tags = ["沟通顺畅", "回应及时", "信息真实", "沟通困难", "信息不符", "体验一般"];
+      try {
+        await submitOrderTagReview(order.id, { tags: [tags[res.tapIndex]] });
+        triggerHaptic("success");
+        uni.showToast({ title: "标签评价已提交", icon: "success" });
+        await loadAll();
+      } catch (error) {
+        triggerHaptic("error");
+        uni.showToast({ title: error.message || "标签评价失败", icon: "none" });
       }
     },
   });
@@ -727,7 +794,7 @@ const openReportDialog = (order) => {
   const reportedUser =
     order.viewer_side === "publisher" ? order.candidate_user : order.publisher_user;
   uni.showActionSheet({
-    itemList: ["绉佷笅璺冲崟", "鎭舵剰杩濈害", "娌熼€氭璇?],
+    itemList: ["私下绕单", "恶意违约", "沟通欺诈"],
     success: async (res) => {
       const reasons = ["bypass_trade", "malicious_breach", "communication_fraud"];
       try {
@@ -737,13 +804,19 @@ const openReportDialog = (order) => {
           evidence_urls: [],
         });
         triggerHaptic("success");
-        uni.showToast({ title: "涓炬姤宸叉彁浜?, icon: "success" });
+        uni.showToast({ title: "举报已提交", icon: "success" });
         await loadAll();
       } catch (error) {
         triggerHaptic("error");
-        uni.showToast({ title: error.message || "涓炬姤澶辫触", icon: "none" });
+        uni.showToast({ title: error.message || "举报失败", icon: "none" });
       }
     },
+  });
+};
+
+const openComplaintSubmit = (order) => {
+  uni.navigateTo({
+    url: `/packageProfile/complaint-submit?orderId=${order.id}`,
   });
 };
 </script>

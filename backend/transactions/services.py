@@ -1,4 +1,4 @@
-import hashlib
+﻿import hashlib
 from datetime import timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -32,6 +32,7 @@ HIGH_UNLOCK_FEE_AMOUNT = Decimal('500.00')
 RAPID_CONFIRM_WINDOW = timedelta(minutes=10)
 PAYMENT_TIMEOUT_HOURS = 48
 TASK_LOCK_TTL_SECONDS = 120
+NOTIFY_DEDUP_TTL_SECONDS = 7 * 24 * 3600
 
 ACTIVE_ORDER_STATUSES = {
     MatchOrder.Status.VIEWER_CONFIRM_PENDING,
@@ -149,9 +150,9 @@ def record_teacher_failure(*, user, order):
     if user.teacher_failure_streak >= TEACHER_FREEZE_THRESHOLD:
         create_system_message(
             recipient=user,
-            title='账号已进入冻结期',
+            title='璐﹀彿宸茶繘鍏ュ喕缁撴湡',
             content=(
-                f'你已连续 {user.teacher_failure_streak} 次在解锁联系方式后协商失败，'
+                f'浣犲凡杩炵画 {user.teacher_failure_streak} 娆″湪瑙ｉ攣鑱旂郴鏂瑰紡鍚庡崗鍟嗗け璐ワ紝'
                 f'账号冻结至 {user.teacher_freeze_until.strftime("%Y-%m-%d %H:%M")}。完成真实订单后会清除失败记录。'
             ),
         )
@@ -524,7 +525,7 @@ def release_pending_referral_reward(reward):
     )
     create_system_message(
         recipient=reward.inviter,
-        title='邀请奖励已到账',
+        title='閭€璇峰鍔卞凡鍒拌处',
         content=f'邀请奖励 {reward.reward_amount} 元已到账。',
     )
     return True
@@ -625,12 +626,12 @@ def _finalize_failed_order_locked(order):
 
     create_system_message(
         recipient=order.publisher_user,
-        title='订单协商失败',
+        title='璁㈠崟鍗忓晢澶辫触',
         content='系统已提交微信原路退款申请，实际退款进度以退款记录为准，本次订单会计入失败记录。',
     )
     create_system_message(
         recipient=order.candidate_user,
-        title='订单协商失败',
+        title='璁㈠崟鍗忓晢澶辫触',
         content='系统已提交微信原路退款申请，实际退款进度以退款记录为准，本次订单会计入失败记录。',
     )
     schedule_user_metrics_refresh(order.publisher_user_id, order.candidate_user_id)
@@ -668,6 +669,16 @@ def _acquire_task_lock(lock_key, ttl_seconds=TASK_LOCK_TTL_SECONDS):
 
 def _release_task_lock(lock_key):
     cache.delete(lock_key)
+
+
+def _notify_order_participants(order, *, title, publisher_content, candidate_content=None):
+    candidate_content = candidate_content or publisher_content
+    publisher_key = f'notify:order:{order.id}:user:{order.publisher_user_id}:{title}:{publisher_content}'
+    candidate_key = f'notify:order:{order.id}:user:{order.candidate_user_id}:{title}:{candidate_content}'
+    if cache.add(publisher_key, '1', timeout=NOTIFY_DEDUP_TTL_SECONDS):
+        create_system_message(recipient=order.publisher_user, title=title, content=publisher_content)
+    if cache.add(candidate_key, '1', timeout=NOTIFY_DEDUP_TTL_SECONDS):
+        create_system_message(recipient=order.candidate_user, title=title, content=candidate_content)
 
 
 def _mark_order_refund_state_locked(order, reason, mutate_status=True):
@@ -764,6 +775,12 @@ def process_payment_timeout_orders(now=None):
                     reason='payment_timeout_48h',
                 )
                 _mark_order_refund_state_locked(order, reason='payment_timeout_48h')
+                _notify_order_participants(
+                    order,
+                    title='璁㈠崟宸插洜瓒呮椂鍙栨秷',
+                    publisher_content='该订单已超过48小时付款时限，系统已自动取消。已支付的防欺诈保证金将按原路退回。',
+                    candidate_content='该订单已超过48小时付款时限，系统已自动取消。已支付的防欺诈保证金将按原路退回。',
+                )
                 processed += 1
         return {'processed': processed, 'skipped_locked': False}
     finally:
@@ -807,6 +824,50 @@ def auto_complete_protection_orders(now=None):
                     to_status=MatchOrder.Status.COMPLETED,
                     actor_type=OrderStatusLog.ActorType.SYSTEM,
                     reason='protection_auto_complete_72h',
+                )
+                _notify_order_participants(
+                    order,
+                    title='72灏忔椂淇濋殰鏈熷凡瀹屾垚',
+                    publisher_content='订单在72小时有效联系保障期内无投诉，系统已自动完成。双方防欺诈保证金将按原路退回。',
+                    candidate_content='订单在72小时有效联系保障期内无投诉，系统已自动完成。双方防欺诈保证金将按原路退回。',
+                )
+                processed += 1
+        return {'processed': processed, 'skipped_locked': False}
+    finally:
+        _release_task_lock(lock_key)
+
+
+def process_complaint_response_timeouts(now=None):
+    lock_key = 'task_lock:transactions:process_complaint_response_timeouts'
+    if not _acquire_task_lock(lock_key):
+        return {'processed': 0, 'skipped_locked': True}
+
+    from .models import OrderComplaint
+    now = now or timezone.now()
+    processed = 0
+    try:
+        queryset = OrderComplaint.objects.filter(
+            status=OrderComplaint.Status.WAITING_RESPONDENT,
+            respondent_deadline_at__isnull=False,
+            respondent_deadline_at__lte=now,
+        ).select_related('order')[:200]
+        for complaint in queryset:
+            with transaction.atomic():
+                locked = OrderComplaint.objects.select_for_update().select_related('order').get(pk=complaint.pk)
+                if locked.status != OrderComplaint.Status.WAITING_RESPONDENT:
+                    continue
+                if not locked.respondent_deadline_at or locked.respondent_deadline_at > now:
+                    continue
+                locked.status = OrderComplaint.Status.UNDER_REVIEW
+                locked.review_started_at = now
+                locked.review_deadline_at = now + timedelta(hours=48)
+                locked.save(update_fields=['status', 'review_started_at', 'review_deadline_at', 'updated_at'])
+                transition_order_status(
+                    order=locked.order,
+                    to_status=MatchOrder.Status.COMPLAINT_UNDER_REVIEW,
+                    actor_type=OrderStatusLog.ActorType.SYSTEM,
+                    reason='complaint_response_timeout_auto_review',
+                    metadata={'complaint_id': locked.id},
                 )
                 processed += 1
         return {'processed': processed, 'skipped_locked': False}
@@ -882,7 +943,7 @@ def select_hire_intent(*, intent, actor, request=None):
         sender=actor,
         recipient=intent.candidate_user,
         title='订单确认已开始',
-        content=f'你申请的《{intent.post.subject}》已被选中，请等待发布方支付押金。',
+        content=f'你申请的《{intent.post.subject}》已被选中，请等待发布方支付防欺诈保证金。',
     )
     touch_user_activity(actor)
     bump_post_list_cache_version()
@@ -943,7 +1004,11 @@ def confirm_success(*, order, actor, request=None):
     order = MatchOrder.objects.select_for_update().select_related('publisher_user', 'candidate_user', 'post').get(pk=order.pk)
     ensure_order_is_current(order)
 
-    if order.status not in {MatchOrder.Status.NEGOTIATING, MatchOrder.Status.PENDING_SUCCESS_CONFIRMATION}:
+    if order.status not in {
+        MatchOrder.Status.CONTACT_RELEASED,
+        MatchOrder.Status.PROTECTION_ACTIVE,
+        MatchOrder.Status.PENDING_SUCCESS_CONFIRMATION,
+    }:
         raise ValueError('This order is not ready for success confirmation.')
     if not order.publisher_deposit_paid_at or not order.candidate_deposit_paid_at:
         raise ValueError('Both deposits must be paid before confirming success.')
@@ -1002,12 +1067,12 @@ def confirm_success(*, order, actor, request=None):
         create_system_message(
             recipient=order.publisher_user,
             title='订单已完成',
-            content='双方已确认成功，发布方押金已发起退款。',
+            content='双方已确认成功，发布方防欺诈保证金已发起退款。',
         )
         create_system_message(
             recipient=order.candidate_user,
             title='订单已完成',
-            content='双方已确认成功，你的押金已转为平台信息服务费。',
+            content='双方已确认成功，你的防欺诈保证金已转为平台信息服务费。',
         )
         schedule_user_metrics_refresh(order.publisher_user_id, order.candidate_user_id)
         for teacher in _teacher_users_for_order(order):
@@ -1053,11 +1118,9 @@ def confirm_fail(*, order, actor, request=None):
     if order.status not in {
         MatchOrder.Status.AWAITING_PUBLISHER_DEPOSIT,
         MatchOrder.Status.AWAITING_CANDIDATE_DEPOSIT,
-        MatchOrder.Status.NEGOTIATING,
+        MatchOrder.Status.DEPOSITS_PAID,
+        MatchOrder.Status.INFO_FEE_PENDING,
         MatchOrder.Status.PENDING_SUCCESS_CONFIRMATION,
-        MatchOrder.Status.PENDING_FAIL_CONFIRMATION,
-        MatchOrder.Status.COOLING_OFF,
-        MatchOrder.Status.REPORTED,
     }:
         raise ValueError('This order cannot be marked as failed.')
 
@@ -1100,8 +1163,8 @@ def confirm_fail(*, order, actor, request=None):
         counterparty = order.candidate_user if side == 'publisher' else order.publisher_user
         create_system_message(
             recipient=counterparty,
-            title='对方标记订单失败',
-            content='对方已将此订单标记为失败，你可以在 2 天内确认失败或提交举报。',
+            title='瀵规柟鏍囪璁㈠崟澶辫触',
+            content='对方已将此订单标记为失败，你可以在72小时内确认失败或提交举报。',
         )
 
     touch_user_activity(actor)
@@ -1177,7 +1240,7 @@ def resolve_report(*, report, actor, approved, decision):
             order=order,
             entry_type=WalletLedger.EntryType.REPORT_BOUNTY_REWARD,
             amount=reward_amount,
-            description='举报成立后，获得对方押金 50% 的奖励。',
+            description='举报成立后，获得对方防欺诈保证金 50% 的奖励。',
             metadata={'reward_status': 'available', 'source': 'report_approved'},
         )
         create_wallet_ledger(
@@ -1185,11 +1248,11 @@ def resolve_report(*, report, actor, approved, decision):
             order=order,
             entry_type=WalletLedger.EntryType.PLATFORM_PENALTY_INCOME,
             amount=reported_amount - reward_amount,
-            description='举报成立后，平台收取违规押金剩余部分。',
+            description='举报成立后，平台收取违规防欺诈保证金剩余部分。',
             metadata={'reported_user_id': report.reported_user_id},
         )
     report.reported_user.is_blacklisted = True
-    report.reported_user.blacklist_reason = decision or '订单举报成立'
+    report.reported_user.blacklist_reason = decision or '璁㈠崟涓炬姤鎴愮珛'
     report.reported_user.save(update_fields=['is_blacklisted', 'blacklist_reason'])
 
     order.fraud_confirmed = True
@@ -1211,15 +1274,17 @@ def resolve_report(*, report, actor, approved, decision):
 
     create_system_message(
         recipient=report.reporter,
-        title='举报已通过',
-        content='举报已通过，你的押金已发起退款，奖励已发放。',
+        title='涓炬姤宸查€氳繃',
+        content='举报已通过，你的防欺诈保证金已发起退款，奖励已发放。',
     )
     create_system_message(
         recipient=report.reported_user,
-        title='账号已被封禁',
+        title='璐﹀彿宸茶灏佺',
         content='举报已通过，你的账号已被加入黑名单。如需申诉，请联系平台客服。',
     )
     dispatch_report_decision_notices(report=report, approved=True, decision=decision)
     schedule_user_metrics_refresh(order.publisher_user_id, order.candidate_user_id)
     enqueue_teacher_score_refresh_for_order(order, 'report_confirmed')
     return report
+
+

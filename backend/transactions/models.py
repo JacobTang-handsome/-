@@ -139,6 +139,10 @@ class MatchOrder(models.Model):
     risk_flags = models.JSONField(default=list, blank=True, verbose_name='风险标签')
     risk_level = models.CharField(max_length=20, default='normal', db_index=True, verbose_name='风险等级')
     manual_review_required = models.BooleanField(default=False, db_index=True, verbose_name='需要人工审核')
+    publisher_result_feedback = models.CharField(max_length=20, blank=True, default='', db_index=True, verbose_name='发布方结果反馈')
+    candidate_result_feedback = models.CharField(max_length=20, blank=True, default='', db_index=True, verbose_name='浏览方结果反馈')
+    publisher_result_feedback_at = models.DateTimeField(null=True, blank=True, verbose_name='发布方结果反馈时间')
+    candidate_result_feedback_at = models.DateTimeField(null=True, blank=True, verbose_name='浏览方结果反馈时间')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
 
@@ -161,16 +165,29 @@ class MatchOrder(models.Model):
         return f'订单#{self.pk}'
 
     def save(self, *args, **kwargs):
-        self.publisher_deposit_amount_fen = int(
-            (Decimal(str(self.publisher_deposit_amount or 0)) * Decimal('100')).quantize(Decimal('1'))
+        self.publisher_deposit_amount_fen, self.publisher_deposit_amount = _sync_amount_pair(
+            self.publisher_deposit_amount_fen,
+            self.publisher_deposit_amount,
         )
-        self.candidate_deposit_amount_fen = int(
-            (Decimal(str(self.candidate_deposit_amount or 0)) * Decimal('100')).quantize(Decimal('1'))
+        self.candidate_deposit_amount_fen, self.candidate_deposit_amount = _sync_amount_pair(
+            self.candidate_deposit_amount_fen,
+            self.candidate_deposit_amount,
         )
-        self.info_fee_amount_fen = int(
-            (Decimal(str(self.info_fee_amount or 0)) * Decimal('100')).quantize(Decimal('1'))
+        self.info_fee_amount_fen, self.info_fee_amount = _sync_amount_pair(
+            self.info_fee_amount_fen,
+            self.info_fee_amount,
         )
         super().save(*args, **kwargs)
+
+
+def _sync_amount_pair(fen_value, yuan_value):
+    fen_int = int(fen_value or 0)
+    yuan_decimal = Decimal(str(yuan_value or 0)).quantize(Decimal('0.01'))
+    if fen_int > 0 and yuan_decimal <= Decimal('0'):
+        yuan_decimal = (Decimal(fen_int) / Decimal('100')).quantize(Decimal('0.01'))
+    else:
+        fen_int = int((yuan_decimal * Decimal('100')).quantize(Decimal('1')))
+    return fen_int, yuan_decimal
 
 
 class OrderStatusLog(models.Model):
@@ -249,7 +266,7 @@ class AgreementConsentRecord(models.Model):
         db_table = 'transactions_agreement_consent_record'
         ordering = ['-created_at']
         indexes = [
-            models.Index(fields=['order', 'user', 'agreement_type'], name='agreeconsent_order_user_type_idx'),
+            models.Index(fields=['order', 'user', 'agreement_type'], name='agrcon_order_user_type_idx'),
             models.Index(fields=['agreement_type', '-agreed_at'], name='agreeconsent_type_agreed_idx'),
         ]
         verbose_name = '协议同意记录'
@@ -446,9 +463,15 @@ class RiskEvent(models.Model):
         CONFIRM_SUCCESS = 'confirm_success', '确认成功'
         CONFIRM_FAIL = 'confirm_fail', '确认失败'
         REPORT_CREATE = 'report_create', '举报'
+        REFUND_SYNC_EXCEPTION = 'refund_sync_exception', '退款同步异常'
         REFERRAL_REWARD_CREATED = 'referral_reward_created', '推荐奖励创建'
         REFERRAL_REWARD_RELEASED = 'referral_reward_released', '推荐奖励释放'
         REFERRAL_REWARD_CANCELLED = 'referral_reward_cancelled', '推荐奖励取消'
+        COMPLAINT_VALIDATED = 'complaint_validated', '投诉成立'
+        COMPLAINT_APPEAL_SUBMITTED = 'complaint_appeal_submitted', '投诉申诉提交'
+        COMPLAINT_APPEAL_RESOLVED = 'complaint_appeal_resolved', '投诉申诉结论'
+        CONTACT_EXCHANGED_BEFORE_PAY_CONFIRMED = 'contact_exchanged_before_pay_confirmed', '付款前交换联系方式成立'
+        ACCOUNT_RESTRICTION_APPLIED = 'account_restriction_applied', '账号限制执行'
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -569,22 +592,28 @@ class OrderReport(models.Model):
 
 class OrderComplaint(models.Model):
     class ComplaintType(models.TextChoices):
-        NO_SHOW = 'no_show', '爽约或迟到'
-        SERVICE_QUALITY = 'service_quality', '服务质量'
-        INACCURATE_INFO = 'inaccurate_info', '信息不准确'
-        COMMUNICATION = 'communication', '沟通态度'
-        PAYMENT_DEPOSIT = 'payment_deposit', '支付或押金'
-        CONTACT_ISSUE = 'contact_issue', '联系问题'
-        BYPASS_OR_FRAUD = 'bypass_or_fraud', '绕开平台或欺诈'
-        SAFETY_PRIVACY = 'safety_privacy', '安全或隐私'
-        PLATFORM_ISSUE = 'platform_issue', '平台问题'
-        OTHER = 'other', '其他'
+        CONTACT_INVALID = 'contact_invalid', '联系方式无效'
+        NOT_SAME_PERSON = 'not_same_person', '非本人联系'
+        NO_RESPONSE_2H = 'no_response_2h', '2小时内无基本回应'
+        IDENTITY_FAKE = 'identity_fake', '身份明显不符/虚假'
+        DEMAND_FAKE = 'demand_fake', '需求或服务信息严重不实'
+        OFF_PLATFORM_TRANSFER = 'off_platform_transfer', '诱导私下转账'
+        HARASS_THREAT = 'harass_threat', '骚扰威胁'
+        CONTACT_EXCHANGED_BEFORE_PAY = 'contact_exchanged_before_pay', '付款前交换联系方式'
+        OTHER_SERIOUS = 'other_serious', '其他严重违规'
 
     class Status(models.TextChoices):
-        PENDING = 'pending', '待处理'
-        PROCESSING = 'processing', '处理中'
-        RESOLVED = 'resolved', '已解决'
-        REJECTED = 'rejected', '已驳回'
+        OPENED = 'opened', '已创建'
+        WAITING_RESPONDENT = 'waiting_respondent', '待被投诉方回应'
+        UNDER_REVIEW = 'under_review', '审核中'
+        RESOLVED_VALID = 'resolved_valid', '投诉成立'
+        RESOLVED_INVALID = 'resolved_invalid', '投诉不成立'
+
+    class AppealStatus(models.TextChoices):
+        NONE = 'none', '无申诉'
+        PENDING = 'pending', '申诉待复核'
+        RESOLVED_UPHELD = 'resolved_upheld', '申诉驳回'
+        RESOLVED_REVERSED = 'resolved_reversed', '申诉改判'
 
     order = models.ForeignKey(MatchOrder, on_delete=models.CASCADE, related_name='complaints', verbose_name='订单')
     submitter = models.ForeignKey(
@@ -604,8 +633,25 @@ class OrderComplaint(models.Model):
     complaint_type = models.CharField(max_length=40, choices=ComplaintType.choices, db_index=True, verbose_name='投诉类型')
     reason = models.TextField(verbose_name='投诉原因')
     evidence_urls = models.JSONField(blank=True, default=list, verbose_name='证据链接')
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True, verbose_name='处理状态')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPENED, db_index=True, verbose_name='处理状态')
+    respondent_reply = models.TextField(blank=True, default='', verbose_name='被投诉方回应')
+    respondent_replied_at = models.DateTimeField(null=True, blank=True, verbose_name='被投诉方回应时间')
+    respondent_deadline_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='被投诉方回应截止时间')
+    review_started_at = models.DateTimeField(null=True, blank=True, verbose_name='审核开始时间')
+    review_deadline_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='审核截止时间')
+    review_extended_once = models.BooleanField(default=False, verbose_name='是否已延期一次')
+    review_extended_until = models.DateTimeField(null=True, blank=True, verbose_name='延期截止时间')
+    resolution = models.CharField(max_length=64, blank=True, default='', verbose_name='处理结论')
+    resolved_at = models.DateTimeField(null=True, blank=True, verbose_name='结案时间')
     admin_reply = models.TextField(blank=True, default='', verbose_name='处理回复')
+    appeal_status = models.CharField(max_length=24, choices=AppealStatus.choices, default=AppealStatus.NONE, db_index=True, verbose_name='申诉状态')
+    appeal_count = models.PositiveSmallIntegerField(default=0, verbose_name='申诉次数')
+    appeal_reason = models.TextField(blank=True, default='', verbose_name='申诉说明')
+    appeal_evidence_urls = models.JSONField(blank=True, default=list, verbose_name='申诉新增证据')
+    appeal_submitted_at = models.DateTimeField(null=True, blank=True, verbose_name='申诉提交时间')
+    appeal_admin_reply = models.TextField(blank=True, default='', verbose_name='申诉处理回复')
+    appeal_resolved_at = models.DateTimeField(null=True, blank=True, verbose_name='申诉处理时间')
+    penalty_finalized_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='资金/处罚最终执行时间')
     internal_note = models.TextField(blank=True, default='', verbose_name='内部备注')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
@@ -626,3 +672,64 @@ class OrderComplaint(models.Model):
 
     def __str__(self):
         return f'订单投诉#{self.pk}'
+
+
+class AccountRestriction(models.Model):
+    class RestrictionType(models.TextChoices):
+        WARNING = 'warning', '警告'
+        CONTACT_LIMIT = 'contact_limit', '限制联系'
+        PUBLISH_LIMIT = 'publish_limit', '限制发布'
+        EXPOSURE_DOWNGRADE = 'exposure_downgrade', '降曝光'
+        SUSPENDED = 'suspended', '暂停'
+        BANNED = 'banned', '封禁'
+
+    class SourceType(models.TextChoices):
+        COMPLAINT = 'complaint', '投诉'
+        REPORT = 'report', '举报'
+        MANUAL = 'manual', '人工'
+        SYSTEM = 'system', '系统'
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='account_restrictions',
+        verbose_name='用户',
+    )
+    order = models.ForeignKey(
+        MatchOrder,
+        on_delete=models.SET_NULL,
+        related_name='account_restrictions',
+        null=True,
+        blank=True,
+        verbose_name='关联订单',
+    )
+    complaint = models.ForeignKey(
+        OrderComplaint,
+        on_delete=models.SET_NULL,
+        related_name='account_restrictions',
+        null=True,
+        blank=True,
+        verbose_name='关联投诉',
+    )
+    restriction_type = models.CharField(max_length=32, choices=RestrictionType.choices, db_index=True, verbose_name='限制类型')
+    source_type = models.CharField(max_length=20, choices=SourceType.choices, default=SourceType.SYSTEM, db_index=True, verbose_name='来源类型')
+    reason = models.CharField(max_length=255, blank=True, default='', verbose_name='原因')
+    metadata = models.JSONField(blank=True, default=dict, verbose_name='附加信息')
+    active = models.BooleanField(default=True, db_index=True, verbose_name='是否生效')
+    starts_at = models.DateTimeField(auto_now_add=True, verbose_name='生效时间')
+    ends_at = models.DateTimeField(null=True, blank=True, verbose_name='失效时间')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
+
+    class Meta:
+        db_table = 'transactions_account_restriction'
+        indexes = [
+            models.Index(fields=['user', 'active'], name='acctrestr_user_active_idx'),
+            models.Index(fields=['restriction_type', 'active'], name='acctrestr_type_active_idx'),
+        ]
+        ordering = ['-created_at']
+        verbose_name = '账号限制记录'
+        verbose_name_plural = '账号限制记录'
+
+    def __str__(self):
+        return f'账号限制#{self.pk}'

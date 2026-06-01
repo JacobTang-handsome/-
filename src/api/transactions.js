@@ -132,6 +132,29 @@ export async function createOrderComplaint(orderId, payload) {
   });
 }
 
+export async function getOrderComplaintDetail(complaintId) {
+  return request({
+    url: `/api/v1/order-complaints/${complaintId}/`,
+    method: 'GET',
+  });
+}
+
+export async function respondOrderComplaint(complaintId, payload) {
+  return request({
+    url: `/api/v1/order-complaints/${complaintId}/respond/`,
+    method: 'POST',
+    data: payload,
+  });
+}
+
+export async function submitOrderComplaintAppeal(complaintId, payload) {
+  return request({
+    url: `/api/v1/order-complaints/${complaintId}/submit-appeal/`,
+    method: 'POST',
+    data: payload,
+  });
+}
+
 export async function listReviews(params = {}) {
   return request({
     url: `/api/v1/reviews/${buildQuery(params)}`,
@@ -174,5 +197,21 @@ export async function listWalletLedgers() {
   return request({
     url: '/api/v1/wallet-ledgers/',
     method: 'GET',
+  });
+}
+
+export async function submitOrderResultFeedback(orderId, payload) {
+  return request({
+    url: `/api/v1/match-orders/${orderId}/submit-result-feedback/`,
+    method: 'POST',
+    data: payload,
+  });
+}
+
+export async function submitOrderTagReview(orderId, payload) {
+  return request({
+    url: `/api/v1/match-orders/${orderId}/submit-tag-review/`,
+    method: 'POST',
+    data: payload,
   });
 }

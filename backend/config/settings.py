@@ -382,6 +382,14 @@ CELERY_BEAT_SCHEDULE = {
         "task": "transactions.sync_processing_refunds",
         "schedule": max(env_int("REFUND_SYNC_INTERVAL", 60), 10),
     },
+    "retry-pending-decision-notices": {
+        "task": "transactions.retry_pending_decision_notices",
+        "schedule": max(env_int("DECISION_NOTICE_RETRY_INTERVAL", 120), 30),
+    },
+    "process-complaint-response-timeouts": {
+        "task": "transactions.process_complaint_response_timeouts",
+        "schedule": max(env_int("COMPLAINT_RESPONSE_TIMEOUT_INTERVAL", 60), 30),
+    },
     "release-pending-referral-rewards": {
         "task": "transactions.release_pending_referral_rewards",
         "schedule": max(env_int("REFERRAL_REWARD_RELEASE_INTERVAL", 300), 30),

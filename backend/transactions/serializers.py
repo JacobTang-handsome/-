@@ -62,6 +62,8 @@ class MatchOrderSerializer(serializers.ModelSerializer):
     contact_unlock_detail = ContactUnlockSerializer(source='contact_unlock', read_only=True)
     contact_phone_visible = serializers.SerializerMethodField()
     viewer_side = serializers.SerializerMethodField()
+    safety_notice_required = serializers.SerializerMethodField()
+    safety_notice_text = serializers.SerializerMethodField()
 
     class Meta:
         model = MatchOrder
@@ -111,6 +113,12 @@ class MatchOrderSerializer(serializers.ModelSerializer):
             'viewer_side',
             'contact_phone_visible',
             'contact_unlock_detail',
+            'safety_notice_required',
+            'safety_notice_text',
+            'publisher_result_feedback',
+            'candidate_result_feedback',
+            'publisher_result_feedback_at',
+            'candidate_result_feedback_at',
             'created_at',
             'updated_at',
         ]
@@ -137,6 +145,18 @@ class MatchOrderSerializer(serializers.ModelSerializer):
         if request.user.id == obj.candidate_user_id:
             return obj.contact_unlock.publisher_contact_phone
         return ''
+
+    def get_safety_notice_required(self, obj):
+        return bool(
+            (not obj.contact_unlocked_at)
+            and obj.status in {MatchOrder.Status.DEPOSITS_PAID, MatchOrder.Status.INFO_FEE_PENDING}
+        )
+
+    def get_safety_notice_text(self, obj):
+        return (
+            '线下联系请勿提前转账，不点击陌生链接，不泄露验证码。'
+            ' 如遇异常沟通或诱导私下交易，请立即在订单内提交投诉。'
+        )
 
 
 class WalletLedgerSerializer(serializers.ModelSerializer):
@@ -304,7 +324,24 @@ class OrderComplaintSerializer(serializers.ModelSerializer):
             'reason',
             'evidence_urls',
             'status',
+            'respondent_reply',
+            'respondent_replied_at',
+            'respondent_deadline_at',
+            'review_started_at',
+            'review_deadline_at',
+            'review_extended_once',
+            'review_extended_until',
+            'resolution',
+            'resolved_at',
             'admin_reply',
+            'appeal_status',
+            'appeal_count',
+            'appeal_reason',
+            'appeal_evidence_urls',
+            'appeal_submitted_at',
+            'appeal_admin_reply',
+            'appeal_resolved_at',
+            'penalty_finalized_at',
             'created_at',
             'updated_at',
         ]
@@ -316,6 +353,21 @@ class OrderComplaintSerializer(serializers.ModelSerializer):
             'complaint_type_options',
             'status',
             'admin_reply',
+            'respondent_reply',
+            'respondent_replied_at',
+            'respondent_deadline_at',
+            'review_started_at',
+            'review_deadline_at',
+            'review_extended_once',
+            'review_extended_until',
+            'resolution',
+            'resolved_at',
+            'appeal_status',
+            'appeal_count',
+            'appeal_submitted_at',
+            'appeal_admin_reply',
+            'appeal_resolved_at',
+            'penalty_finalized_at',
             'created_at',
             'updated_at',
         ]
@@ -344,4 +396,20 @@ class OrderComplaintSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError('target_user must be the counterparty.')
         if OrderComplaint.objects.filter(order=order, submitter=request.user).exists():
             raise serializers.ValidationError('You have already submitted feedback for this order.')
+
+        allowed_order_statuses = {
+            MatchOrder.Status.CONTACT_RELEASED,
+            MatchOrder.Status.PROTECTION_ACTIVE,
+            MatchOrder.Status.COMPLAINT_OPENED,
+            MatchOrder.Status.COMPLAINT_UNDER_REVIEW,
+            MatchOrder.Status.COMPLAINT_EXTENDED,
+        }
+        if order.status not in allowed_order_statuses:
+            raise serializers.ValidationError('Complaints are only allowed after contact release within the protection flow.')
+
+        evidence = attrs.get('evidence_urls') or []
+        complaint_type = attrs.get('complaint_type')
+        if complaint_type != OrderComplaint.ComplaintType.OTHER_SERIOUS and len(evidence) < 1:
+            raise serializers.ValidationError('At least one evidence item is required for this complaint type.')
+
         return attrs
