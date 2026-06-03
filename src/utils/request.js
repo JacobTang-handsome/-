@@ -5,6 +5,26 @@ import { clearTokens, getAccessToken, getRefreshToken, setTokens } from './token
 let refreshPromise = null;
 let resolvedDevtoolsBaseUrl = '';
 const REQUEST_TIMEOUT_MS = 15000;
+const ERROR_MESSAGE_MAP = new Map([
+  ['Network request failed', '网络请求失败，请检查网络后重试'],
+  ['No refresh token', '登录状态已失效，请重新登录'],
+  ['Verification code expired or not found.', '验证码已失效或不存在，请重新获取'],
+  ['Verification code attempt limit exceeded.', '验证码输入次数过多，请重新获取'],
+  ['Invalid verification code.', '验证码不正确'],
+  ['This phone number is already bound to another account.', '该手机号已绑定其他账号'],
+  ['This WeChat account is already bound to another account.', '该微信已绑定其他账号'],
+  ['This WeChat account and phone number are already bound to different accounts.', '该微信和手机号分别绑定了不同账号，请更换后重试'],
+  ['Invalid or expired bind token.', '绑定凭证无效或已过期，请重新发起绑定'],
+  ['WeChat Mini Program credentials are not configured.', '微信登录暂不可用，请稍后再试'],
+  ['WeChat access token request failed.', '微信授权服务暂时不可用，请稍后再试'],
+  ['WeChat phone authorization failed.', '微信手机号授权失败，请重试'],
+  ['WeChat login is currently disabled.', '当前未开放微信登录'],
+  ['wechat login failed', '微信登录失败，请重试'],
+  ['missing bind_token', '缺少绑定凭证，请重新发起绑定'],
+  ['missing phone', '请输入手机号'],
+  ['missing code', '请输入验证码'],
+  ['missing phone_code', '缺少微信手机号授权，请重新获取'],
+]);
 
 function isWeChatDevtools() {
   try {
@@ -138,7 +158,7 @@ async function requestViaHttp({ url, method, data, header }) {
   }
 
   if (!response) {
-    throw lastRequestError || new Error('Network request failed');
+    throw lastRequestError || new Error('网络请求失败，请检查网络后重试');
   }
 
   return response;
@@ -166,7 +186,7 @@ async function refreshAccessToken() {
 
   const refreshToken = getRefreshToken();
   if (!refreshToken) {
-    throw new Error('No refresh token');
+    throw new Error('登录状态已失效，请重新登录');
   }
 
   refreshPromise = (async () => {
@@ -184,7 +204,7 @@ async function refreshAccessToken() {
       return res.data;
     }
 
-    throw new Error(`Refresh failed: ${res.statusCode}`);
+    throw new Error(`请求失败（状态码 ${res.statusCode}）`);
   })().finally(() => {
     refreshPromise = null;
   });
@@ -247,7 +267,17 @@ function extractErrorMessage(response) {
   const normalizeTextError = (value) => {
     const text = String(value || '').trim();
     if (!text) return '';
+    if (ERROR_MESSAGE_MAP.has(text)) {
+      return ERROR_MESSAGE_MAP.get(text);
+    }
     const lowered = text.toLowerCase();
+    if (lowered.startsWith('refresh failed:')) {
+      return '登录状态已失效，请重新登录';
+    }
+    if (lowered.startsWith('request failed:')) {
+      const statusText = text.split(':').slice(1).join(':').trim() || 'unknown';
+      return `请求失败（状态码 ${statusText}）`;
+    }
     if (
       lowered.includes('<!doctype html') ||
       lowered.includes('<html') ||
@@ -308,7 +338,7 @@ function extractErrorMessage(response) {
   if (fieldMessage) {
     return fieldMessage;
   }
-  return `Request failed: ${response?.statusCode || 'unknown'}`;
+  return `请求失败（状态码 ${response?.statusCode || 'unknown'}）`;
 }
 
 /**
@@ -371,6 +401,7 @@ export async function request(options) {
     return response.data;
   }
 
+  const errorMessage = extractErrorMessage(response);
   console.error('[request] non-2xx response', {
     appEnv: APP_ENV,
     apiBaseUrl: API_BASE_URL,
@@ -378,6 +409,8 @@ export async function request(options) {
     method,
     statusCode: response?.statusCode,
     data: response?.data,
+    backendDetail: response?.data?.detail || response?.data?.message || '',
+    extractedMessage: errorMessage,
   });
-  throw new Error(extractErrorMessage(response));
+  throw new Error(errorMessage);
 }

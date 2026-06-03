@@ -91,8 +91,10 @@ import {
   sendStudentEmailCode,
   verifyStudentEmailCode,
 } from "@/api/student-verification";
+import { SUBSCRIBE_TEMPLATE_KEYS } from "@/config/subscribe-message";
 import { useSessionStore } from "@/store/session";
 import { triggerHaptic } from "@/utils/haptics";
+import { requestSceneSubscribeMessage } from "@/utils/subscribe-message";
 
 const session = useSessionStore();
 const loading = ref(true);
@@ -199,6 +201,13 @@ async function verifyCode() {
       verification_method: "school_email",
     };
     await session.refreshMe(true);
+    await requestSceneSubscribeMessage({
+      scene: "student_verification_submit",
+      templateKeys: [
+        SUBSCRIBE_TEMPLATE_KEYS.APPLICATION_RESULT,
+        SUBSCRIBE_TEMPLATE_KEYS.AUDIT_PASSED,
+      ],
+    });
     triggerHaptic("success");
     uni.showToast({ title: "认证成功", icon: "success" });
   } catch (error) {

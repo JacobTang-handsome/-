@@ -32,6 +32,19 @@ class PaymentOrder(models.Model):
     wechat_transaction_id = models.CharField(max_length=128, blank=True, default='', verbose_name='微信支付订单号')
     amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='金额（元）')
     amount_fen = models.PositiveIntegerField(default=0, verbose_name='金额（分）')
+    original_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name='原始金额（元）')
+    original_amount_fen = models.PositiveIntegerField(default=0, verbose_name='原始金额（分）')
+    discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name='优惠减免金额（元）')
+    discount_amount_fen = models.PositiveIntegerField(default=0, verbose_name='优惠减免金额（分）')
+    discount_rate = models.DecimalField(max_digits=4, decimal_places=2, default=1, verbose_name='折后支付比例')
+    coupon = models.ForeignKey(
+        'users.UserCoupon',
+        on_delete=models.SET_NULL,
+        related_name='payment_orders',
+        null=True,
+        blank=True,
+        verbose_name='优惠券',
+    )
     pay_type = models.CharField(max_length=32, choices=PayType.choices, db_index=True, verbose_name='支付类型')
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True, verbose_name='支付状态')
     paid_at = models.DateTimeField(null=True, blank=True, verbose_name='支付时间')
@@ -54,6 +67,8 @@ class PaymentOrder(models.Model):
 
     def save(self, *args, **kwargs):
         self.amount_fen, self.amount = _sync_amount_pair(self.amount_fen, self.amount)
+        self.original_amount_fen, self.original_amount = _sync_amount_pair(self.original_amount_fen, self.original_amount)
+        self.discount_amount_fen, self.discount_amount = _sync_amount_pair(self.discount_amount_fen, self.discount_amount)
         super().save(*args, **kwargs)
 
 

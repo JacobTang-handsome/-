@@ -488,6 +488,7 @@ export default {
         { label: "我的收藏", desc: "查看收藏的帖子", url: "/packageProfile/favorites" },
         { label: "我的消息", desc: "查看系统消息和用户消息", url: "/packageProfile/messages" },
         { label: "邀请有奖", desc: "生成专属小程序码，查看推荐奖励", url: "/packageProfile/referrals" },
+        { label: "我的优惠券", desc: "查看可用于信息服务费的优惠券", url: "/packageProfile/coupons" },
       ];
       if (this.isTeacher) {
         common.splice(2, 0, { label: "我的简历", desc: "维护老师简历与学历认证", url: "/packageProfile/resume" });

@@ -4,24 +4,49 @@ set -e
 SERVER="ubuntu@101.34.242.245"
 REMOTE="/home/ubuntu/my-tutor-platform-app-dev/"
 
+EXCLUDES=(
+  --exclude='.git/'
+  --exclude='.env'
+  --exclude='.env.*'
+  --exclude='*.env'
+
+  # 服务器本地配置/脚本，不用本地覆盖
+  --exclude='docker-compose.dev.yml'
+  --exclude='restart-dev.sh'
+
+  # 前端/后端依赖
+  --exclude='node_modules/'
+  --exclude='venv/'
+  --exclude='.venv/'
+  --exclude='backend/.vendor/'
+
+  # Python 缓存/测试缓存
+  --exclude='__pycache__/'
+  --exclude='*.pyc'
+  --exclude='.pytest_cache/'
+  --exclude='.mypy_cache/'
+  --exclude='.ruff_cache/'
+  --exclude='.coverage'
+  --exclude='htmlcov/'
+
+  # 构建产物
+  --exclude='dist/'
+  --exclude='build/'
+
+  # 日志、备份、临时文件
+  --exclude='logs/'
+  --exclude='backups/'
+  --exclude='tmp/'
+
+  # Celery 本地运行时文件
+  --exclude='backend/celerybeat-schedule'
+  --exclude='backend/media/'
+)
+
 echo "========== DRY RUN：预览同步 =========="
 
 rsync -azn --delete --itemize-changes \
-  --exclude='.git/' \
-  --exclude='.env' \
-  --exclude='.env.*' \
-  --exclude='*.env' \
-  --exclude='docker-compose.dev.yml' \
-  --exclude='restart-dev.sh' \
-  --exclude='node_modules/' \
-  --exclude='venv/' \
-  --exclude='.venv/' \
-  --exclude='__pycache__/' \
-  --exclude='*.pyc' \
-  --exclude='logs/' \
-  --exclude='dist/' \
-  --exclude='build/' \
-  --exclude='backups/' \
+  "${EXCLUDES[@]}" \
   ./ \
   "$SERVER:$REMOTE"
 
@@ -36,21 +61,7 @@ fi
 echo "========== 正式同步 =========="
 
 rsync -az --delete --itemize-changes \
-  --exclude='.git/' \
-  --exclude='.env' \
-  --exclude='.env.*' \
-  --exclude='*.env' \
-  --exclude='docker-compose.dev.yml' \
-  --exclude='restart-dev.sh' \
-  --exclude='node_modules/' \
-  --exclude='venv/' \
-  --exclude='.venv/' \
-  --exclude='__pycache__/' \
-  --exclude='*.pyc' \
-  --exclude='logs/' \
-  --exclude='dist/' \
-  --exclude='build/' \
-  --exclude='backups/' \
+  "${EXCLUDES[@]}" \
   ./ \
   "$SERVER:$REMOTE"
 

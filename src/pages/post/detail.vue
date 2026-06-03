@@ -26,13 +26,13 @@
         </view>
 
         <view class="price-wrap">
-          <text class="price-label">信息费</text>
+          <text class="price-label">课时费</text>
           <text class="price-value">¥{{ formatMoney(post.unlock_fee) }}</text>
         </view>
       </view>
 
-      <view class="publisher-card">
-        <view class="avatar">
+      <view class="publisher-card" @click="openAuthorProfile">
+        <view :id="authorNodeIds.avatar" class="avatar">
           <image
             v-if="authorAvatarUrl"
             class="avatar-image"
@@ -48,6 +48,7 @@
             {{ authorRoleLabel }} · 成交 {{ post.author_completed_order_count || 0 }} 单
           </text>
         </view>
+        <text class="publisher-hint">点击头像查看详细个人信息</text>
       </view>
 
       <view class="section">
@@ -80,7 +81,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from "vue";
+import { computed, getCurrentInstance, ref } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
 
 import { createFavorite, deleteFavorite, listFavorites } from "@/api/interactions";
@@ -91,13 +92,18 @@ import { getEmployerDisplayLabel } from "@/utils/employer-identity";
 import { debugImageUrl, normalizeImageUrl } from "@/utils/image-url";
 import { triggerHaptic } from "@/utils/haptics";
 import { ensurePrivacyConsent } from "@/utils/privacy-consent";
+import { measureNodes, stageSharedTransition } from "@/utils/shared-transition";
 import { buildPostTags } from "@/utils/tags";
 
+const instance = getCurrentInstance();
 const session = useSessionStore();
 const loading = ref(true);
 const post = ref(null);
 const favoritePending = ref(false);
 const intentPending = ref(false);
+const authorNodeIds = {
+  avatar: `post-detail-author-avatar-${instance?.uid || Math.random().toString(36).slice(2)}`,
+};
 
 const authorAvatarUrl = computed(() => normalizeImageUrl(post.value?.author_avatar_url, {
   label: "post-detail.author_avatar_url",
@@ -165,6 +171,48 @@ function getTagToneClass(tag) {
   return `tag--${tag?.tone || "metric"}`;
 }
 
+async function buildAuthorTransitionSource() {
+  if (!instance?.proxy) return null;
+
+  const rects = await measureNodes(instance.proxy, {
+    avatar: `#${authorNodeIds.avatar}`,
+  });
+
+  if (!rects.avatar) {
+    return null;
+  }
+
+  return {
+    avatar: rects.avatar,
+    viewport: rects.viewport,
+    avatarText: (post.value?.author_name || "匿").slice(0, 1),
+    avatarUrl: authorAvatarUrl.value,
+  };
+}
+
+async function openAuthorProfile() {
+  const authorId = Number(post.value?.author || 0);
+  if (!Number.isFinite(authorId) || authorId <= 0) return;
+
+  triggerHaptic("tap");
+  const transitionSource = await buildAuthorTransitionSource();
+  const transitionId = transitionSource
+    ? stageSharedTransition({
+        kind: "author-to-public",
+        route: "/packageProfile/public",
+        source: transitionSource,
+        meta: {
+          userId: authorId,
+        },
+      })
+    : "";
+  const query = transitionId ? `&transitionId=${encodeURIComponent(transitionId)}` : "";
+
+  uni.navigateTo({
+    url: `/packageProfile/public?id=${authorId}${query}`,
+  });
+}
+
 async function toggleFavorite() {
   if (!post.value || favoritePending.value) return;
   favoritePending.value = true;
@@ -223,13 +271,14 @@ function goBack() {
 .price-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 8rpx; }
 .price-label { font-size: 20rpx; color: #8a7ca5; }
 .price-value { font-size: 36rpx; font-weight: 700; color: var(--brand-primary-deep); }
-.publisher-card { display: flex; gap: 18rpx; margin-top: 32rpx; padding: 24rpx; border-radius: 22rpx; background: var(--brand-surface-soft); }
+.publisher-card { display: flex; align-items: center; gap: 18rpx; margin-top: 32rpx; padding: 24rpx; border-radius: 22rpx; background: var(--brand-surface-soft); }
 .avatar { width: 92rpx; height: 92rpx; border-radius: 9999rpx; display: flex; align-items: center; justify-content: center; overflow: hidden; background: linear-gradient(135deg, var(--brand-surface-strong), rgba(var(--brand-primary-rgb), 0.3)); }
 .avatar-image { width: 100%; height: 100%; }
 .avatar-text { font-size: 32rpx; font-weight: 700; color: var(--brand-primary-deep); }
-.publisher-copy { flex: 1; display: flex; flex-direction: column; gap: 10rpx; }
+.publisher-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10rpx; }
 .publisher-name { font-size: 28rpx; font-weight: 600; color: #2e1065; }
 .publisher-meta, .content, .location-line { font-size: 24rpx; color: #5b5570; line-height: 1.8; }
+.publisher-hint { flex-shrink: 0; font-size: 22rpx; color: #9ca3af; line-height: 1.5; }
 .section, .location-panel { margin-top: 32rpx; }
 .location-panel { padding: 28rpx; border-radius: 24rpx; background: linear-gradient(145deg, rgba(245, 241, 253, 0.96), rgba(255, 255, 255, 0.98)); border: 1rpx solid rgba(var(--brand-primary-rgb), 0.34); }
 .location-line.subtle { color: #6b7280; margin-top: 10rpx; }

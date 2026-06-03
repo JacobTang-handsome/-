@@ -34,7 +34,7 @@ const selectedReason = ref('contact_invalid');
 const reasons = [
   { value: 'contact_invalid', label: '联系方式无效' },
   { value: 'not_same_person', label: '非本人联系' },
-  { value: 'no_response_2h', label: '2小时内无基本回应' },
+  { value: 'no_response_72h', label: '72小时内完全不回复' },
   { value: 'identity_fake', label: '身份明显不符/虚假' },
   { value: 'demand_fake', label: '需求或服务信息严重不实' },
   { value: 'off_platform_transfer', label: '诱导私下转账' },

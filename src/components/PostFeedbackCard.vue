@@ -36,7 +36,7 @@
         <text :id="nodeIds.title" class="post-title">{{ displayTitle }}</text>
       </view>
       <view class="price-wrap title-price-wrap">
-        <text class="price-label">防欺诈保证金 / 信息服务费</text>
+        <text class="price-label">课时费</text>
         <text class="price-value">￥{{ displayPrice }}</text>
       </view>
     </view>
@@ -469,7 +469,7 @@ function getTagToneClass(tag) {
 }
 
 .card-btn.primary {
-  background: var(--brand-gradient);
+  background: var(--brand-primary-strong);
   color: #ffffff;
   box-shadow: 0 10rpx 22rpx rgba(126, 105, 171, 0.14);
 }

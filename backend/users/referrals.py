@@ -90,6 +90,9 @@ def bind_referral_code(*, user, invite_code, source='mini_program'):
     user.referred_by = inviter
     user.referred_at = timezone.now()
     user.save(update_fields=['referred_by', 'referred_at'])
+    from .coupons import issue_referral_bind_coupons
+
+    issue_referral_bind_coupons(binding)
     return binding, True, 'bound'
 
 

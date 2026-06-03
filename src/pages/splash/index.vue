@@ -24,7 +24,12 @@ import { onLoad, onUnload } from "@dcloudio/uni-app";
 import { splashBirdSrc, teacherRoleBirdSrc } from "@/constants/static-images";
 import { useSessionStore } from "@/store/session";
 import { debugImageUrl } from "@/utils/image-url";
-import { clearOnboardingState, resolveOnboardingStep, saveOnboardingState } from "@/utils/onboarding";
+import {
+  clearOnboardingState,
+  markExtendedOnboardingSeen,
+  resolveOnboardingStep,
+  saveOnboardingState,
+} from "@/utils/onboarding";
 
 const session = useSessionStore();
 const isLeaving = ref(false);
@@ -105,6 +110,9 @@ onLoad(() => {
       if (step) {
         targetUrl = `/pages/onboarding/${step}`;
         saveOnboardingState({ currentStep: step });
+        if (step === "teacher-verification" || step === "teacher-profile" || step === "employer-profile") {
+          markExtendedOnboardingSeen(me);
+        }
       } else {
         targetUrl = "/pages/index/index";
         clearOnboardingState();

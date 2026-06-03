@@ -26,12 +26,35 @@ WECHAT_BIND_TOKEN_SALT = 'users.wechat-bind'
 WECHAT_ACCESS_TOKEN_CACHE_KEY = 'users:wechat-mini-access-token'
 TENCENT_SMS_SERVICE = 'sms'
 TENCENT_SMS_ACTION = 'SendSms'
+TENCENT_SMS_ERROR_MESSAGES = {
+    'LimitExceeded.PhoneNumberDailyLimit': '该手机号今日接收验证码次数已达上限，请明天再试或更换手机号',
+    'LimitExceeded.PhoneNumberOneHourLimit': '该手机号接收验证码过于频繁，请稍后再试',
+    'LimitExceeded.PhoneNumberThirtySecondLimit': '该手机号接收验证码过于频繁，请稍后再试',
+    'LimitExceeded.PhoneNumberSameContentDailyLimit': '该手机号今日接收同类短信次数已达上限，请明天再试',
+    'LimitExceeded.PhoneNumberCountLimit': '该手机号接收验证码次数已达上限，请稍后再试',
+    'FailedOperation.TemplateParamSetNotMatchApprovedTemplate': '短信模板参数不匹配，请联系管理员检查短信模板',
+    'FailedOperation.TemplateIncorrectOrUnapproved': '短信模板未审核通过或不存在，请联系管理员处理',
+    'FailedOperation.SignatureIncorrectOrUnapproved': '短信签名未审核通过或不存在，请联系管理员处理',
+    'UnauthorizedOperation.SmsSdkAppIdVerifyFail': '短信应用配置校验失败，请联系管理员处理',
+    'FailedOperation.ContainSensitiveWord': '短信内容包含敏感词，请联系管理员处理',
+}
+
+
+def _build_sms_error(message, *, debug_detail=''):
+    detail = str(debug_detail or '').strip()
+    if settings.DEBUG and detail:
+        return f'{message}（{detail}）'
+    return message
+
+
+def _map_tencent_sms_error(code, default_message):
+    return TENCENT_SMS_ERROR_MESSAGES.get(str(code or '').strip(), default_message)
 
 
 def normalize_phone(phone):
     digits = ''.join(ch for ch in str(phone or '') if ch.isdigit())
     if len(digits) != 11 or not digits.startswith('1'):
-        raise ValueError('invalid phone number')
+        raise ValueError('手机号格式不正确')
     return digits
 
 
@@ -74,7 +97,7 @@ def _build_tencentcloud_authorization(*, payload, timestamp, host):
     secret_id = settings.TENCENT_SMS_SECRET_ID
     secret_key = settings.TENCENT_SMS_SECRET_KEY
     if not secret_id or not secret_key:
-        raise ValueError('Tencent Cloud SMS credentials are not configured.')
+        raise ValueError('短信服务配置不完整：缺少腾讯云短信密钥')
 
     canonical_request = '\n'.join(
         [
@@ -111,11 +134,11 @@ def _build_tencentcloud_authorization(*, payload, timestamp, host):
 
 def send_tencentcloud_sms(phone, code, *, purpose):
     if not settings.TENCENT_SMS_SDK_APP_ID:
-        raise ValueError('Tencent Cloud SMS app id is not configured.')
+        raise ValueError('短信服务配置不完整：缺少短信 SDK App ID')
     if not settings.TENCENT_SMS_SIGN_NAME:
-        raise ValueError('Tencent Cloud SMS sign name is not configured.')
+        raise ValueError('短信服务配置不完整：缺少短信签名')
     if not settings.TENCENT_SMS_TEMPLATE_ID:
-        raise ValueError('Tencent Cloud SMS template id is not configured.')
+        raise ValueError('短信服务配置不完整：缺少短信模板 ID')
 
     is_international = bool(getattr(settings, 'TENCENT_SMS_IS_INTERNATIONAL', False))
     if is_international:
@@ -153,18 +176,34 @@ def send_tencentcloud_sms(phone, code, *, purpose):
         data = response.json()
     except (requests.RequestException, ValueError) as exc:
         logger.exception('Tencent Cloud SMS request failed: %s', exc)
-        raise ValueError('SMS sending failed.') from exc
+        raise ValueError(_build_sms_error('短信发送失败，请稍后再试', debug_detail=str(exc))) from exc
 
     response_payload = data.get('Response') or {}
-    if response_payload.get('Error'):
+    error_payload = response_payload.get('Error') or {}
+    if error_payload:
         logger.warning('Tencent Cloud SMS returned an error: %s', response_payload)
-        raise ValueError('SMS sending failed.')
+        error_code = error_payload.get('Code', '')
+        error_message = error_payload.get('Message', '')
+        debug_detail = ' / '.join([part for part in [error_code, error_message] if part])
+        user_message = _map_tencent_sms_error(error_code, '短信发送失败，请稍后再试')
+        raise ValueError(_build_sms_error(user_message, debug_detail=debug_detail))
 
     status_set = response_payload.get('SendStatusSet') or []
     failed_statuses = [item for item in status_set if item.get('Code') and item.get('Code') != 'Ok']
     if failed_statuses:
         logger.warning('Tencent Cloud SMS send status failed: %s', failed_statuses)
-        raise ValueError('SMS sending failed.')
+        first_failed = failed_statuses[0]
+        error_code = first_failed.get('Code', '')
+        debug_detail = ' / '.join(
+            [
+                part for part in [
+                    error_code,
+                    first_failed.get('Message', ''),
+                ] if part
+            ]
+        )
+        user_message = _map_tencent_sms_error(error_code, '短信发送失败，请稍后再试')
+        raise ValueError(_build_sms_error(user_message, debug_detail=debug_detail))
 
     logger.info('Tencent Cloud SMS sent to %s for %s, request_id=%s', mask_phone(phone), purpose, response_payload.get('RequestId', ''))
 
@@ -178,7 +217,7 @@ def send_phone_verification_code(phone, code, *, purpose):
         send_tencentcloud_sms(phone, code, purpose=purpose)
         return
 
-    raise ValueError(f'unsupported sms backend: {backend}')
+    raise ValueError(f'短信服务配置错误：不支持的发送方式 {backend}')
 
 
 def issue_phone_verification_code(*, phone, purpose, metadata=None):
@@ -191,7 +230,7 @@ def issue_phone_verification_code(*, phone, purpose, metadata=None):
     )
 
     if latest and latest.last_sent_at and (now - latest.last_sent_at).total_seconds() < PHONE_CODE_RESEND_SECONDS:
-        raise ValueError('Please wait before requesting another verification code.')
+        raise ValueError('请稍后再获取验证码。')
 
     code = _generate_phone_code()
     expires_at = now + timedelta(seconds=PHONE_CODE_TTL_SECONDS)
@@ -247,16 +286,16 @@ def verify_phone_code(*, phone, purpose, code):
     )
 
     if not record or record.expires_at <= timezone.now():
-        raise ValueError('Verification code expired or not found.')
+        raise ValueError('验证码已失效或不存在，请重新获取')
 
     record.attempt_count = int(record.attempt_count or 0) + 1
     if record.attempt_count > PHONE_CODE_MAX_ATTEMPTS:
         record.save(update_fields=['attempt_count', 'updated_at'])
-        raise ValueError('Verification code attempt limit exceeded.')
+        raise ValueError('验证码输入次数过多，请重新获取')
 
     if record.code_hash != _hash_phone_code(code):
         record.save(update_fields=['attempt_count', 'updated_at'])
-        raise ValueError('Invalid verification code.')
+        raise ValueError('验证码不正确')
 
     record.consumed_at = timezone.now()
     record.save(update_fields=['attempt_count', 'consumed_at', 'updated_at'])
@@ -271,7 +310,7 @@ def ensure_phone_binding(user):
         defaults={'user': user},
     )
     if binding.user_id != user.id:
-        raise ValueError('This phone number is already bound to another account.')
+        raise ValueError('该手机号已绑定其他账号')
     return binding
 
 
@@ -283,7 +322,7 @@ def set_user_phone_binding(user, phone):
         defaults={'user': user},
     )
     if binding.user_id != user.id:
-        raise ValueError('This phone number is already bound to another account.')
+        raise ValueError('该手机号已绑定其他账号')
 
     if user.phone != normalized_phone:
         user.phone = normalized_phone
@@ -302,7 +341,7 @@ def ensure_wechat_binding(*, user, openid, unionid=''):
         },
     )
     if binding.user_id != user.id:
-        raise ValueError('This WeChat account is already bound to another account.')
+        raise ValueError('该微信已绑定其他账号')
 
     metadata = dict(binding.metadata or {})
     if unionid:
@@ -393,7 +432,7 @@ def parse_wechat_bind_token(token):
     try:
         payload = signing.loads(token, salt=WECHAT_BIND_TOKEN_SALT, max_age=WECHAT_BIND_TOKEN_TTL_SECONDS)
     except signing.BadSignature as exc:
-        raise ValueError('Invalid or expired bind token.') from exc
+        raise ValueError('绑定凭证无效或已过期，请重新发起绑定') from exc
     return payload
 
 
@@ -403,7 +442,7 @@ def get_wechat_mini_access_token():
         return cached_token
 
     if not (settings.WECHAT_MINI_APPID and settings.WECHAT_MINI_SECRET):
-        raise ValueError('WeChat Mini Program credentials are not configured.')
+        raise ValueError('微信登录暂不可用，请稍后再试')
 
     try:
         response = requests.get(
@@ -418,12 +457,12 @@ def get_wechat_mini_access_token():
         data = response.json()
     except requests.RequestException as exc:
         logger.exception('WeChat access_token request failed: %s', exc)
-        raise ValueError('WeChat access token request failed.') from exc
+        raise ValueError('微信授权服务暂时不可用，请稍后再试') from exc
 
     access_token = data.get('access_token')
     if not access_token:
         logger.warning('WeChat access_token response error: %s', data)
-        raise ValueError('WeChat access token request failed.')
+        raise ValueError('微信授权服务暂时不可用，请稍后再试')
 
     expires_in = max(int(data.get('expires_in') or 7200) - 300, 60)
     cache.set(WECHAT_ACCESS_TOKEN_CACHE_KEY, access_token, expires_in)
@@ -432,7 +471,7 @@ def get_wechat_mini_access_token():
 
 def get_wechat_phone_number(phone_code):
     if not phone_code:
-        raise ValueError('missing phone_code')
+        raise ValueError('缺少微信手机号授权，请重新获取')
 
     if settings.WECHAT_MOCK_LOGIN:
         digits = ''.join(ch for ch in str(phone_code) if ch.isdigit())
@@ -452,15 +491,15 @@ def get_wechat_phone_number(phone_code):
         data = response.json()
     except requests.RequestException as exc:
         logger.exception('WeChat getuserphonenumber request failed: %s', exc)
-        raise ValueError('WeChat phone authorization failed.') from exc
+        raise ValueError('微信手机号授权失败，请重试') from exc
 
     if data.get('errcode'):
         logger.warning('WeChat getuserphonenumber returned an error: %s', data)
-        raise ValueError('WeChat phone authorization failed.')
+        raise ValueError('微信手机号授权失败，请重试')
 
     phone_info = data.get('phone_info') or {}
     phone = phone_info.get('purePhoneNumber') or phone_info.get('phoneNumber')
     if not phone:
         logger.warning('WeChat getuserphonenumber response missed phone_info: %s', data)
-        raise ValueError('WeChat phone authorization failed.')
+        raise ValueError('微信手机号授权失败，请重试')
     return normalize_phone(phone)

@@ -1,5 +1,6 @@
 """Django settings for the my-tutor-app backend."""
 
+import json
 import os
 import platform
 from datetime import timedelta
@@ -32,6 +33,16 @@ def env_int(name: str, default: int) -> int:
 def env_list(name: str, default: str = "") -> list[str]:
     raw_value = os.environ.get(name, default)
     return [item.strip() for item in raw_value.split(",") if item.strip()]
+
+
+def env_json(name: str, default):
+    raw_value = os.environ.get(name)
+    if not raw_value:
+        return default
+    try:
+        return json.loads(raw_value)
+    except ValueError:
+        return default
 
 
 def database_config_from_url(database_url: str) -> dict:
@@ -108,6 +119,7 @@ INSTALLED_APPS = [
     "posts",
     "moderation",
     "interactions",
+    "notifications",
     "transactions",
     "payments",
     "files",
@@ -250,6 +262,65 @@ WECHAT_CONTENT_SECURITY_ENABLED = env_bool(
     bool(WECHAT_MINI_APPID and WECHAT_MINI_SECRET),
 )
 WECHAT_API_TIMEOUT_SECONDS = env_int("WECHAT_API_TIMEOUT_SECONDS", 10)
+WECHAT_SUBSCRIBE_MINIPROGRAM_STATE = os.environ.get("WECHAT_SUBSCRIBE_MINIPROGRAM_STATE", "formal").strip().lower()
+WECHAT_SUBSCRIBE_DEMAND_MATCH_TEMPLATE_ID = os.environ.get(
+    "WECHAT_SUBSCRIBE_DEMAND_MATCH_TEMPLATE_ID",
+    "8GxGP83DhOzSfzDIh6UrIef-a7n1zi1gNWcGofBLVkM",
+)
+WECHAT_SUBSCRIBE_APPLICATION_RESULT_TEMPLATE_ID = os.environ.get(
+    "WECHAT_SUBSCRIBE_APPLICATION_RESULT_TEMPLATE_ID",
+    "rhspvmA8IK0w0YBWktftC6coZ-L2q-vVu59irCC3-2E",
+)
+WECHAT_SUBSCRIBE_AUDIT_PASSED_TEMPLATE_ID = os.environ.get(
+    "WECHAT_SUBSCRIBE_AUDIT_PASSED_TEMPLATE_ID",
+    "PcF8yRyKxU3i3g5LZG691Enbk20GL1pmU8Eks9tjpDE",
+)
+WECHAT_SUBSCRIBE_ORDER_STATUS_TEMPLATE_ID = os.environ.get(
+    "WECHAT_SUBSCRIBE_ORDER_STATUS_TEMPLATE_ID",
+    "CRyNlH_cRPhpyn1Pym9y0AdRtQzj0CLFJNLle6Br4dU",
+)
+WECHAT_SUBSCRIBE_PAYMENT_RESULT_TEMPLATE_ID = os.environ.get("WECHAT_SUBSCRIBE_PAYMENT_RESULT_TEMPLATE_ID", "")
+WECHAT_SUBSCRIBE_REFUND_RESULT_TEMPLATE_ID = os.environ.get(
+    "WECHAT_SUBSCRIBE_REFUND_RESULT_TEMPLATE_ID",
+    "oLqPTkBVCSLxBZZXpPYtt45LtZAhqXvBqGlNpmibZRw",
+)
+WECHAT_SUBSCRIBE_TEMPLATE_PAGES = env_json(
+    "WECHAT_SUBSCRIBE_TEMPLATE_PAGES",
+    {
+        "demand_match": "pages/profile/matches",
+        "application_result": "pages/profile/matches",
+        "audit_passed": "pages/profile/posts",
+        "order_status": "pages/profile/matches",
+        "payment_result": "pages/profile/matches",
+        "refund_result": "pages/profile/matches",
+    },
+)
+WECHAT_SUBSCRIBE_TEMPLATE_DATA_MAPPINGS = env_json("WECHAT_SUBSCRIBE_TEMPLATE_DATA_MAPPINGS", {})
+if not WECHAT_SUBSCRIBE_TEMPLATE_DATA_MAPPINGS:
+    WECHAT_SUBSCRIBE_TEMPLATE_DATA_MAPPINGS = {
+        "demand_match": {
+            "sender": "thing8",
+            "type": "thing6",
+        },
+        "application_result": {
+            "result": "phrase1",
+            "note": "thing5",
+        },
+        "audit_passed": {
+            "result": "phrase1",
+            "review_time": "date3",
+        },
+        "order_status": {
+            "order_status": "phrase3",
+            "order_content": "thing9",
+            "payment_progress": "thing21",
+        },
+        "refund_result": {
+            "refund_amount": "amount1",
+            "refund_method": "phrase3",
+            "item_name": "thing9",
+        },
+    }
 REFERRAL_DEFAULT_COMMISSION_RATE = os.environ.get(
     "REFERRAL_DEFAULT_COMMISSION_RATE", "0.20")
 REFERRAL_MAX_COMMISSION_RATE = os.environ.get(
@@ -441,3 +512,6 @@ validate_runtime_configuration(globals())
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 USE_X_FORWARDED_HOST = True
 CSRF_TRUSTED_ORIGINS = ['https://api.ygtutor.cn', 'https://ygtutor.cn']
+FORCE_SCRIPT_NAME = os.environ.get("FORCE_SCRIPT_NAME") or None
+SESSION_COOKIE_NAME = os.environ.get("SESSION_COOKIE_NAME", "sessionid")
+CSRF_COOKIE_NAME = os.environ.get("CSRF_COOKIE_NAME", "csrftoken")

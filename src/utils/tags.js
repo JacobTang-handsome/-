@@ -215,9 +215,8 @@ export function createVerificationTag({
   if (!verified) return null;
 
   const normalizedSchool = normalizeText(school);
-  const text = normalizedSchool
-    ? `${normalizedSchool}/已认证`
-    : "学校/已认证";
+  if (!normalizedSchool) return null;
+  const text = `${normalizedSchool}/已认证`;
 
   return createTag(text, "verification", { priority });
 }

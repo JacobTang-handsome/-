@@ -92,3 +92,19 @@ Dockerfile
 
 .env.development
 backend/celerybeat-schedule
+
+# local/runtime/cache
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# local vendored packages
+backend/.vendor/
+
+# celery runtime files
+backend/celerybeat-schedule*
+
+# temp/generated files
+tmp/

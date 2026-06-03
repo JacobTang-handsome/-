@@ -52,9 +52,23 @@ export async function listMatchOrders() {
   });
 }
 
+export async function getMatchOrderDetail(orderId) {
+  return request({
+    url: `/api/v1/match-orders/${orderId}/`,
+    method: 'GET',
+  });
+}
+
 export async function payPublisherDeposit(orderId) {
   return request({
     url: `/api/v1/match-orders/${orderId}/pay-publisher-deposit/`,
+    method: 'POST',
+  });
+}
+
+export async function confirmViewerContinue(orderId) {
+  return request({
+    url: `/api/v1/match-orders/${orderId}/confirm-viewer-continue/`,
     method: 'POST',
   });
 }
@@ -66,10 +80,11 @@ export async function payCandidateDeposit(orderId) {
   });
 }
 
-export async function payInfoFee(orderId) {
+export async function payInfoFee(orderId, couponId = undefined) {
   return request({
     url: `/api/v1/match-orders/${orderId}/pay-info-fee/`,
     method: 'POST',
+    data: couponId === undefined ? {} : { coupon_id: couponId },
   });
 }
 

@@ -51,7 +51,7 @@
 
         <view class="meta-list">
           <text class="meta-item">曝光分：{{ formatScore(post.author_exposure_score) }}</text>
-          <text class="meta-item">课时费 / 信息费：¥{{ formatFee(post.unlock_fee) }}</text>
+          <text class="meta-item">课时费：¥{{ formatFee(post.unlock_fee) }}</text>
           <text class="meta-item">发布时间：{{ formatDate(post.created_at) }}</text>
         </view>
 

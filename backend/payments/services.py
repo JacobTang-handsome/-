@@ -8,6 +8,7 @@ from django.utils import timezone
 from django.conf import settings
 
 from interactions.services import create_system_message
+from notifications.services import notify_refund_result
 from posts.query import bump_post_list_cache_version
 from transactions.agreement_content import (
     ANTI_FRAUD_DEPOSIT_AGREEMENT_TYPE,
@@ -17,6 +18,8 @@ from transactions.agreement_content import (
 )
 from transactions.models import AgreementConsentRecord, ContactUnlock, MatchOrder, WalletLedger
 from transactions.services import create_wallet_ledger, record_risk_event, transition_order_status
+
+from users.coupons import bind_coupon_to_payment_order, consume_coupon_for_payment, lock_coupon_for_order, recommend_coupon_for_order
 
 from .gateways import get_wechat_pay_gateway
 from .models import PaymentCallbackLog, PaymentOrder, RefundOrder
@@ -34,7 +37,7 @@ def _fen_to_yuan_decimal(fen):
     return (Decimal(str(fen or 0)) / Decimal('100')).quantize(Decimal('0.01'))
 
 
-def create_wechat_prepay(*, order_id, actor, pay_type):
+def create_wechat_prepay(*, order_id, actor, pay_type, coupon_id=None, auto_select_coupon=True):
     with transaction.atomic():
         order = MatchOrder.objects.select_for_update().select_related(
             'publisher_user',
@@ -42,6 +45,8 @@ def create_wechat_prepay(*, order_id, actor, pay_type):
             'post',
         ).get(pk=order_id)
         amount = _validate_prepay(order=order, actor=actor, pay_type=pay_type)
+        original_amount = amount
+        coupon = None
 
         paid_exists = PaymentOrder.objects.filter(
             match_order=order,
@@ -51,11 +56,33 @@ def create_wechat_prepay(*, order_id, actor, pay_type):
         if paid_exists:
             raise ValueError('This payment has already been paid.')
 
+        if pay_type == PaymentOrder.PayType.INFO_FEE:
+            if coupon_id in {'', '0', 0}:
+                coupon_id = None
+                auto_select_coupon = False
+            if coupon_id is None and auto_select_coupon:
+                coupon_id = recommend_coupon_for_order(user=actor, order=order).get('recommended_coupon_id')
+            coupon = lock_coupon_for_order(
+                user=actor,
+                order=order,
+                coupon_id=coupon_id,
+            )
+            if coupon is not None:
+                original_amount = amount
+                amount = (original_amount * coupon.discount_rate).quantize(Decimal('0.01'))
+            PaymentOrder.objects.filter(
+                match_order=order,
+                pay_type=pay_type,
+                user=actor,
+                status=PaymentOrder.Status.PENDING,
+            ).update(status=PaymentOrder.Status.CLOSED)
+
         payment_order = PaymentOrder.objects.filter(
             match_order=order,
             pay_type=pay_type,
             user=actor,
             amount=amount,
+            coupon=coupon,
             status=PaymentOrder.Status.PENDING,
         ).order_by('-created_at').first()
         if payment_order is None:
@@ -64,9 +91,20 @@ def create_wechat_prepay(*, order_id, actor, pay_type):
                 match_order=order,
                 out_trade_no=_build_out_trade_no(order=order, pay_type=pay_type),
                 amount=amount,
+                original_amount=original_amount,
+                discount_amount=(original_amount - amount).quantize(Decimal('0.01')),
+                discount_rate=(coupon.discount_rate if coupon is not None else Decimal('1.00')),
+                coupon=coupon,
                 pay_type=pay_type,
                 status=PaymentOrder.Status.PENDING,
             )
+        elif coupon is not None:
+            payment_order.original_amount = original_amount
+            payment_order.discount_amount = (original_amount - amount).quantize(Decimal('0.01'))
+            payment_order.discount_rate = coupon.discount_rate
+            payment_order.coupon = coupon
+            payment_order.save(update_fields=['original_amount', 'discount_amount', 'discount_rate', 'coupon', 'updated_at'])
+        bind_coupon_to_payment_order(coupon=coupon, payment_order=payment_order)
 
     gateway = get_wechat_pay_gateway()
     payment_params = gateway.create_jsapi_prepay(
@@ -77,6 +115,10 @@ def create_wechat_prepay(*, order_id, actor, pay_type):
         'payment_order_id': payment_order.id,
         'out_trade_no': payment_order.out_trade_no,
         'amount': str(payment_order.amount),
+        'original_amount': str(payment_order.original_amount),
+        'discount_amount': str(payment_order.discount_amount),
+        'discount_rate': str(payment_order.discount_rate),
+        'coupon_id': payment_order.coupon_id,
         'pay_type': payment_order.pay_type,
         'payment_params': payment_params,
     }
@@ -134,6 +176,7 @@ def handle_wechat_payment_notify(*, body, headers):
                     'updated_at',
                 ]
             )
+            consume_coupon_for_payment(payment_order=payment_order)
             _apply_paid_payment_locked(order=order, payment_order=payment_order)
 
         log.processed = True
@@ -239,7 +282,11 @@ def _validate_prepay(*, order, actor, pay_type):
     if pay_type == PaymentOrder.PayType.PUBLISHER_DEPOSIT:
         if actor.id != order.publisher_user_id:
             raise ValueError('Only the publisher can pay the publisher deposit.')
-        if order.status != MatchOrder.Status.AWAITING_PUBLISHER_DEPOSIT:
+        if order.status not in {
+            MatchOrder.Status.PAYMENT_PENDING,
+            MatchOrder.Status.VIEWER_DEPOSIT_PAID,
+            MatchOrder.Status.AWAITING_PUBLISHER_DEPOSIT,
+        }:
             raise ValueError('This order is not waiting for the publisher deposit.')
         if not _has_latest_consent(ANTI_FRAUD_DEPOSIT_AGREEMENT_TYPE, ANTI_FRAUD_DEPOSIT_AGREEMENT_VERSION):
             raise ValueError('Anti-fraud deposit agreement consent is required before paying deposit.')
@@ -248,10 +295,12 @@ def _validate_prepay(*, order, actor, pay_type):
     if pay_type == PaymentOrder.PayType.CANDIDATE_DEPOSIT:
         if actor.id != order.candidate_user_id:
             raise ValueError('Only the candidate can pay the candidate deposit.')
-        if order.status != MatchOrder.Status.AWAITING_CANDIDATE_DEPOSIT:
+        if order.status not in {
+            MatchOrder.Status.PAYMENT_PENDING,
+            MatchOrder.Status.PUBLISHER_DEPOSIT_PAID,
+            MatchOrder.Status.AWAITING_CANDIDATE_DEPOSIT,
+        }:
             raise ValueError('This order is not waiting for the candidate deposit.')
-        if not order.publisher_deposit_paid_at:
-            raise ValueError('The publisher deposit must be paid first.')
         if not _has_latest_consent(ANTI_FRAUD_DEPOSIT_AGREEMENT_TYPE, ANTI_FRAUD_DEPOSIT_AGREEMENT_VERSION):
             raise ValueError('Anti-fraud deposit agreement consent is required before paying deposit.')
         return _amount_for_pay_type(order, PaymentOrder.PayType.CANDIDATE_DEPOSIT).quantize(Decimal('0.01'))
@@ -302,20 +351,6 @@ def _apply_paid_payment_locked(*, order, payment_order):
             return
         order.publisher_deposit_paid_at = now
         order.save(update_fields=['publisher_deposit_paid_at', 'updated_at'])
-        transition_order_status(
-            order=order,
-            to_status=MatchOrder.Status.PUBLISHER_DEPOSIT_PAID,
-            actor_user=payment_order.user,
-            reason='publisher_deposit_paid',
-            metadata={'payment_order_id': payment_order.id},
-        )
-        transition_order_status(
-            order=order,
-            to_status=MatchOrder.Status.AWAITING_CANDIDATE_DEPOSIT,
-            actor_user=payment_order.user,
-            reason='awaiting_viewer_deposit',
-            metadata={'payment_order_id': payment_order.id},
-        )
         _create_unique_ledger(
             order=order,
             user=payment_order.user,
@@ -324,35 +359,61 @@ def _apply_paid_payment_locked(*, order, payment_order):
             description='Publisher deposit paid via WeChat Pay and locked.',
             metadata=metadata,
         )
-        create_system_message(
-            recipient=order.publisher_user,
-            title='发布方防欺诈保证金已支付',
-            content='你的防欺诈保证金已通过微信支付完成，请等待联系方支付防欺诈保证金。',
-        )
-        create_system_message(
-            recipient=order.candidate_user,
-            title='请支付防欺诈保证金',
-            content='发布方已支付防欺诈保证金，请支付你的防欺诈保证金。',
-        )
+        if order.candidate_deposit_paid_at:
+            transition_order_status(
+                order=order,
+                to_status=MatchOrder.Status.DEPOSITS_PAID,
+                actor_user=payment_order.user,
+                reason='publisher_deposit_paid_complete_deposits',
+                metadata={'payment_order_id': payment_order.id},
+            )
+            transition_order_status(
+                order=order,
+                to_status=MatchOrder.Status.INFO_FEE_PENDING,
+                actor_user=payment_order.user,
+                reason='awaiting_info_fee',
+                metadata={'payment_order_id': payment_order.id},
+            )
+            create_system_message(
+                recipient=order.publisher_user,
+                title='双方防欺诈保证金已完成',
+                content='双方防欺诈保证金已支付完成，等待浏览联系方支付信息服务费后释放联系方式。',
+            )
+            create_system_message(
+                recipient=order.candidate_user,
+                title='请支付信息服务费',
+                content='双方防欺诈保证金已完成，请支付信息服务费以释放联系方式。',
+            )
+        else:
+            transition_order_status(
+                order=order,
+                to_status=MatchOrder.Status.PUBLISHER_DEPOSIT_PAID,
+                actor_user=payment_order.user,
+                reason='publisher_deposit_paid',
+                metadata={'payment_order_id': payment_order.id},
+            )
+            transition_order_status(
+                order=order,
+                to_status=MatchOrder.Status.AWAITING_CANDIDATE_DEPOSIT,
+                actor_user=payment_order.user,
+                reason='awaiting_viewer_deposit',
+                metadata={'payment_order_id': payment_order.id},
+            )
+            create_system_message(
+                recipient=order.publisher_user,
+                title='发布方防欺诈保证金已支付',
+                content='你的防欺诈保证金已通过微信支付完成，请等待联系方支付防欺诈保证金。',
+            )
+            create_system_message(
+                recipient=order.candidate_user,
+                title='请支付防欺诈保证金',
+                content='发布方已支付防欺诈保证金，请支付你的防欺诈保证金。',
+            )
     elif payment_order.pay_type == PaymentOrder.PayType.CANDIDATE_DEPOSIT:
         if order.candidate_deposit_paid_at:
             return
         order.candidate_deposit_paid_at = now
         order.save(update_fields=['candidate_deposit_paid_at', 'updated_at'])
-        transition_order_status(
-            order=order,
-            to_status=MatchOrder.Status.DEPOSITS_PAID,
-            actor_user=payment_order.user,
-            reason='candidate_deposit_paid',
-            metadata={'payment_order_id': payment_order.id},
-        )
-        transition_order_status(
-            order=order,
-            to_status=MatchOrder.Status.INFO_FEE_PENDING,
-            actor_user=payment_order.user,
-            reason='awaiting_info_fee',
-            metadata={'payment_order_id': payment_order.id},
-        )
         _create_unique_ledger(
             order=order,
             user=payment_order.user,
@@ -361,16 +422,56 @@ def _apply_paid_payment_locked(*, order, payment_order):
             description='Candidate deposit paid via WeChat Pay and contact details unlocked.',
             metadata=metadata,
         )
-        create_system_message(
-            recipient=order.publisher_user,
-            title='双方防欺诈保证金已完成',
-            content='双方防欺诈保证金已支付完成，等待浏览联系方支付信息服务费后释放联系方式。',
-        )
-        create_system_message(
-            recipient=order.candidate_user,
-            title='请支付信息服务费',
-            content='双方防欺诈保证金已完成，请支付29.9元信息服务费以释放联系方式。',
-        )
+        if order.publisher_deposit_paid_at:
+            transition_order_status(
+                order=order,
+                to_status=MatchOrder.Status.DEPOSITS_PAID,
+                actor_user=payment_order.user,
+                reason='candidate_deposit_paid_complete_deposits',
+                metadata={'payment_order_id': payment_order.id},
+            )
+            transition_order_status(
+                order=order,
+                to_status=MatchOrder.Status.INFO_FEE_PENDING,
+                actor_user=payment_order.user,
+                reason='awaiting_info_fee',
+                metadata={'payment_order_id': payment_order.id},
+            )
+            create_system_message(
+                recipient=order.publisher_user,
+                title='双方防欺诈保证金已完成',
+                content='双方防欺诈保证金已支付完成，等待浏览联系方支付信息服务费后释放联系方式。',
+            )
+            create_system_message(
+                recipient=order.candidate_user,
+                title='请支付信息服务费',
+                content='双方防欺诈保证金已完成，请支付信息服务费以释放联系方式。',
+            )
+        else:
+            transition_order_status(
+                order=order,
+                to_status=MatchOrder.Status.VIEWER_DEPOSIT_PAID,
+                actor_user=payment_order.user,
+                reason='candidate_deposit_paid',
+                metadata={'payment_order_id': payment_order.id},
+            )
+            transition_order_status(
+                order=order,
+                to_status=MatchOrder.Status.AWAITING_PUBLISHER_DEPOSIT,
+                actor_user=payment_order.user,
+                reason='awaiting_publisher_deposit',
+                metadata={'payment_order_id': payment_order.id},
+            )
+            create_system_message(
+                recipient=order.publisher_user,
+                title='请支付防欺诈保证金',
+                content='联系方已支付防欺诈保证金，请支付你的防欺诈保证金。',
+            )
+            create_system_message(
+                recipient=order.candidate_user,
+                title='联系方防欺诈保证金已支付',
+                content='你的防欺诈保证金已通过微信支付完成，请等待发布方支付防欺诈保证金。',
+            )
     elif payment_order.pay_type == PaymentOrder.PayType.INFO_FEE:
         if order.info_fee_paid_at:
             return
@@ -419,7 +520,7 @@ def _apply_paid_payment_locked(*, order, payment_order):
         create_wallet_ledger(
             user=payment_order.user,
             order=order,
-            entry_type=WalletLedger.EntryType.CANDIDATE_DEPOSIT_BURN,
+            entry_type=WalletLedger.EntryType.INFO_FEE_PAID,
             amount=payment_order.amount,
             description='Information service fee paid by viewer.',
             metadata=metadata,
@@ -473,6 +574,13 @@ def _write_refund_ledger(*, order, payment_order, refund_order):
             'wechat_refund_id': refund_order.wechat_refund_id,
             'refund_status': refund_order.status,
         },
+    )
+    notify_refund_result(
+        order=order,
+        recipient=payment_order.user,
+        refund_amount=refund_order.amount,
+        refund_method='原路退回',
+        item_name=getattr(order.post, 'subject', ''),
     )
 
 

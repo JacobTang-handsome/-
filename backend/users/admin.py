@@ -1,6 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from .admin_audit import create_admin_audit_log
@@ -13,6 +14,7 @@ from .models import (
     ReferralProfile,
     TeacherScoreRefreshJob,
     UserLoginBinding,
+    UserCoupon,
 )
 
 
@@ -179,6 +181,16 @@ class InvitationBindingAdmin(admin.ModelAdmin):
         return False
 
 
+@admin.register(UserCoupon)
+class UserCouponAdmin(admin.ModelAdmin):
+    list_display = ('id', 'user', 'coupon_kind', 'status', 'source_type', 'expires_at', 'used_at', 'issued_at')
+    list_filter = ('coupon_kind', 'status', 'scope', 'source_type')
+    search_fields = ('user__phone', 'user__nickname', 'user__wechat_openid', 'source_ref', 'grant_note')
+    raw_id_fields = ('user', 'related_inviter', 'related_invitee', 'related_order', 'applied_order', 'applied_payment_order')
+    readonly_fields = ('issued_at', 'valid_from', 'expires_at', 'used_at', 'revoked_at', 'locked_at', 'created_at', 'updated_at')
+    list_per_page = 20
+
+
 @admin.register(AdminAuditLog)
 class AdminAuditLogAdmin(admin.ModelAdmin):
     list_display = ('id', 'actor', 'content_type', 'object_id', 'action_type', 'created_at')
@@ -243,7 +255,7 @@ class PlatformSettingsAdmin(admin.ModelAdmin):
     def changelist_view(self, request, extra_context=None):
         obj = PlatformSettings.objects.order_by('singleton_key').first()
         if obj:
-            return redirect(f'/admin/users/platformsettings/{obj.id}/change/')
+            return redirect(reverse('admin:users_platformsettings_change', args=[obj.id]))
         return super().changelist_view(request, extra_context=extra_context)
 
 

@@ -1,6 +1,8 @@
 import base64
 import json
+import logging
 import secrets
+import sys
 import time
 from decimal import Decimal
 
@@ -14,6 +16,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 
 WECHAT_PAY_API_BASE = 'https://api.mch.weixin.qq.com'
+logger = logging.getLogger(__name__)
 
 
 class WechatPayGateway:
@@ -111,6 +114,13 @@ class WechatPayGateway:
             timeout=settings.WECHAT_API_TIMEOUT_SECONDS,
         )
         if response.status_code >= 400:
+            logger.warning(
+                'WeChat Pay API error path=%s status=%s body=%s response=%s',
+                path,
+                response.status_code,
+                body_text,
+                response.text,
+            )
             raise ValueError(f'WeChat Pay API error {response.status_code}: {response.text}')
         return response.json()
 
@@ -296,6 +306,9 @@ def _header(headers, name):
 
 
 def get_wechat_pay_gateway():
+    # Force mock gateway for Django test runner to avoid external payment dependencies.
+    if 'test' in sys.argv:
+        return MockWechatPayGateway()
     pay_mode = getattr(settings, 'WECHAT_PAY_MODE', 'mock')
     if pay_mode == 'mock':
         return MockWechatPayGateway()

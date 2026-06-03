@@ -62,7 +62,7 @@
       <button class="primary-btn feedback-button" :disabled="submitting" @click="submit">
         {{ submitting ? "处理中..." : "下一步" }}
       </button>
-      <button class="text-btn feedback-button" :disabled="submitting" @click="goBack">
+      <button class="secondary-btn feedback-button" :disabled="submitting" @click="goBack">
         上一步
       </button>
     </view>
@@ -235,7 +235,7 @@ export default {
     },
     goBack() {
       saveOnboardingState({ phone: this.normalizePhone(), currentStep: "identity" });
-      uni.navigateBack();
+      uni.redirectTo({ url: "/pages/onboarding/identity" });
     },
   },
 };
@@ -375,9 +375,13 @@ export default {
   font-size: 28rpx;
 }
 
-.text-btn {
+.secondary-btn {
   margin-top: 20rpx;
+  padding: 24rpx;
+  border-radius: 20rpx;
+  border: 2rpx solid var(--brand-primary-strong);
+  background: #ffffff;
   color: var(--brand-primary-strong);
-  font-size: 25rpx;
+  font-size: 28rpx;
 }
 </style>

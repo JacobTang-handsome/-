@@ -174,7 +174,7 @@
         </view>
 
         <view class="field">
-          <text class="label">信息费</text>
+          <text class="label">课时费</text>
           <input
             v-model="form.unlock_fee"
             type="number"
@@ -207,10 +207,12 @@
 import { computed, onMounted, ref } from "vue";
 
 import { createPost, deactivatePost, getPost, updatePost } from "@/api/posts";
+import { SUBSCRIBE_TEMPLATE_KEYS } from "@/config/subscribe-message";
 import { getMyProfile, getMyResume } from "@/api/profiles";
 import { useSessionStore } from "@/store/session";
 import { getEmployerRoleLabel } from "@/utils/employer-identity";
 import { triggerHaptic } from "@/utils/haptics";
+import { requestSceneSubscribeMessage } from "@/utils/subscribe-message";
 import { buildPostTags } from "@/utils/tags";
 import {
   buildRegionText,
@@ -324,7 +326,11 @@ const editorPreviewTags = computed(() => buildPostTags({
   goal_text: autoGoalText.value,
   show_verification_tag: form.value.show_verification_tag,
   author_is_student_verified: isTeacherVerified.value,
-  author_school: resumeSource.value?.school || "",
+  author_school:
+    profileSource.value?.verified_school_name
+    || profileSource.value?.student_verification?.school_name
+    || resumeSource.value?.school
+    || "",
 }, { max: 5 }));
 
 onMounted(async () => {
@@ -529,6 +535,10 @@ async function submitForm() {
       uni.showToast({ title: "帖子已更新", icon: "success" });
     } else {
       await createPost(payload);
+      await requestSceneSubscribeMessage({
+        scene: "post_publish",
+        templateKeys: [SUBSCRIBE_TEMPLATE_KEYS.DEMAND_MATCH],
+      });
       triggerHaptic("success");
       uni.showToast({
         title: platformSettings.value.require_post_review ? "帖子已提交审核" : "帖子已发布",

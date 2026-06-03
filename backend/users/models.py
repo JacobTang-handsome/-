@@ -215,6 +215,113 @@ class InvitationBinding(models.Model):
         return f'invitation:{self.inviter_id}->{self.invitee_id}'
 
 
+class UserCoupon(models.Model):
+    class CouponKind(models.TextChoices):
+        FREE = 'free', '全免券'
+        HALF = 'half', '五折券'
+        TWENTY_OFF = 'twenty_off', '八折券'
+
+    class Scope(models.TextChoices):
+        INFO_FEE = 'info_fee', '信息服务费'
+
+    class Status(models.TextChoices):
+        UNUSED = 'unused', '未使用'
+        LOCKED = 'locked', '已锁定'
+        USED = 'used', '已使用'
+        EXPIRED = 'expired', '已过期'
+        REVOKED = 'revoked', '已作废'
+
+    class SourceType(models.TextChoices):
+        SYSTEM_FIRST_100_FREE = 'system_first_100_free', '历史前100全免券'
+        REFERRAL_BIND_INVITER_20OFF = 'referral_bind_inviter_20off', '邀请人绑定八折券'
+        REFERRAL_BIND_INVITEE_50OFF = 'referral_bind_invitee_50off', '被邀请人绑定五折券'
+        REFERRAL_FIRST_ORDER_INVITER_50OFF = 'referral_first_order_inviter_50off', '邀请人首单成交五折券'
+        ADMIN_GRANT = 'admin_grant', '后台派券'
+
+    user = models.ForeignKey(
+        'users.CustomUser',
+        on_delete=models.CASCADE,
+        related_name='coupons',
+        db_index=True,
+        verbose_name='用户',
+    )
+    coupon_kind = models.CharField(max_length=24, choices=CouponKind.choices, db_index=True, verbose_name='券种')
+    title = models.CharField(max_length=80, default='', verbose_name='券标题')
+    discount_rate = models.DecimalField(max_digits=4, decimal_places=2, verbose_name='支付比例')
+    scope = models.CharField(max_length=20, choices=Scope.choices, default=Scope.INFO_FEE, db_index=True, verbose_name='适用范围')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.UNUSED, db_index=True, verbose_name='状态')
+    source_type = models.CharField(max_length=50, choices=SourceType.choices, db_index=True, verbose_name='来源类型')
+    source_ref = models.CharField(max_length=80, default='', verbose_name='来源幂等标识')
+    grant_note = models.CharField(max_length=255, blank=True, default='', verbose_name='发放备注')
+    issued_at = models.DateTimeField(auto_now_add=True, db_index=True, verbose_name='发放时间')
+    valid_from = models.DateTimeField(db_index=True, verbose_name='生效时间')
+    expires_at = models.DateTimeField(db_index=True, verbose_name='过期时间')
+    used_at = models.DateTimeField(null=True, blank=True, verbose_name='使用时间')
+    revoked_at = models.DateTimeField(null=True, blank=True, verbose_name='作废时间')
+    locked_at = models.DateTimeField(null=True, blank=True, verbose_name='锁定时间')
+    related_inviter = models.ForeignKey(
+        'users.CustomUser',
+        on_delete=models.SET_NULL,
+        related_name='coupon_related_inviter_set',
+        null=True,
+        blank=True,
+        verbose_name='关联邀请人',
+    )
+    related_invitee = models.ForeignKey(
+        'users.CustomUser',
+        on_delete=models.SET_NULL,
+        related_name='coupon_related_invitee_set',
+        null=True,
+        blank=True,
+        verbose_name='关联被邀请人',
+    )
+    related_order = models.ForeignKey(
+        'transactions.MatchOrder',
+        on_delete=models.SET_NULL,
+        related_name='coupon_records',
+        null=True,
+        blank=True,
+        verbose_name='关联订单',
+    )
+    applied_order = models.ForeignKey(
+        'transactions.MatchOrder',
+        on_delete=models.SET_NULL,
+        related_name='applied_coupons',
+        null=True,
+        blank=True,
+        verbose_name='使用订单',
+    )
+    applied_payment_order = models.ForeignKey(
+        'payments.PaymentOrder',
+        on_delete=models.SET_NULL,
+        related_name='applied_coupons',
+        null=True,
+        blank=True,
+        verbose_name='关联支付单',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
+
+    class Meta:
+        db_table = 'users_user_coupon'
+        ordering = ['-issued_at', '-id']
+        verbose_name = '用户优惠券'
+        verbose_name_plural = '用户优惠券'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'source_type', 'source_ref'],
+                name='uniq_user_coupon_source_ref',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['user', 'status', 'expires_at'], name='usercoupon_user_status_exp'),
+            models.Index(fields=['scope', 'status', 'expires_at'], name='usercoupon_scope_status_exp'),
+        ]
+
+    def __str__(self):
+        return f'coupon:{self.user_id}:{self.coupon_kind}:{self.status}'
+
+
 class TeacherScoreRefreshJob(models.Model):
     class Status(models.TextChoices):
         PENDING = 'pending', '待处理'

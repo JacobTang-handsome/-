@@ -9,6 +9,7 @@ from rest_framework.response import Response
 
 from interactions.services import create_system_message
 from moderation.services import attach_object_id, moderate_text_fields, record_decision
+from notifications.services import notify_application_result, notify_hire_intent_created
 from posts.models import Post
 from posts.query import annotate_post_queryset, bump_post_list_cache_version
 from users.platform import get_platform_settings
@@ -35,6 +36,7 @@ from .serializers import (
 from .services import (
     ACTIVE_ORDER_STATUSES,
     assert_daily_action_limit,
+    confirm_viewer_continue,
     confirm_fail,
     confirm_success,
     is_teacher_temporarily_frozen,
@@ -52,6 +54,34 @@ from .services import (
 RESULT_FEEDBACK_CHOICES = {'contacted', 'not_cooperate', 'cooperated'}
 POSITIVE_TAGS = {'沟通顺畅', '回应及时', '信息真实', '礼貌专业', '配合度高'}
 NEGATIVE_TAGS = {'响应慢', '信息不符', '沟通困难', '临时变更', '体验一般'}
+EFFECTIVE_CONTACT_FAILED_COMPLAINT_TYPES = {
+    OrderComplaint.ComplaintType.CONTACT_INVALID,
+    OrderComplaint.ComplaintType.NOT_SAME_PERSON,
+    OrderComplaint.ComplaintType.NO_RESPONSE_72H,
+    OrderComplaint.ComplaintType.IDENTITY_FAKE,
+    OrderComplaint.ComplaintType.DEMAND_FAKE,
+    OrderComplaint.ComplaintType.OFF_PLATFORM_TRANSFER,
+    OrderComplaint.ComplaintType.HARASS_THREAT,
+    OrderComplaint.ComplaintType.CONTACT_EXCHANGED_BEFORE_PAY,
+}
+COMPLAINT_RESOLUTION_TO_STATUS = {
+    'valid': OrderComplaint.Status.RESOLVED_VALID,
+    'invalid': OrderComplaint.Status.RESOLVED_INVALID,
+    'both_fault': OrderComplaint.Status.RESOLVED_BOTH_FAULT,
+    'unable_to_determine': OrderComplaint.Status.RESOLVED_UNABLE_TO_DETERMINE,
+}
+COMPLAINT_RESOLUTION_TO_ORDER_STATUS = {
+    'valid': MatchOrder.Status.COMPLAINT_RESOLVED_VALID,
+    'invalid': MatchOrder.Status.COMPLAINT_RESOLVED_INVALID,
+    'both_fault': MatchOrder.Status.COMPLAINT_RESOLVED_BOTH_FAULT,
+    'unable_to_determine': MatchOrder.Status.COMPLAINT_RESOLVED_UNABLE_TO_DETERMINE,
+}
+COMPLAINT_RESOLUTION_LABEL = {
+    'valid': '投诉成立',
+    'invalid': '投诉不成立',
+    'both_fault': '双方均违规',
+    'unable_to_determine': '无法认定',
+}
 
 
 def _notify_phase10(*, recipient, title, content):
@@ -189,6 +219,7 @@ class HireIntentViewSet(viewsets.ModelViewSet):
             title='收到新的申请',
             content=f'你的帖子《{post.subject}》收到了新的候选人申请。',
         )
+        notify_hire_intent_created(intent=intent)
         touch_user_activity(request.user)
         return Response(self.get_serializer(intent).data, status=status.HTTP_201_CREATED)
 
@@ -214,6 +245,7 @@ class HireIntentViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'Only available intents can be rejected.'}, status=status.HTTP_400_BAD_REQUEST)
         intent.status = HireIntent.Status.REJECTED
         intent.save(update_fields=['status', 'updated_at'])
+        notify_application_result(intent=intent, accepted=False, note='发布方未通过本次合作申请。')
         bump_post_list_cache_version()
         return Response(self.get_serializer(intent).data)
 
@@ -255,6 +287,17 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
             .prefetch_related(
                 annotated_post_prefetch(self.request.user),
                 annotated_intent_post_prefetch(self.request.user),
+                Prefetch(
+                    'complaints',
+                    queryset=OrderComplaint.objects.select_related(
+                        'submitter',
+                        'submitter__profile',
+                        'submitter__resume',
+                        'target_user',
+                        'target_user__profile',
+                        'target_user__resume',
+                    ).order_by('-created_at'),
+                ),
             )
             .filter(Q(publisher_user=self.request.user) | Q(candidate_user=self.request.user))
         )
@@ -270,6 +313,18 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(payload)
+
+    @action(detail=True, methods=['post'], url_path='confirm-viewer-continue')
+    def confirm_viewer_continue(self, request, pk=None):
+        order = self.get_object()
+        restriction = _get_active_restriction(request.user)
+        if restriction:
+            return Response({'detail': _restriction_block_message(restriction)}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            order = confirm_viewer_continue(order=order, actor=request.user, request=request)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(order).data)
 
     @action(detail=True, methods=['post'], url_path='pay-candidate-deposit')
     def pay_candidate_deposit(self, request, pk=None):
@@ -289,8 +344,16 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
         restriction = _get_active_restriction(request.user)
         if restriction:
             return Response({'detail': _restriction_block_message(restriction)}, status=status.HTTP_403_FORBIDDEN)
+        raw_data = request.data if isinstance(request.data, dict) else {}
+        has_coupon_id = 'coupon_id' in raw_data
         try:
-            payload = pay_info_fee(order=order, actor=request.user, request=request)
+            payload = pay_info_fee(
+                order=order,
+                actor=request.user,
+                request=request,
+                coupon_id=raw_data.get('coupon_id') if has_coupon_id else None,
+                auto_select_coupon=not has_coupon_id,
+            )
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(payload)
@@ -423,7 +486,6 @@ class MatchOrderViewSet(viewsets.ReadOnlyModelViewSet):
             {
                 'complaint_type': serializer.validated_data.get('complaint_type', ''),
                 'reason': serializer.validated_data.get('reason', ''),
-                'evidence_urls': serializer.validated_data.get('evidence_urls', []),
             },
             content_type='order_complaint',
             strict=False,
@@ -592,6 +654,84 @@ class OrderComplaintViewSet(viewsets.ModelViewSet):
             | Q(order__candidate_user=self.request.user)
         ).distinct()
 
+    def _resolve_value_from_request(self, request):
+        raw_resolution = str(request.data.get('resolution', '')).strip()
+        if raw_resolution:
+            return raw_resolution
+        return 'valid' if bool(request.data.get('approved')) else 'invalid'
+
+    def _refund_deposit_for_user(self, *, order, user_id, reason):
+        from payments.models import PaymentOrder
+        from payments.services import create_deposit_refund
+
+        if user_id == order.publisher_user_id:
+            create_deposit_refund(order=order, pay_type=PaymentOrder.PayType.PUBLISHER_DEPOSIT, reason=reason)
+        elif user_id == order.candidate_user_id:
+            create_deposit_refund(order=order, pay_type=PaymentOrder.PayType.CANDIDATE_DEPOSIT, reason=reason)
+
+    def _refund_both_deposits(self, *, order, reason):
+        self._refund_deposit_for_user(order=order, user_id=order.publisher_user_id, reason=reason)
+        self._refund_deposit_for_user(order=order, user_id=order.candidate_user_id, reason=reason)
+
+    def _refund_info_fee_if_needed(self, *, complaint, reason):
+        from payments.models import PaymentOrder
+        from payments.services import create_payment_refund
+
+        if complaint.complaint_type not in EFFECTIVE_CONTACT_FAILED_COMPLAINT_TYPES:
+            return
+        create_payment_refund(order=complaint.order, pay_type=PaymentOrder.PayType.INFO_FEE, reason=reason)
+
+    def _apply_complaint_restriction(self, *, complaint, offender, actor_user):
+        if not offender:
+            return
+
+        if complaint.complaint_type == OrderComplaint.ComplaintType.HARASS_THREAT:
+            restriction_type = AccountRestriction.RestrictionType.BANNED
+            reason = '骚扰、辱骂或威胁，投诉成立'
+        elif complaint.complaint_type == OrderComplaint.ComplaintType.CONTACT_EXCHANGED_BEFORE_PAY:
+            restriction_type = AccountRestriction.RestrictionType.CONTACT_LIMIT
+            reason = '付款前交换联系方式，投诉成立'
+        elif complaint.complaint_type in {
+            OrderComplaint.ComplaintType.CONTACT_INVALID,
+            OrderComplaint.ComplaintType.NOT_SAME_PERSON,
+            OrderComplaint.ComplaintType.NO_RESPONSE_72H,
+            OrderComplaint.ComplaintType.IDENTITY_FAKE,
+            OrderComplaint.ComplaintType.DEMAND_FAKE,
+            OrderComplaint.ComplaintType.OFF_PLATFORM_TRANSFER,
+        }:
+            restriction_type = AccountRestriction.RestrictionType.SUSPENDED
+            reason = '严重违规，投诉成立'
+        else:
+            restriction_type = AccountRestriction.RestrictionType.WARNING
+            reason = '投诉成立，已记录违规'
+
+        restriction, created = AccountRestriction.objects.get_or_create(
+            user=offender,
+            order=complaint.order,
+            complaint=complaint,
+            restriction_type=restriction_type,
+            source_type=AccountRestriction.SourceType.COMPLAINT,
+            defaults={
+                'reason': reason,
+                'metadata': {
+                    'complaint_id': complaint.id,
+                    'complaint_type': complaint.complaint_type,
+                    'actor_user_id': actor_user.id if actor_user else None,
+                },
+            },
+        )
+        if created:
+            record_risk_event(
+                user=offender,
+                order=complaint.order,
+                event_type=RiskEvent.EventType.ACCOUNT_RESTRICTION_APPLIED,
+                metadata={'complaint_id': complaint.id, 'restriction': restriction.restriction_type},
+            )
+
+        offender.manual_review_required = True
+        offender.manual_review_reason = reason
+        offender.save(update_fields=['manual_review_required', 'manual_review_reason'])
+
     def _apply_phase8_resolution_actions(self, *, complaint, actor_user):
         if complaint.penalty_finalized_at:
             return
@@ -602,6 +742,36 @@ class OrderComplaintViewSet(viewsets.ModelViewSet):
         complainant = complaint.submitter
 
         if complaint.status == OrderComplaint.Status.RESOLVED_INVALID:
+            self._refund_both_deposits(order=order, reason='complaint_invalid_deposit_refund')
+            complaint.penalty_finalized_at = now
+            complaint.save(update_fields=['penalty_finalized_at', 'updated_at'])
+            return
+
+        if complaint.status == OrderComplaint.Status.RESOLVED_UNABLE_TO_DETERMINE:
+            self._refund_both_deposits(order=order, reason='complaint_undetermined_deposit_refund')
+            complaint.penalty_finalized_at = now
+            complaint.save(update_fields=['penalty_finalized_at', 'updated_at'])
+            return
+
+        if complaint.status == OrderComplaint.Status.RESOLVED_BOTH_FAULT:
+            self._apply_complaint_restriction(complaint=complaint, offender=offender, actor_user=actor_user)
+            self._refund_info_fee_if_needed(complaint=complaint, reason='complaint_both_fault_info_fee_refund')
+            if complainant:
+                AccountRestriction.objects.get_or_create(
+                    user=complainant,
+                    order=order,
+                    complaint=complaint,
+                    restriction_type=AccountRestriction.RestrictionType.WARNING,
+                    source_type=AccountRestriction.SourceType.COMPLAINT,
+                    defaults={
+                        'reason': '双方均存在违规，已记录警告',
+                        'metadata': {
+                            'complaint_id': complaint.id,
+                            'side': 'submitter',
+                            'actor_user_id': actor_user.id if actor_user else None,
+                        },
+                    },
+                )
             complaint.penalty_finalized_at = now
             complaint.save(update_fields=['penalty_finalized_at', 'updated_at'])
             return
@@ -611,50 +781,24 @@ class OrderComplaintViewSet(viewsets.ModelViewSet):
         if not offender or not complainant:
             return
 
-        from payments.models import PaymentOrder
-        from payments.services import create_deposit_refund, create_payment_refund
-
+        self._apply_complaint_restriction(complaint=complaint, offender=offender, actor_user=actor_user)
         if complaint.complaint_type == OrderComplaint.ComplaintType.CONTACT_EXCHANGED_BEFORE_PAY:
-            AccountRestriction.objects.get_or_create(
-                user=offender,
-                order=order,
-                complaint=complaint,
-                restriction_type=AccountRestriction.RestrictionType.CONTACT_LIMIT,
-                source_type=AccountRestriction.SourceType.COMPLAINT,
-                defaults={
-                    'reason': '付款前交换联系方式，投诉成立首次处罚',
-                    'metadata': {'complaint_id': complaint.id, 'rule': 'contact_exchanged_before_pay_first_valid'},
-                },
-            )
             record_risk_event(
                 user=offender,
                 order=order,
                 event_type=RiskEvent.EventType.CONTACT_EXCHANGED_BEFORE_PAY_CONFIRMED,
                 metadata={'complaint_id': complaint.id},
             )
-            record_risk_event(
-                user=offender,
-                order=order,
-                event_type=RiskEvent.EventType.ACCOUNT_RESTRICTION_APPLIED,
-                metadata={'complaint_id': complaint.id, 'restriction': AccountRestriction.RestrictionType.CONTACT_LIMIT},
-            )
+        record_risk_event(
+            user=offender,
+            order=order,
+            event_type=RiskEvent.EventType.COMPLAINT_VALIDATED,
+            metadata={'complaint_id': complaint.id, 'complaint_type': complaint.complaint_type},
+        )
 
-            if complainant.id == order.publisher_user_id:
-                create_deposit_refund(order=order, pay_type=PaymentOrder.PayType.PUBLISHER_DEPOSIT, reason='complaint_valid_refund_innocent')
-            if complainant.id == order.candidate_user_id:
-                create_deposit_refund(order=order, pay_type=PaymentOrder.PayType.CANDIDATE_DEPOSIT, reason='complaint_valid_refund_innocent')
-                create_payment_refund(order=order, pay_type=PaymentOrder.PayType.INFO_FEE, reason='complaint_valid_info_fee_refund')
-
-            offender.manual_review_required = True
-            offender.manual_review_reason = '付款前交换联系方式投诉成立'
-            offender.save(update_fields=['manual_review_required', 'manual_review_reason'])
-        else:
-            record_risk_event(
-                user=offender,
-                order=order,
-                event_type=RiskEvent.EventType.COMPLAINT_VALIDATED,
-                metadata={'complaint_id': complaint.id, 'complaint_type': complaint.complaint_type},
-            )
+        self._refund_deposit_for_user(order=order, user_id=complainant.id, reason='complaint_valid_refund_innocent')
+        if complainant.id == order.candidate_user_id:
+            self._refund_info_fee_if_needed(complaint=complaint, reason='complaint_valid_info_fee_refund')
 
         complaint.penalty_finalized_at = now
         complaint.save(update_fields=['penalty_finalized_at', 'updated_at'])
@@ -664,7 +808,6 @@ class OrderComplaintViewSet(viewsets.ModelViewSet):
             {
                 'complaint_type': serializer.validated_data.get('complaint_type', ''),
                 'reason': serializer.validated_data.get('reason', ''),
-                'evidence_urls': serializer.validated_data.get('evidence_urls', []),
             },
             content_type='order_complaint',
             strict=False,
@@ -799,41 +942,49 @@ class OrderComplaintViewSet(viewsets.ModelViewSet):
         complaint = self.get_object()
         if complaint.status not in {OrderComplaint.Status.UNDER_REVIEW, OrderComplaint.Status.WAITING_RESPONDENT}:
             return Response({'detail': 'Complaint cannot be resolved from current status.'}, status=status.HTTP_400_BAD_REQUEST)
-        approved = bool(request.data.get('approved'))
+        resolution = self._resolve_value_from_request(request)
+        if resolution not in COMPLAINT_RESOLUTION_TO_STATUS:
+            return Response({'detail': 'Unsupported resolution.'}, status=status.HTTP_400_BAD_REQUEST)
         admin_reply = str(request.data.get('admin_reply', '')).strip()
         if len(admin_reply) < 2:
             return Response({'detail': 'admin_reply is required.'}, status=status.HTTP_400_BAD_REQUEST)
         complaint.admin_reply = admin_reply
-        complaint.resolution = 'valid' if approved else 'invalid'
+        complaint.resolution = resolution
         complaint.resolved_at = timezone.now()
-        complaint.status = OrderComplaint.Status.RESOLVED_VALID if approved else OrderComplaint.Status.RESOLVED_INVALID
+        complaint.status = COMPLAINT_RESOLUTION_TO_STATUS[resolution]
         complaint.save(update_fields=['admin_reply', 'resolution', 'resolved_at', 'status', 'updated_at'])
         transition_order_status(
             order=complaint.order,
-            to_status=MatchOrder.Status.COMPLAINT_RESOLVED_VALID if approved else MatchOrder.Status.COMPLAINT_RESOLVED_INVALID,
+            to_status=COMPLAINT_RESOLUTION_TO_ORDER_STATUS[resolution],
             actor_user=request.user,
             actor_type=OrderStatusLog.ActorType.ADMIN,
             reason='admin_resolve_complaint',
-            metadata={'complaint_id': complaint.id, 'approved': approved},
+            metadata={'complaint_id': complaint.id, 'resolution': resolution},
         )
         self._apply_phase8_resolution_actions(complaint=complaint, actor_user=request.user)
         _notify_phase10(
             recipient=complaint.submitter,
             title='投诉审核结果已出',
-            content=f'订单#{complaint.order_id} 投诉结果：{"成立" if approved else "不成立"}。',
+            content=f'订单#{complaint.order_id} 投诉结果：{COMPLAINT_RESOLUTION_LABEL[resolution]}。',
         )
         _notify_phase10(
             recipient=complaint.target_user,
             title='投诉审核结果已出',
-            content=f'订单#{complaint.order_id} 投诉结果：{"成立" if approved else "不成立"}。',
+            content=f'订单#{complaint.order_id} 投诉结果：{COMPLAINT_RESOLUTION_LABEL[resolution]}。',
         )
         return Response(self.get_serializer(complaint).data)
 
     @action(detail=True, methods=['post'], url_path='submit-appeal')
     def submit_appeal(self, request, pk=None):
         complaint = self.get_object()
-        if complaint.status != OrderComplaint.Status.RESOLVED_VALID:
-            return Response({'detail': 'Only valid-resolved complaints can be appealed.'}, status=status.HTTP_400_BAD_REQUEST)
+        appealable_statuses = {
+            OrderComplaint.Status.RESOLVED_VALID,
+            OrderComplaint.Status.RESOLVED_INVALID,
+            OrderComplaint.Status.RESOLVED_BOTH_FAULT,
+            OrderComplaint.Status.RESOLVED_UNABLE_TO_DETERMINE,
+        }
+        if complaint.status not in appealable_statuses:
+            return Response({'detail': 'Only resolved complaints can be appealed.'}, status=status.HTTP_400_BAD_REQUEST)
         if request.user.id not in {complaint.submitter_id, complaint.target_user_id}:
             return Response({'detail': 'Only complaint participants can appeal.'}, status=status.HTTP_403_FORBIDDEN)
         if complaint.appeal_count >= 1 or complaint.appeal_status == OrderComplaint.AppealStatus.PENDING:

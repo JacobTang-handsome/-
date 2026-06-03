@@ -2,6 +2,10 @@ from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from .views import (
+    AdminCouponGrantView,
+    AdminGrantFirst100CouponView,
+    CouponMeView,
+    CouponRecommendView,
     MeView,
     PhoneLoginView,
     PhoneRequestCodeView,
@@ -28,4 +32,8 @@ urlpatterns = [
     path('users/me/', MeView.as_view(), name='users-me'),
     path('referrals/me/', ReferralMeView.as_view(), name='referrals-me'),
     path('referrals/bind/', ReferralBindView.as_view(), name='referrals-bind'),
+    path('coupons/me/', CouponMeView.as_view(), name='coupons-me'),
+    path('coupons/recommend/', CouponRecommendView.as_view(), name='coupons-recommend'),
+    path('admin/coupons/grant/', AdminCouponGrantView.as_view(), name='admin-coupons-grant'),
+    path('admin/coupons/grant-first-100/', AdminGrantFirst100CouponView.as_view(), name='admin-coupons-grant-first-100'),
 ]

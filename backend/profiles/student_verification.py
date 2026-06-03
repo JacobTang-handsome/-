@@ -7,6 +7,8 @@ from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 
+from notifications.services import send_subscribe_message
+
 from .email_services import get_email_service
 from .models import Resume, StudentEmailVerificationCode, UserProfile
 from .school_email_rules import match_school_email
@@ -144,6 +146,16 @@ def verify_student_email_code(*, user, email, code):
                 "updated_at",
             ]
         )
+
+    send_subscribe_message(
+        user=user,
+        template_key="audit_passed",
+        scene="student_verification_passed",
+        message_data={
+            "result": "审核通过",
+            "review_time": now.strftime("%Y-%m-%d %H:%M"),
+        },
+    )
 
     return {
         "success": True,

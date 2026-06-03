@@ -6,6 +6,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from interactions.services import create_system_message
+from notifications.services import notify_post_audit_result
 from users.admin_audit import create_admin_audit_log
 from users.models import AdminAuditLog
 
@@ -105,6 +106,7 @@ class PostAdmin(admin.ModelAdmin):
                 title='帖子审核已通过',
                 content=f'你的帖子《{post.subject}》已审核通过，现在会正常展示。',
             )
+            notify_post_audit_result(post=post, approved=True, note=note)
             create_admin_audit_log(actor=request.user, obj=post, action_type='approve_post', note=note)
             count += 1
         self.message_user(request, f'已通过 {count} 条帖子。', level=messages.SUCCESS)
@@ -126,6 +128,7 @@ class PostAdmin(admin.ModelAdmin):
                 title='帖子审核未通过',
                 content=f'你的帖子《{post.subject}》未通过审核，原因：{note}',
             )
+            notify_post_audit_result(post=post, approved=False, note=note)
             create_admin_audit_log(actor=request.user, obj=post, action_type='reject_post', note=note)
             count += 1
         self.message_user(request, f'已驳回 {count} 条帖子。', level=messages.SUCCESS)

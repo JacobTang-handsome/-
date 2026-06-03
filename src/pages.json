@@ -38,6 +38,24 @@
       }
     },
     {
+      "path": "pages/onboarding/teacher-verification",
+      "style": {
+        "navigationBarTitleText": "邮箱认证"
+      }
+    },
+    {
+      "path": "pages/onboarding/teacher-profile",
+      "style": {
+        "navigationBarTitleText": "老师资料"
+      }
+    },
+    {
+      "path": "pages/onboarding/employer-profile",
+      "style": {
+        "navigationBarTitleText": "基础资料"
+      }
+    },
+    {
       "path": "pages/invite/landing",
       "style": {
         "navigationBarTitleText": "邀请"
@@ -85,8 +103,11 @@
         { "path": "messages", "style": { "navigationBarTitleText": "我的消息" } },
         { "path": "reviews", "style": { "navigationBarTitleText": "有效评价" } },
         { "path": "resume", "style": { "navigationBarTitleText": "我的简历" } },
+        { "path": "coupons", "style": { "navigationBarTitleText": "我的优惠券" } },
         { "path": "student-verification", "style": { "navigationBarTitleText": "学生邮箱认证" } },
-        { "path": "matches", "style": { "navigationBarTitleText": "订单中心" } },
+        { "path": "matches", "style": { "navigationBarTitleText": "合作进度" } },
+        { "path": "match-order-detail", "style": { "navigationBarTitleText": "合作流程" } },
+        { "path": "match-flow-guide", "style": { "navigationBarTitleText": "流程图解" } },
         { "path": "complaint-submit", "style": { "navigationBarTitleText": "提交投诉" } },
         { "path": "complaint-detail", "style": { "navigationBarTitleText": "投诉详情" } },
         { "path": "referrals", "style": { "navigationBarTitleText": "邀请好友" } }

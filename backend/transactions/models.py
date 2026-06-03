@@ -68,6 +68,8 @@ class MatchOrder(models.Model):
         COMPLAINT_EXTENDED = 'complaint_extended', '投诉延期审核中'
         COMPLAINT_RESOLVED_VALID = 'complaint_resolved_valid', '投诉成立'
         COMPLAINT_RESOLVED_INVALID = 'complaint_resolved_invalid', '投诉不成立'
+        COMPLAINT_RESOLVED_BOTH_FAULT = 'complaint_resolved_both_fault', '双方均违规'
+        COMPLAINT_RESOLVED_UNABLE_TO_DETERMINE = 'complaint_resolved_unable_to_determine', '无法认定'
         CANCELLED_BEFORE_RELEASE = 'cancelled_before_release', '释放前取消'
         EXPIRED_BEFORE_PAYMENT = 'expired_before_payment', '付款超时取消'
         REFUNDING = 'refunding', '退款中'
@@ -103,16 +105,16 @@ class MatchOrder(models.Model):
     status = models.CharField(
         max_length=40,
         choices=Status.choices,
-        default=Status.AWAITING_PUBLISHER_DEPOSIT,
+        default=Status.VIEWER_CONFIRM_PENDING,
         db_index=True,
         verbose_name='订单状态',
     )
     publisher_deposit_amount = models.DecimalField(max_digits=8, decimal_places=2, default=0, verbose_name='发布方押金')
     candidate_deposit_amount = models.DecimalField(max_digits=8, decimal_places=2, default=0, verbose_name='接单方押金')
-    info_fee_amount = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('29.90'), verbose_name='信息服务费')
+    info_fee_amount = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('49.90'), verbose_name='信息服务费')
     publisher_deposit_amount_fen = models.PositiveIntegerField(default=0, verbose_name='发布方防欺诈保证金（分）')
     candidate_deposit_amount_fen = models.PositiveIntegerField(default=0, verbose_name='浏览方防欺诈保证金（分）')
-    info_fee_amount_fen = models.PositiveIntegerField(default=2990, verbose_name='信息服务费（分）')
+    info_fee_amount_fen = models.PositiveIntegerField(default=4990, verbose_name='信息服务费（分）')
     publisher_confirmed_at = models.DateTimeField(null=True, blank=True, verbose_name='发布者确认时间')
     viewer_confirmed_at = models.DateTimeField(null=True, blank=True, verbose_name='浏览者确认继续时间')
     payment_deadline_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='付款截止时间')
@@ -339,6 +341,7 @@ class WalletLedger(models.Model):
         PUBLISHER_DEPOSIT_REFUND = 'publisher_deposit_refund', '发布方押金退回'
         CANDIDATE_DEPOSIT_REFUND = 'candidate_deposit_refund', '接单方押金退回'
         CANDIDATE_DEPOSIT_BURN = 'candidate_deposit_burn', '接单方押金扣除'
+        INFO_FEE_PAID = 'info_fee_paid', '信息服务费支付'
         PLATFORM_INFO_FEE_INCOME = 'platform_info_fee_income', '平台信息费收入'
         REPORT_BOUNTY_REWARD = 'report_bounty_reward', '举报奖励'
         REFERRAL_REWARD = 'referral_reward', '推荐奖励'
@@ -460,6 +463,7 @@ class RiskEvent(models.Model):
         ORDER_SELECTED = 'order_selected', '选中候选人'
         PAY_PUBLISHER_DEPOSIT = 'pay_publisher_deposit', '发布方付押金'
         PAY_CANDIDATE_DEPOSIT = 'pay_candidate_deposit', '接单方付押金'
+        PAY_INFO_FEE = 'pay_info_fee', '支付信息服务费'
         CONFIRM_SUCCESS = 'confirm_success', '确认成功'
         CONFIRM_FAIL = 'confirm_fail', '确认失败'
         REPORT_CREATE = 'report_create', '举报'
@@ -594,7 +598,7 @@ class OrderComplaint(models.Model):
     class ComplaintType(models.TextChoices):
         CONTACT_INVALID = 'contact_invalid', '联系方式无效'
         NOT_SAME_PERSON = 'not_same_person', '非本人联系'
-        NO_RESPONSE_2H = 'no_response_2h', '2小时内无基本回应'
+        NO_RESPONSE_72H = 'no_response_72h', '72小时内完全不回复'
         IDENTITY_FAKE = 'identity_fake', '身份明显不符/虚假'
         DEMAND_FAKE = 'demand_fake', '需求或服务信息严重不实'
         OFF_PLATFORM_TRANSFER = 'off_platform_transfer', '诱导私下转账'
@@ -608,6 +612,8 @@ class OrderComplaint(models.Model):
         UNDER_REVIEW = 'under_review', '审核中'
         RESOLVED_VALID = 'resolved_valid', '投诉成立'
         RESOLVED_INVALID = 'resolved_invalid', '投诉不成立'
+        RESOLVED_BOTH_FAULT = 'resolved_both_fault', '双方均违规'
+        RESOLVED_UNABLE_TO_DETERMINE = 'resolved_unable_to_determine', '无法认定'
 
     class AppealStatus(models.TextChoices):
         NONE = 'none', '无申诉'
@@ -633,7 +639,7 @@ class OrderComplaint(models.Model):
     complaint_type = models.CharField(max_length=40, choices=ComplaintType.choices, db_index=True, verbose_name='投诉类型')
     reason = models.TextField(verbose_name='投诉原因')
     evidence_urls = models.JSONField(blank=True, default=list, verbose_name='证据链接')
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPENED, db_index=True, verbose_name='处理状态')
+    status = models.CharField(max_length=32, choices=Status.choices, default=Status.OPENED, db_index=True, verbose_name='处理状态')
     respondent_reply = models.TextField(blank=True, default='', verbose_name='被投诉方回应')
     respondent_replied_at = models.DateTimeField(null=True, blank=True, verbose_name='被投诉方回应时间')
     respondent_deadline_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='被投诉方回应截止时间')

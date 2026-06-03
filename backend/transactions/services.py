@@ -11,7 +11,9 @@ from django.conf import settings
 from rest_framework.exceptions import ValidationError
 
 from interactions.services import create_system_message, create_user_message
+from notifications.services import notify_application_result, notify_order_status_change, notify_viewer_continue
 from posts.query import bump_post_list_cache_version
+from users.coupons import issue_referral_coupon_for_completed_order
 from users.platform import get_platform_settings
 from users.ranking import enqueue_teacher_score_refresh_for_order
 from users.models import CustomUser, InvitationBinding, ReferralProfile
@@ -33,6 +35,10 @@ RAPID_CONFIRM_WINDOW = timedelta(minutes=10)
 PAYMENT_TIMEOUT_HOURS = 48
 TASK_LOCK_TTL_SECONDS = 120
 NOTIFY_DEDUP_TTL_SECONDS = 7 * 24 * 3600
+ANTI_FRAUD_DEPOSIT_AMOUNT_FEN = 10000
+INFO_FEE_AMOUNT_FEN = 4990
+ANTI_FRAUD_DEPOSIT_AMOUNT = Decimal('100.00')
+INFO_FEE_AMOUNT = Decimal('49.90')
 
 ACTIVE_ORDER_STATUSES = {
     MatchOrder.Status.VIEWER_CONFIRM_PENDING,
@@ -677,8 +683,22 @@ def _notify_order_participants(order, *, title, publisher_content, candidate_con
     candidate_key = f'notify:order:{order.id}:user:{order.candidate_user_id}:{title}:{candidate_content}'
     if cache.add(publisher_key, '1', timeout=NOTIFY_DEDUP_TTL_SECONDS):
         create_system_message(recipient=order.publisher_user, title=title, content=publisher_content)
+        notify_order_status_change(
+            order=order,
+            recipient=order.publisher_user,
+            scene='order_status_change',
+            status_text=title,
+            remark=publisher_content,
+        )
     if cache.add(candidate_key, '1', timeout=NOTIFY_DEDUP_TTL_SECONDS):
         create_system_message(recipient=order.candidate_user, title=title, content=candidate_content)
+        notify_order_status_change(
+            order=order,
+            recipient=order.candidate_user,
+            scene='order_status_change',
+            status_text=title,
+            remark=candidate_content,
+        )
 
 
 def _mark_order_refund_state_locked(order, reason, mutate_status=True):
@@ -731,6 +751,7 @@ def process_payment_timeout_orders(now=None):
     now = now or timezone.now()
     processed = 0
     payment_wait_statuses = {
+        MatchOrder.Status.PAYMENT_PENDING,
         MatchOrder.Status.AWAITING_PUBLISHER_DEPOSIT,
         MatchOrder.Status.AWAITING_CANDIDATE_DEPOSIT,
         MatchOrder.Status.DEPOSITS_PAID,
@@ -775,6 +796,10 @@ def process_payment_timeout_orders(now=None):
                     reason='payment_timeout_48h',
                 )
                 _mark_order_refund_state_locked(order, reason='payment_timeout_48h')
+                from users.coupons import release_locked_coupon_for_order
+
+                release_locked_coupon_for_order(user=order.candidate_user, order=order)
+                _restore_frozen_intents(order)
                 _notify_order_participants(
                     order,
                     title='璁㈠崟宸插洜瓒呮椂鍙栨秷',
@@ -825,6 +850,12 @@ def auto_complete_protection_orders(now=None):
                     actor_type=OrderStatusLog.ActorType.SYSTEM,
                     reason='protection_auto_complete_72h',
                 )
+                _restore_frozen_intents(order)
+                issue_referral_coupon_for_completed_order(order)
+                schedule_user_metrics_refresh(order.publisher_user_id, order.candidate_user_id)
+                for teacher in _teacher_users_for_order(order):
+                    record_teacher_success(user=teacher)
+                enqueue_teacher_score_refresh_for_order(order, 'completed')
                 _notify_order_participants(
                     order,
                     title='72灏忔椂淇濋殰鏈熷凡瀹屾垚',
@@ -913,20 +944,19 @@ def select_hire_intent(*, intent, actor, request=None):
         status=HireIntent.Status.FROZEN
     )
 
-    amount = Decimal(intent.post.unlock_fee)
     order = MatchOrder.objects.create(
         post=intent.post,
         intent=intent,
         publisher_user=intent.publisher_user,
         candidate_user=intent.candidate_user,
-        publisher_deposit_amount=amount,
-        candidate_deposit_amount=amount,
-        publisher_deposit_amount_fen=int((amount * Decimal('100')).quantize(Decimal('1'))),
-        candidate_deposit_amount_fen=int((amount * Decimal('100')).quantize(Decimal('1'))),
-        info_fee_amount_fen=2990,
+        publisher_deposit_amount=ANTI_FRAUD_DEPOSIT_AMOUNT,
+        candidate_deposit_amount=ANTI_FRAUD_DEPOSIT_AMOUNT,
+        publisher_deposit_amount_fen=ANTI_FRAUD_DEPOSIT_AMOUNT_FEN,
+        candidate_deposit_amount_fen=ANTI_FRAUD_DEPOSIT_AMOUNT_FEN,
+        info_fee_amount=INFO_FEE_AMOUNT,
+        info_fee_amount_fen=INFO_FEE_AMOUNT_FEN,
         publisher_confirmed_at=timezone.now(),
-        payment_deadline_at=timezone.now() + timedelta(hours=PAYMENT_TIMEOUT_HOURS),
-        status=MatchOrder.Status.AWAITING_PUBLISHER_DEPOSIT,
+        status=MatchOrder.Status.VIEWER_CONFIRM_PENDING,
     )
     OrderStatusLog.objects.create(
         order=order,
@@ -942,9 +972,10 @@ def select_hire_intent(*, intent, actor, request=None):
     create_user_message(
         sender=actor,
         recipient=intent.candidate_user,
-        title='订单确认已开始',
-        content=f'你申请的《{intent.post.subject}》已被选中，请等待发布方支付防欺诈保证金。',
+        title='发布者已接受联系意向',
+        content=f'你申请的《{intent.post.subject}》已被选中，请先确认是否继续进入防欺诈保证金与信息服务费流程。',
     )
+    notify_application_result(intent=intent, accepted=True, note='发布方已通过你的合作申请。')
     touch_user_activity(actor)
     bump_post_list_cache_version()
     return order
@@ -980,7 +1011,7 @@ def pay_candidate_deposit(*, order, actor, request=None):
 
 
 @transaction.atomic
-def pay_info_fee(*, order, actor, request=None):
+def pay_info_fee(*, order, actor, request=None, coupon_id=None, auto_select_coupon=True):
     from payments.models import PaymentOrder
     from payments.services import create_wechat_prepay
 
@@ -988,188 +1019,57 @@ def pay_info_fee(*, order, actor, request=None):
         order_id=order.pk,
         actor=actor,
         pay_type=PaymentOrder.PayType.INFO_FEE,
+        coupon_id=coupon_id,
+        auto_select_coupon=auto_select_coupon,
     )
     record_risk_event(
         user=actor,
         order=order,
         event_type=RiskEvent.EventType.PAY_INFO_FEE,
         request=request,
-        metadata={'pay_type': PaymentOrder.PayType.INFO_FEE},
+        metadata={'pay_type': PaymentOrder.PayType.INFO_FEE, 'coupon_id': coupon_id},
     )
     touch_user_activity(actor)
     return payload
 
+
 @transaction.atomic
-def confirm_success(*, order, actor, request=None):
+def confirm_viewer_continue(*, order, actor, request=None):
     order = MatchOrder.objects.select_for_update().select_related('publisher_user', 'candidate_user', 'post').get(pk=order.pk)
-    ensure_order_is_current(order)
+    if actor.id != order.candidate_user_id:
+        raise ValueError('Only the viewer can confirm continuing this order.')
+    if order.status != MatchOrder.Status.VIEWER_CONFIRM_PENDING:
+        raise ValueError('This order is not waiting for viewer confirmation.')
 
-    if order.status not in {
-        MatchOrder.Status.CONTACT_RELEASED,
-        MatchOrder.Status.PROTECTION_ACTIVE,
-        MatchOrder.Status.PENDING_SUCCESS_CONFIRMATION,
-    }:
-        raise ValueError('This order is not ready for success confirmation.')
-    if not order.publisher_deposit_paid_at or not order.candidate_deposit_paid_at:
-        raise ValueError('Both deposits must be paid before confirming success.')
-
-    side = get_order_side(order, actor)
     now = timezone.now()
-    order.report_window_open = False
-    order.publisher_fail_confirmed_at = None
-    order.candidate_fail_confirmed_at = None
-    order.cooling_off_until = None
-
-    if side == 'publisher':
-        order.publisher_success_confirmed_at = now
-    else:
-        order.candidate_success_confirmed_at = now
-    record_risk_event(user=actor, order=order, event_type=RiskEvent.EventType.CONFIRM_SUCCESS, request=request)
-
-    if order.publisher_success_confirmed_at and order.candidate_success_confirmed_at:
-        from payments.models import PaymentOrder
-        from payments.services import create_deposit_refund
-
-        order.failure_finalized_at = now
-        order.save(
-            update_fields=[
-                'publisher_success_confirmed_at',
-                'candidate_success_confirmed_at',
-                'publisher_fail_confirmed_at',
-                'candidate_fail_confirmed_at',
-                'cooling_off_until',
-                'report_window_open',
-                'failure_finalized_at',
-                'updated_at',
-            ]
-        )
-        transition_order_status(
-            order=order,
-            to_status=MatchOrder.Status.COMPLETED,
-            actor_user=actor,
-            actor_type=OrderStatusLog.ActorType.USER,
-            reason='both_sides_confirm_success',
-        )
-        order = evaluate_order_risk(order, event='completed')
-
-        create_deposit_refund(
-            order=order,
-            pay_type=PaymentOrder.PayType.PUBLISHER_DEPOSIT,
-            reason='order_completed',
-        )
-        issue_referral_reward_for_order(order)
-
-        order.post.is_active = False
-        order.post.save(update_fields=['is_active', 'updated_at'])
-        _close_other_intents_after_success(order)
-        bump_post_list_cache_version()
-
-        create_system_message(
-            recipient=order.publisher_user,
-            title='订单已完成',
-            content='双方已确认成功，发布方防欺诈保证金已发起退款。',
-        )
-        create_system_message(
-            recipient=order.candidate_user,
-            title='订单已完成',
-            content='双方已确认成功，你的防欺诈保证金已转为平台信息服务费。',
-        )
-        schedule_user_metrics_refresh(order.publisher_user_id, order.candidate_user_id)
-        for teacher in _teacher_users_for_order(order):
-            record_teacher_success(user=teacher)
-        enqueue_teacher_score_refresh_for_order(order, 'completed')
-    else:
-        order.save(
-            update_fields=[
-                'publisher_success_confirmed_at',
-                'candidate_success_confirmed_at',
-                'publisher_fail_confirmed_at',
-                'candidate_fail_confirmed_at',
-                'cooling_off_until',
-                'report_window_open',
-                'updated_at',
-            ]
-        )
-        transition_order_status(
-            order=order,
-            to_status=MatchOrder.Status.PENDING_SUCCESS_CONFIRMATION,
-            actor_user=actor,
-            actor_type=OrderStatusLog.ActorType.USER,
-            reason='single_side_confirm_success',
-        )
-        order = evaluate_order_risk(order, event='pending_success_confirmation')
-        counterparty = order.candidate_user if side == 'publisher' else order.publisher_user
-        create_system_message(
-            recipient=counterparty,
-            title='请确认订单结果',
-            content='对方已确认订单成功，请尽快确认结果。',
-        )
-
+    order.viewer_confirmed_at = now
+    order.payment_deadline_at = now + timedelta(hours=PAYMENT_TIMEOUT_HOURS)
+    order.save(update_fields=['viewer_confirmed_at', 'payment_deadline_at', 'updated_at'])
+    transition_order_status(
+        order=order,
+        to_status=MatchOrder.Status.PAYMENT_PENDING,
+        actor_user=actor,
+        actor_type=OrderStatusLog.ActorType.USER,
+        reason='viewer_confirmed_continue',
+    )
+    create_system_message(
+        recipient=order.publisher_user,
+        title='联系流程已进入付款期',
+        content='对方已确认继续，本次联系已进入48小时付款期。',
+    )
+    notify_viewer_continue(order=order)
     touch_user_activity(actor)
     bump_post_list_cache_version()
     return order
+
+@transaction.atomic
+def confirm_success(*, order, actor, request=None):
+    raise ValueError('Result confirmation is no longer part of the main order flow. Use protection-period feedback or complaint handling instead.')
 
 
 @transaction.atomic
 def confirm_fail(*, order, actor, request=None):
-    order = MatchOrder.objects.select_for_update().select_related('publisher_user', 'candidate_user').get(pk=order.pk)
-    ensure_order_is_current(order)
-
-    if order.status not in {
-        MatchOrder.Status.AWAITING_PUBLISHER_DEPOSIT,
-        MatchOrder.Status.AWAITING_CANDIDATE_DEPOSIT,
-        MatchOrder.Status.DEPOSITS_PAID,
-        MatchOrder.Status.INFO_FEE_PENDING,
-        MatchOrder.Status.PENDING_SUCCESS_CONFIRMATION,
-    }:
-        raise ValueError('This order cannot be marked as failed.')
-
-    side = get_order_side(order, actor)
-    now = timezone.now()
-
-    order.publisher_success_confirmed_at = None
-    order.candidate_success_confirmed_at = None
-    order.report_window_open = True
-    order.cooling_off_until = order.cooling_off_until or (now + timedelta(days=COOLING_OFF_DAYS))
-
-    if side == 'publisher':
-        order.publisher_fail_confirmed_at = now
-    else:
-        order.candidate_fail_confirmed_at = now
-    record_risk_event(user=actor, order=order, event_type=RiskEvent.EventType.CONFIRM_FAIL, request=request)
-
-    if order.publisher_fail_confirmed_at and order.candidate_fail_confirmed_at:
-        order = _finalize_failed_order_locked(order)
-    else:
-        order.save(
-            update_fields=[
-                'publisher_success_confirmed_at',
-                'candidate_success_confirmed_at',
-                'publisher_fail_confirmed_at',
-                'candidate_fail_confirmed_at',
-                'report_window_open',
-                'cooling_off_until',
-                'updated_at',
-            ]
-        )
-        transition_order_status(
-            order=order,
-            to_status=MatchOrder.Status.PENDING_FAIL_CONFIRMATION,
-            actor_user=actor,
-            actor_type=OrderStatusLog.ActorType.USER,
-            reason='single_side_confirm_fail',
-        )
-        evaluate_order_risk(order, event='pending_fail_confirmation')
-        counterparty = order.candidate_user if side == 'publisher' else order.publisher_user
-        create_system_message(
-            recipient=counterparty,
-            title='瀵规柟鏍囪璁㈠崟澶辫触',
-            content='对方已将此订单标记为失败，你可以在72小时内确认失败或提交举报。',
-        )
-
-    touch_user_activity(actor)
-    bump_post_list_cache_version()
-    return order
+    raise ValueError('Direct fail confirmation is no longer part of the main order flow. Use cancellation before release or complaint handling instead.')
 
 
 @transaction.atomic

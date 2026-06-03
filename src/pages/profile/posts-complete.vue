@@ -27,7 +27,7 @@
         <text class="post-content">{{ post.content }}</text>
 
         <view class="post-info">
-          <text class="info-item">信息费：{{ Number(post.unlock_fee || 0).toFixed(2) }} 元</text>
+          <text class="info-item">课时费：{{ Number(post.unlock_fee || 0).toFixed(2) }} 元</text>
           <text class="info-item">发布时间：{{ formatDate(post.created_at) }}</text>
         </view>
 

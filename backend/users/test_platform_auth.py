@@ -306,6 +306,40 @@ class PhoneVerificationSmsTests(SimpleTestCase):
         with self.assertRaises(ValueError):
             send_phone_verification_code("13800000000", "123456", purpose="login")
 
+    @override_settings(
+        SMS_DELIVERY_BACKEND="tencentcloud",
+        TENCENT_SMS_SECRET_ID="secret-id",
+        TENCENT_SMS_SECRET_KEY="secret-key",
+        TENCENT_SMS_SDK_APP_ID="1400006666",
+        TENCENT_SMS_SIGN_NAME="MyTutor",
+        TENCENT_SMS_TEMPLATE_ID="123456",
+        TENCENT_SMS_REGION="ap-guangzhou",
+        TENCENT_SMS_ENDPOINT="sms.tencentcloudapi.com",
+        TENCENT_SMS_API_VERSION="2021-01-11",
+        TENCENT_SMS_IS_INTERNATIONAL=False,
+        TENCENT_SMS_TEMPLATE_PARAMS=["code"],
+        DEBUG=False,
+    )
+    @patch("users.auth_services.requests.post")
+    def test_tencentcloud_sms_backend_maps_daily_limit_error_to_chinese_message(self, post_mock):
+        response_mock = Mock()
+        response_mock.json.return_value = {
+            "Response": {
+                "SendStatusSet": [
+                    {
+                        "PhoneNumber": "+8613800000000",
+                        "Code": "LimitExceeded.PhoneNumberDailyLimit",
+                        "Message": "the number of sms messages sent from a single mobile number every day exceeds the upper limit",
+                    }
+                ],
+                "RequestId": "request-id",
+            }
+        }
+        post_mock.return_value = response_mock
+
+        with self.assertRaisesRegex(ValueError, "该手机号今日接收验证码次数已达上限，请明天再试或更换手机号"):
+            send_phone_verification_code("13800000000", "123456", purpose="login")
+
 
 class TokenAndPermissionTests(TestCase):
     def setUp(self):
