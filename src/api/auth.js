@@ -12,11 +12,18 @@ export async function requestPhoneCode(phone, purpose = 'login', bindToken = '')
   });
 }
 
-export async function phoneLogin(phone, code, role, referralCode = '') {
+export async function phoneLogin(phone, code, role, referralCode = '', profile = {}) {
   return request({
     url: '/api/auth/phone/login/',
     method: 'POST',
-    data: { phone, code, role, referral_code: referralCode || undefined },
+    data: {
+      phone,
+      code,
+      role,
+      referral_code: referralCode || undefined,
+      real_name: profile.real_name || undefined,
+      employer_identity: profile.employer_identity || undefined,
+    },
   });
 }
 
@@ -41,22 +48,10 @@ export async function wechatBind(bindToken, phone, code, referralCode = '') {
   });
 }
 
-export async function wechatPhoneLogin({
-  phoneCode,
-  loginCode = '',
-  bindToken = '',
-  role = '',
-  referralCode = '',
-}) {
+export async function linkWeChat(code) {
   return request({
-    url: '/api/auth/wechat/phone-login/',
+    url: '/api/auth/wechat/link/',
     method: 'POST',
-    data: {
-      phone_code: phoneCode,
-      login_code: loginCode || undefined,
-      bind_token: bindToken || undefined,
-      role: role || undefined,
-      referral_code: referralCode || undefined,
-    },
+    data: { code },
   });
 }

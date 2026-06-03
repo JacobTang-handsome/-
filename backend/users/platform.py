@@ -80,7 +80,6 @@ def get_public_platform_settings_summary():
         'require_post_review': settings_obj.require_post_review,
         'demo_accounts_read_only': settings_obj.demo_accounts_read_only,
         'enable_teacher_freeze_rule': settings_obj.enable_teacher_freeze_rule,
-        'chsi_verification_mode': settings_obj.chsi_verification_mode,
     }
     logger.info(
         'platform_settings:summary done duration_ms=%.2f payload=%s',

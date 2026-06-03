@@ -37,21 +37,29 @@
             <text class="post-title">{{ post.subject || "未命名帖子" }}</text>
             <text class="post-type">{{ post.post_type_display || post.post_type || "帖子" }}</text>
           </view>
-          <text class="post-status" :class="{ inactive: !post.is_active }">
-            {{ post.is_active ? "进行中" : "已停用" }}
-          </text>
+          <view class="status-stack">
+            <text class="audit-status" :class="auditStatusClass(post)">
+              {{ auditStatusText(post) }}
+            </text>
+            <text class="post-status" :class="{ inactive: !post.is_active }">
+              {{ post.is_active ? "进行中" : "已停用" }}
+            </text>
+          </view>
         </view>
 
         <text class="post-content">{{ post.content || "暂无内容" }}</text>
 
         <view class="meta-list">
-          <text class="meta-item">曝光分：{{ formatScore(post.author_exposure_score) }}</text>
-          <text class="meta-item">课时费 / 信息费：¥{{ formatFee(post.unlock_fee) }}</text>
+          <text class="meta-item">发布活跃度：{{ formatScore(post.author_exposure_score) }}</text>
+          <text class="meta-item">成交率：{{ formatPercent(post.author_success_rate) }}</text>
+          <text class="meta-item">课时费：￥{{ formatFee(post.unlock_fee) }}</text>
           <text class="meta-item">发布时间：{{ formatDate(post.created_at) }}</text>
         </view>
 
         <view class="action-row">
-          <button class="ghost-btn small feedback-button" :disabled="pendingPostIds.includes(post.id)" @click="editPost(post.id)">编辑</button>
+          <button class="ghost-btn small feedback-button" :disabled="pendingPostIds.includes(post.id)" @click="editPost(post.id)">
+            编辑
+          </button>
           <button
             class="warn-btn small feedback-button"
             :class="{ 'is-pending': pendingPostIds.includes(post.id), 'is-disabled': pendingPostIds.includes(post.id) }"
@@ -75,7 +83,8 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from "vue";
+import { onShow } from "@dcloudio/uni-app";
+import { ref } from "vue";
 
 import { deactivatePost, listMyPosts, togglePostActive } from "@/api/posts";
 import { triggerHaptic } from "@/utils/haptics";
@@ -85,7 +94,7 @@ const loading = ref(true);
 const loadError = ref("");
 const pendingPostIds = ref([]);
 
-onMounted(async () => {
+onShow(async () => {
   await loadPosts();
 });
 
@@ -130,24 +139,55 @@ const formatScore = (value) => {
   return Number.isFinite(score) ? score.toFixed(2) : "0.00";
 };
 
+const formatPercent = (value) => {
+  const percent = Number(value);
+  return Number.isFinite(percent) ? `${percent.toFixed(0)}%` : "0%";
+};
+
+const normalizeReviewStatus = (post) => post?.review_status || (post?.is_audited === false ? "pending_review" : "approved");
+
+const auditStatusText = (post) => {
+  const status = normalizeReviewStatus(post);
+  if (status === "approved") return "已通过";
+  if (status === "rejected" || status === "removed") return "未通过";
+  return "正在审核";
+};
+
+const auditStatusClass = (post) => {
+  const status = normalizeReviewStatus(post);
+  return {
+    approved: status === "approved",
+    rejected: status === "rejected" || status === "removed",
+    pending: status !== "approved" && status !== "rejected" && status !== "removed",
+  };
+};
+
 const navigateToCreate = () => {
   triggerHaptic("tap");
-      uni.navigateTo({ url: "/packageProfile/posts-edit" });
+  uni.navigateTo({ url: "/packageProfile/posts-edit" });
 };
 
 const goToMatches = () => {
   triggerHaptic("tap");
-      uni.navigateTo({ url: "/packageProfile/matches" });
+  uni.navigateTo({ url: "/packageProfile/matches" });
 };
 
 const editPost = (postId) => {
   if (pendingPostIds.value.includes(postId)) return;
   triggerHaptic("tap");
-      uni.navigateTo({ url: `/packageProfile/posts-edit?id=${postId}` });
+  uni.navigateTo({ url: `/packageProfile/posts-edit?id=${postId}` });
 };
 
 const togglePostStatus = async (postId, isActive) => {
   if (pendingPostIds.value.includes(postId)) return;
+  const post = posts.value.find((item) => item.id === postId);
+  if (!isActive && normalizeReviewStatus(post) !== "approved") {
+    uni.showToast({
+      title: auditStatusText(post) === "正在审核" ? "审核通过后才能启用" : "未通过审核，无法启用",
+      icon: "none",
+    });
+    return;
+  }
   triggerHaptic("tap");
   setPending(postId, true);
   try {
@@ -199,6 +239,11 @@ const deletePost = (postId) => {
 .item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
 .post-title { display: block; font-size: 30rpx; font-weight: 600; color: #2e1065; }
 .post-type { display: block; margin-top: 8rpx; font-size: 22rpx; color: var(--brand-primary-strong); }
+.status-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 8rpx; flex-shrink: 0; }
+.audit-status { padding: 8rpx 16rpx; border-radius: 9999rpx; font-size: 22rpx; font-weight: 600; }
+.audit-status.approved { background: #ecfdf5; color: #047857; }
+.audit-status.pending { background: #fff7ed; color: #c2410c; }
+.audit-status.rejected { background: #fff1f2; color: #be123c; }
 .post-status { padding: 8rpx 16rpx; border-radius: 9999rpx; background: var(--brand-surface-strong); color: var(--brand-primary-deep); font-size: 22rpx; }
 .post-status.inactive { background: rgba(var(--brand-primary-rgb), 0.16); color: var(--brand-primary-strong); }
 .post-content { display: block; margin-top: 18rpx; font-size: 26rpx; line-height: 1.6; color: #374151; }

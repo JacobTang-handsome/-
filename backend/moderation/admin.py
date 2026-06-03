@@ -6,6 +6,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from posts.models import Post
+from notifications.services import notify_post_audit_result
 from profiles.models import Resume, UserProfile
 from profiles.serializers import ResumeSerializer, UserProfileSerializer
 from users.admin_audit import create_admin_audit_log
@@ -256,6 +257,7 @@ class ModerationRecordAdmin(admin.ModelAdmin):
             post.reviewed_at = timezone.now()
             post.is_active = False
         post.save(update_fields=["review_status", "review_note", "reviewed_at", "is_active", "updated_at"])
+        notify_post_audit_result(post=post, approved=approved, note=record.manual_note)
 
     def _apply_pending_profile_payload(self, record):
         if not record.user_id or not record.pending_payload:
@@ -281,7 +283,6 @@ class ModerationRecordAdmin(admin.ModelAdmin):
         if record.content_type in {"profile", "resume"} and not record.object_id:
             record.object_id = str(saved.id)
             record.save(update_fields=["object_id", "updated_at"])
-
 
 @admin.register(UserRiskProfile)
 class UserRiskProfileAdmin(admin.ModelAdmin):

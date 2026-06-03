@@ -23,9 +23,12 @@
           <button class="hero-btn primary feedback-button" @click="goPublish">
             发布帖子
           </button>
-          <button class="hero-btn secondary feedback-button" @click="goOrders">
-            合作进度
-          </button>
+          <view class="hero-btn-wrap">
+            <button class="hero-btn secondary feedback-button" @click="goOrders">
+              我的订单
+            </button>
+            <view v-if="hasUnreadOrders" class="hero-btn-dot"></view>
+          </view>
         </template>
       </view>
     </view>
@@ -106,7 +109,6 @@
       <view class="section-head">
         <view>
           <text class="section-title">{{ role === "teacher" ? "最新家教需求" : "最新老师信息" }}</text>
-          <text class="section-subtitle">真实帖子会读取后台审核状态和平台开关，展示正式对外可见的内容。</text>
         </view>
       </view>
 
@@ -174,7 +176,7 @@
       </view>
 
       <view v-else-if="posts.length === 0" class="feed">
-        <view class="state-card feedback-card">
+        <view class="state-card">
           <text class="state-title">暂时还没有可展示的帖子</text>
           <text class="state-subtitle">{{ loadError || emptyText }}</text>
         </view>
@@ -200,8 +202,8 @@
       </view>
     </template>
 
-    <view v-if="feedbackVisible" class="feedback-mask" @click="closeFeedbackDialog">
-      <view class="feedback-modal feedback-card feedback-card--static" @click.stop>
+    <view v-if="false" class="feedback-mask" @click="closeFeedbackDialog">
+      <view class="feedback-modal feedback-card" @click.stop>
         <view class="feedback-modal-head">
           <text class="feedback-modal-title">提交意见反馈</text>
           <text class="feedback-modal-close" @click="closeFeedbackDialog">关闭</text>
@@ -250,6 +252,7 @@
         </button>
       </view>
     </view>
+    <FeedbackDialog v-model="feedbackVisible" source-page="home" />
   </view>
 </template>
 
@@ -258,13 +261,16 @@ import { computed, ref, watch } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 
 import AppLoadingScreen from "@/components/AppLoadingScreen.vue";
+import FeedbackDialog from "@/components/FeedbackDialog.vue";
 import PostFeedbackCard from "@/components/PostFeedbackCard.vue";
 import { getCounterpartyPostExamples, getRolePostExamples } from "@/constants/post-examples";
 import { createFavorite, deleteFavorite, listFavorites } from "@/api/interactions";
 import { listPosts } from "@/api/posts";
-import { createFeedback, createHireIntent } from "@/api/transactions";
+import { createFeedback, createHireIntent, listMatchOrders } from "@/api/transactions";
 import { useSessionStore } from "@/store/session";
+import { getEmployerDisplayLabel } from "@/utils/employer-identity";
 import { triggerHaptic } from "@/utils/haptics";
+import { getOrderNoticeUserKey, hasUnreadOrders as checkHasUnreadOrders } from "@/utils/order-notice";
 import { ensurePrivacyConsent } from "@/utils/privacy-consent";
 import { stageSharedTransition } from "@/utils/shared-transition";
 
@@ -278,6 +284,7 @@ const focusedField = ref("");
 const favoritePendingIds = ref([]);
 const intentPendingIds = ref([]);
 const navigatingPostId = ref(null);
+const hasUnreadOrders = ref(false);
 const feedbackForm = ref({
   title: "",
   contact: "",
@@ -289,7 +296,7 @@ const isGuest = computed(() => session.state.isGuest);
 const role = computed(() => session.state.role);
 const favoriteIds = computed(() => session.state.favoritePostIds);
 const platformSettings = computed(() => session.state.platformSettings || {});
-const guestEnabled = computed(() => !!platformSettings.value.enable_guest_mode);
+const guestEnabled = computed(() => false);
 const exampleEnabled = computed(() => !!platformSettings.value.enable_example_mode);
 const demoAccountsReadOnly = computed(() => !!platformSettings.value.demo_accounts_read_only);
 const profileHint = computed(() => (session.state.missingProfileFields || []).join("、"));
@@ -360,13 +367,30 @@ const refreshPage = async () => {
   navigatingPostId.value = null;
 
   if (isGuest.value) {
+    uni.reLaunch({ url: "/pages/onboarding/identity" });
     posts.value = [];
     loadError.value = "";
     loading.value = false;
     return;
   }
 
-  await Promise.allSettled([session.loadFavoritePostIds(), loadPosts()]);
+  await Promise.allSettled([session.loadFavoritePostIds(), loadPosts(), refreshOrderUnreadState()]);
+};
+
+const refreshOrderUnreadState = async () => {
+  if (!session.state.isAuthenticated) {
+    hasUnreadOrders.value = false;
+    return;
+  }
+  try {
+    const orders = await listMatchOrders();
+    hasUnreadOrders.value = checkHasUnreadOrders(
+      Array.isArray(orders) ? orders : orders?.results || [],
+      getOrderNoticeUserKey(session.state.me),
+    );
+  } catch (error) {
+    hasUnreadOrders.value = false;
+  }
 };
 
 const loadPosts = async () => {
@@ -385,7 +409,7 @@ const loadPosts = async () => {
 
 const buildDisplayPost = (post) => ({
   ...post,
-  author_role_text: role.value === "teacher" ? "家长/学生" : "老师",
+  author_role_text: role.value === "teacher" ? getEmployerDisplayLabel(post.author_employer_identity) : "老师",
   score_label: role.value === "teacher" ? "发布活跃度" : "平台推荐度",
   score: role.value === "teacher" ? post.author_exposure_score : post.author_total_score,
 });
@@ -548,7 +572,7 @@ const goProfile = () => {
 
 const goLogin = () => {
   triggerHaptic("tap");
-  uni.navigateTo({ url: "/pages/login/index" });
+  uni.navigateTo({ url: "/pages/onboarding/identity" });
 };
 
 const openFeedbackDialog = () => {
@@ -663,6 +687,10 @@ const submitFeedback = async () => {
   flex-shrink: 0;
 }
 
+.hero-btn-wrap {
+  position: relative;
+}
+
 .hero-btn {
   padding: 16rpx 24rpx;
   border-radius: 9999rpx;
@@ -675,6 +703,18 @@ const submitFeedback = async () => {
   color: var(--brand-primary-deep);
   border: 1rpx solid rgba(var(--brand-primary-rgb), 0.18);
   box-shadow: 0 10rpx 22rpx rgba(126, 105, 171, 0.1);
+}
+
+.hero-btn-dot {
+  position: absolute;
+  top: 4rpx;
+  right: 10rpx;
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 4rpx rgba(255, 255, 255, 0.92);
+  pointer-events: none;
 }
 
 .feedback-entry {
@@ -726,11 +766,14 @@ const submitFeedback = async () => {
 
 .panel,
 .intro-card,
-.hint-card,
-.state-card {
+.hint-card {
   border-radius: 28rpx;
   background: #ffffff;
   padding: 32rpx;
+}
+
+.state-card {
+  padding: 20rpx 8rpx 28rpx;
 }
 
 .panel-title,

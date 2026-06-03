@@ -1,3 +1,5 @@
+import { getEmployerPostTypeLabel, getTeacherPostTypeLabel } from "./employer-identity";
+
 const TAG_TONES = {
   role: "role",
   location: "location",
@@ -167,10 +169,10 @@ function sortTags(tags) {
 export function formatPostTypeLabel(post) {
   if (post?.post_type_text) return post.post_type_text;
   if (post?.post_type_display) return post.post_type_display;
-  if (post?.post_type === "parent") return "家长/学生找老师";
-  if (post?.post_type === "student") return "老师找家长/学生";
-  if (post?.author_role === "teacher") return "老师找家长/学生";
-  if (post?.author_role === "employer") return "家长/学生找老师";
+  if (post?.post_type === "parent") return getEmployerPostTypeLabel(post?.author_employer_identity);
+  if (post?.post_type === "student") return getTeacherPostTypeLabel(post?.target_employer_identity);
+  if (post?.author_role === "teacher") return getTeacherPostTypeLabel(post?.target_employer_identity);
+  if (post?.author_role === "employer") return getEmployerPostTypeLabel(post?.author_employer_identity);
   return "";
 }
 
@@ -213,9 +215,8 @@ export function createVerificationTag({
   if (!verified) return null;
 
   const normalizedSchool = normalizeText(school);
-  const text = normalizedSchool
-    ? `${normalizedSchool} / 学信网已认证`
-    : "学信网已认证";
+  if (!normalizedSchool) return null;
+  const text = `${normalizedSchool}/已认证`;
 
   return createTag(text, "verification", { priority });
 }
@@ -246,15 +247,19 @@ export function buildPostTags(post, options = {}) {
       tags,
       shouldShowVerificationTag
         ? createVerificationTag({
-            school: options.school ?? post?.author_school ?? post?.school,
+            school:
+              options.school ??
+              post?.author_verified_school_name ??
+              post?.verified_school_name ??
+              post?.author_school ??
+              post?.school,
             verificationStatus:
               options.verificationStatus ??
-              post?.author_chsi_verification_status ??
-              post?.chsi_verification_status,
+              post?.author_email_verification_status,
             isVerified:
               options.isVerified ??
-              post?.author_is_chsi_verified ??
-              post?.is_chsi_verified,
+              post?.author_is_student_verified ??
+              post?.is_student_verified,
           })
         : null
     );
@@ -294,12 +299,12 @@ export function buildTeacherProfileTags(resume, options = {}) {
   const tags = [];
   const max = Number.isFinite(options.max) ? options.max : 4;
 
-  pushUniqueTag(tags, createTag(resume?.expected_subject, "subject", { priority: 10 }));
   pushUniqueTag(
     tags,
     createVerificationTag({
-      school: resume?.school,
-      verificationStatus: resume?.chsi_verification_status,
+      school: options.school ?? resume?.verified_school_name ?? resume?.school,
+      verificationStatus: options.verificationStatus ?? resume?.email_verification_status,
+      isVerified: options.isVerified ?? resume?.is_student_verified,
       priority: 20,
     })
   );

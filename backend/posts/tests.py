@@ -8,6 +8,7 @@ from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 
 from profiles.models import UserProfile
+from transactions.models import RiskEvent
 from users.wechat_security import WeChatContentSecurityViolation
 
 from .models import Post
@@ -134,6 +135,72 @@ class PostLocationApiTests(APITestCase):
         self.assertEqual(post.location_text, "Renmin Avenue 200")
         self.assertEqual(profile.location_text, "Shanghai Pudong")
 
+    def test_new_user_daily_limit_returns_400_after_two_approved_posts(self):
+        for index in range(2):
+            Post.objects.create(
+                author=self.user,
+                post_type=Post.PostType.PARENT,
+                subject=f"Approved post {index}",
+                content="Approved content",
+                unlock_fee=Decimal("100.00"),
+                review_status=Post.ReviewStatus.APPROVED,
+                is_active=True,
+            )
+
+        response = self.client.post(
+            reverse("posts-list"),
+            {
+                "subject": "Third post",
+                "content": "Test content",
+                "unlock_fee": "120.00",
+                "selected_location": {
+                    "latitude": 31.2397,
+                    "longitude": 121.4998,
+                    "province": "Shanghai",
+                    "city": "Shanghai",
+                    "district": "Pudong",
+                    "location_text": "Century Avenue 100",
+                },
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["detail"], "新用户每天最多发布 2 次，请明天再试。")
+
+    def test_pending_review_posts_do_not_count_toward_new_user_daily_limit(self):
+        for index in range(2):
+            Post.objects.create(
+                author=self.user,
+                post_type=Post.PostType.PARENT,
+                subject=f"Pending post {index}",
+                content="Pending content",
+                unlock_fee=Decimal("100.00"),
+                review_status=Post.ReviewStatus.PENDING_REVIEW,
+                is_active=False,
+            )
+            RiskEvent.objects.create(user=self.user, event_type=RiskEvent.EventType.POST_CREATE)
+
+        response = self.client.post(
+            reverse("posts-list"),
+            {
+                "subject": "Allowed pending post",
+                "content": "Test content",
+                "unlock_fee": "120.00",
+                "selected_location": {
+                    "latitude": 31.2397,
+                    "longitude": 121.4998,
+                    "province": "Shanghai",
+                    "city": "Shanghai",
+                    "district": "Pudong",
+                    "location_text": "Century Avenue 100",
+                },
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
 
 class PostContentSecurityTests(APITestCase):
     def setUp(self):
@@ -189,3 +256,90 @@ class PostContentSecurityTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(Post.objects.count(), 0)
+
+
+class PostSearchFilterTests(APITestCase):
+    def setUp(self):
+        self.employer = User.objects.create_user(
+            username="filter-employer",
+            phone="13800000031",
+            nickname="Employer",
+            role="employer",
+            password="pass123456",
+        )
+        self.teacher_a = User.objects.create_user(
+            username="filter-teacher-a",
+            phone="13800000032",
+            nickname="Teacher A",
+            role="teacher",
+            password="pass123456",
+            completed_order_count=6,
+            verified_review_avg_score=Decimal("4.80"),
+            cancel_or_fail_count=1,
+        )
+        self.teacher_b = User.objects.create_user(
+            username="filter-teacher-b",
+            phone="13800000033",
+            nickname="Teacher B",
+            role="teacher",
+            password="pass123456",
+            completed_order_count=2,
+            verified_review_avg_score=Decimal("5.00"),
+            cancel_or_fail_count=0,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.employer)
+
+        UserProfile.objects.create(user=self.teacher_a, gender="female")
+        UserProfile.objects.create(user=self.teacher_b, gender="male")
+
+        self.math_post = Post.objects.create(
+            author=self.teacher_a,
+            post_type=Post.PostType.STUDENT,
+            subject="初中数学老师",
+            content="支持线上授课，也可以线下面授。",
+            location_city="深圳市",
+            location_district="南山区",
+            subject_tag="数学",
+            show_verification_tag=True,
+            unlock_fee=Decimal("120.00"),
+            review_status=Post.ReviewStatus.APPROVED,
+            is_active=True,
+        )
+        self.english_post = Post.objects.create(
+            author=self.teacher_b,
+            post_type=Post.PostType.STUDENT,
+            subject="高中英语老师",
+            content="周末上门线下辅导。",
+            location_city="深圳市",
+            location_district="福田区",
+            subject_tag="英语",
+            show_verification_tag=False,
+            unlock_fee=Decimal("200.00"),
+            review_status=Post.ReviewStatus.APPROVED,
+            is_active=True,
+        )
+
+    def test_filter_by_subject_price_method_gender_and_verification(self):
+        response = self.client.get(
+            reverse("posts-list"),
+            {
+                "subject": "数学",
+                "teaching_method": "online",
+                "gender": "female",
+                "verified": "1",
+                "min_price": "100",
+                "max_price": "150",
+            },
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        rows = response.data["results"] if "results" in response.data else response.data
+        self.assertEqual([row["id"] for row in rows], [self.math_post.id])
+
+    def test_ordering_by_price_desc(self):
+        response = self.client.get(reverse("posts-list"), {"ordering": "price_desc"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        rows = response.data["results"] if "results" in response.data else response.data
+        self.assertEqual([row["id"] for row in rows[:2]], [self.english_post.id, self.math_post.id])

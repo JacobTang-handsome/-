@@ -16,8 +16,6 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "id",
             "user",
             "real_name",
-            "chsi_code",
-            "is_chsi_verified",
             "location_province",
             "location_city",
             "location_district",
@@ -25,23 +23,51 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "location_subway_station",
             "location_subway_line",
             "location_text",
+            "gender",
+            "employer_identity",
             "employer_student_grade",
             "employer_target_subject",
             "employer_budget_note",
             "employer_requirements",
-            "chsi_verified_at",
-            "chsi_result_payload",
+            "is_student_verified",
+            "verified_school_code",
+            "verified_school_name",
+            "verified_school_email",
+            "student_id",
+            "student_verified_at",
+            "student_verified_method",
             "location",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "user", "created_at", "updated_at"]
+        read_only_fields = [
+            "id",
+            "user",
+            "is_student_verified",
+            "verified_school_code",
+            "verified_school_name",
+            "verified_school_email",
+            "student_id",
+            "student_verified_at",
+            "student_verified_method",
+            "created_at",
+            "updated_at",
+        ]
 
     def to_internal_value(self, data):
         internal = super().to_internal_value(data)
         if "location" in data and data.get("location") not in (None, ""):
             internal["_location_payload"] = parse_location_dto(data.get("location"))
         return internal
+
+    def validate_employer_identity(self, value):
+        if (
+            self.instance
+            and self.instance.employer_identity
+            and value != self.instance.employer_identity
+        ):
+            raise serializers.ValidationError("身份已绑定，无法自行修改。")
+        return value
 
     def create(self, validated_data):
         location_payload = validated_data.pop("_location_payload", None)
@@ -79,36 +105,18 @@ class ResumeSerializer(serializers.ModelSerializer):
             "education_display",
             "school",
             "major",
-            "graduation_year",
-            "expected_subject",
+            "current_grade",
             "subject_tags",
             "intro",
             "experience",
-            "teaching_cases",
             "teaching_years",
             "personality_traits",
             "hobbies",
             "education_verification_method",
             "education_verification_method_display",
-            "education_verification_materials",
-            "cuhksz_identifier",
-            "chsi_verification_status",
-            "chsi_verification_note",
-            "chsi_last_verified_at",
-            "chsi_payload",
             "updated_at",
         ]
         read_only_fields = ["id", "user", "updated_at"]
-
-    def validate_education_verification_materials(self, value):
-        if not isinstance(value, list):
-            raise serializers.ValidationError("认证材料必须是列表。")
-        cleaned = []
-        for item in value:
-            text = str(item or "").strip()
-            if text:
-                cleaned.append(text)
-        return cleaned[:6]
 
 
 class PublicUserSummarySerializer(serializers.ModelSerializer):
@@ -156,10 +164,14 @@ class PublicProfileSerializer(serializers.ModelSerializer):
             "location_subway_line",
             "location_text",
             "location",
+            "gender",
+            "employer_identity",
             "employer_student_grade",
             "employer_target_subject",
             "employer_budget_note",
             "employer_requirements",
+            "is_student_verified",
+            "verified_school_name",
         ]
         read_only_fields = fields
 
@@ -168,6 +180,7 @@ class PublicProfileSerializer(serializers.ModelSerializer):
 
 
 class PublicResumeSerializer(serializers.ModelSerializer):
+    gender = serializers.CharField(source="user.profile.gender", read_only=True)
     education_display = serializers.CharField(source="get_education_display", read_only=True)
 
     class Meta:
@@ -177,17 +190,13 @@ class PublicResumeSerializer(serializers.ModelSerializer):
             "education_display",
             "school",
             "major",
-            "graduation_year",
-            "expected_subject",
+            "current_grade",
+            "gender",
             "subject_tags",
             "intro",
             "experience",
-            "teaching_cases",
             "teaching_years",
             "personality_traits",
             "hobbies",
-            "chsi_verification_status",
-            "chsi_verification_note",
-            "chsi_last_verified_at",
         ]
         read_only_fields = fields

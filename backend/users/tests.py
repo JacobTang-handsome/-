@@ -11,7 +11,8 @@ from posts.models import Post
 from profiles.models import Resume, UserProfile
 from transactions.models import MatchOrder, VerifiedReview
 from users.auth_services import get_or_create_user_by_phone
-from users.models import AdminAuditLog, TeacherScoreRefreshJob
+from users.models import UserCoupon
+from users.models import AdminAuditLog, PlatformSettings, TeacherScoreRefreshJob
 from users.ranking import build_teacher_score_payload, enqueue_teacher_score_refresh
 from wallet.models import Wallet
 
@@ -46,7 +47,7 @@ class TeacherRankingTests(TestCase):
                 education='bachelor',
                 school='示例大学',
                 major='数学',
-                expected_subject='数学',
+                subject_tags=['数学'],
                 experience='两年教学经验',
                 intro='认真负责',
                 chsi_verification_status='verified',
@@ -97,7 +98,7 @@ class TeacherRankingTests(TestCase):
             role='teacher',
         )
         UserProfile.objects.create(user=incomplete_teacher, real_name='不完整老师', location_text='上海', is_chsi_verified=False)
-        Resume.objects.create(user=incomplete_teacher, education='', school='', major='', expected_subject='', experience='', intro='')
+        Resume.objects.create(user=incomplete_teacher, education='', school='', major='', subject_tags=[], experience='', intro='')
 
         complete_payload = build_teacher_score_payload(complete_teacher)
         incomplete_payload = build_teacher_score_payload(incomplete_teacher)
@@ -261,7 +262,7 @@ class CustomUserManagerTests(TestCase):
                 education='bachelor',
                 school='demo university',
                 major='math',
-                expected_subject='math',
+                subject_tags=['math'],
                 experience='2 years',
                 intro='responsible',
                 chsi_verification_status='verified',
@@ -296,6 +297,12 @@ class CustomUserManagerTests(TestCase):
         self.assertTrue(created)
         self.assertEqual(invitee.referred_by_id, inviter.id)
         self.assertIsNotNone(invitee.referred_at)
+        self.assertTrue(
+            UserCoupon.objects.filter(
+                user=invitee,
+                source_type=UserCoupon.SourceType.LAUNCH_FIRST_100_FREE,
+            ).exists()
+        )
 
     def test_existing_phone_user_does_not_bind_new_referrer(self):
         inviter = self.create_user(302, role='teacher')
@@ -409,7 +416,7 @@ class AdminManagementTests(TestCase):
                 education='bachelor',
                 school='示例大学',
                 major='数学',
-                expected_subject='数学',
+                subject_tags=['数学'],
                 experience='两年教学经验',
                 intro='认真负责',
                 chsi_verification_status='verified',
@@ -457,6 +464,21 @@ class AdminManagementTests(TestCase):
 
         self.assertEqual(super_response.status_code, 200)
         self.assertNotEqual(staff_response.status_code, 200)
+
+    def test_platform_settings_changelist_redirects_to_change_view(self):
+        superuser = self.create_user(205, is_staff=True, is_superuser=True)
+        settings_obj, _ = PlatformSettings.objects.get_or_create(singleton_key=1)
+
+        client = Client()
+        client.force_login(superuser)
+
+        response = client.get(reverse('admin:users_platformsettings_changelist'))
+
+        self.assertRedirects(
+            response,
+            reverse('admin:users_platformsettings_change', args=[settings_obj.id]),
+            fetch_redirect_response=False,
+        )
 
     def test_admin_post_approval_makes_post_public_and_logs_audit(self):
         superuser = self.create_user(203, is_staff=True, is_superuser=True)

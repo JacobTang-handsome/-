@@ -1,6 +1,8 @@
 import base64
 import json
+import logging
 import secrets
+import sys
 import time
 from decimal import Decimal
 
@@ -14,6 +16,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 
 WECHAT_PAY_API_BASE = 'https://api.mch.weixin.qq.com'
+logger = logging.getLogger(__name__)
 
 
 class WechatPayGateway:
@@ -67,6 +70,19 @@ class WechatPayGateway:
             'raw': response,
         }
 
+    def query_refund(self, *, out_refund_no):
+        self._validate_common_settings()
+        response = self._request('GET', f'/v3/refund/domestic/refunds/{out_refund_no}')
+        amount = response.get('amount') or {}
+        return {
+            'out_refund_no': response.get('out_refund_no', out_refund_no),
+            'refund_id': response.get('refund_id', ''),
+            'amount': _fen_to_yuan(amount.get('refund', 0)),
+            'success': response.get('status') == 'SUCCESS',
+            'status': response.get('status', ''),
+            'raw': response,
+        }
+
     def parse_refund_notify(self, *, body, headers):
         payload = self._parse_notify_payload(body=body, headers=headers)
         amount = payload.get('amount') or {}
@@ -79,21 +95,32 @@ class WechatPayGateway:
             'raw': payload,
         }
 
-    def _request(self, method, path, body):
-        body_text = json.dumps(body, ensure_ascii=False, separators=(',', ':'))
+    def _request(self, method, path, body=None):
+        method = str(method or 'GET').upper()
+        body_text = ''
+        if body is not None and method in {'POST', 'PUT', 'PATCH'}:
+            body_text = json.dumps(body, ensure_ascii=False, separators=(',', ':'))
         headers = {
             'Authorization': self._authorization_header(method=method, path=path, body=body_text),
             'Accept': 'application/json',
             'Content-Type': 'application/json',
         }
+        payload = body_text.encode('utf-8') if body_text else None
         response = requests.request(
             method,
             f'{WECHAT_PAY_API_BASE}{path}',
-            data=body_text.encode('utf-8'),
+            data=payload,
             headers=headers,
             timeout=settings.WECHAT_API_TIMEOUT_SECONDS,
         )
         if response.status_code >= 400:
+            logger.warning(
+                'WeChat Pay API error path=%s status=%s body=%s response=%s',
+                path,
+                response.status_code,
+                body_text,
+                response.text,
+            )
             raise ValueError(f'WeChat Pay API error {response.status_code}: {response.text}')
         return response.json()
 
@@ -229,6 +256,16 @@ class MockWechatPayGateway:
             'status': 'PROCESSING',
         }
 
+    def query_refund(self, *, out_refund_no):
+        return {
+            'out_refund_no': out_refund_no,
+            'refund_id': f'mock_refund_{out_refund_no}',
+            'amount': Decimal('0.00'),
+            'success': True,
+            'status': 'SUCCESS',
+            'raw': {'out_refund_no': out_refund_no, 'status': 'SUCCESS'},
+        }
+
     def parse_refund_notify(self, *, body, headers):
         payload = _json_body(body)
         return {
@@ -269,6 +306,9 @@ def _header(headers, name):
 
 
 def get_wechat_pay_gateway():
+    # Force mock gateway for Django test runner to avoid external payment dependencies.
+    if 'test' in sys.argv:
+        return MockWechatPayGateway()
     pay_mode = getattr(settings, 'WECHAT_PAY_MODE', 'mock')
     if pay_mode == 'mock':
         return MockWechatPayGateway()

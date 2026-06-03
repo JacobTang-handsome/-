@@ -16,7 +16,7 @@
     </view>
 
     <template v-else>
-      <view class="form-card feedback-card feedback-card--static">
+      <view class="form-card feedback-card" :class="{ 'form-card--editing': focusedField }">
         <view v-if="showPublishOverrideNotice" class="hint-box">
           <text class="hint-title">当前允许资料未完善时先发布</text>
           <text class="hint-text">帖子是否立即公开，仍然会受到平台审核开关控制。</text>
@@ -93,29 +93,14 @@
               </view>
 
               <view class="selector-field">
-                <text class="selector-label">街道（可选）</text>
-                <input
-                  v-model="selectedRegion.street"
-                  class="selector-input"
-                  placeholder="例如：粤海街道"
-                  placeholder-style="color:#94a3b8;"
-                />
-              </view>
-
-              <view class="selector-field">
-                <text class="selector-label">地铁站（可选）</text>
-                <picker :range="subwayOptionLabels" :value="subwayIndex" @change="onSubwayChange">
-                  <view class="selector-value">{{ subwayDisplayText }}</view>
-                </picker>
-              </view>
-
-              <view class="selector-field">
                 <text class="selector-label">详细地点描述</text>
                 <input
                   v-model="selectedRegion.location_text"
-                  class="selector-input"
+                  :class="['selector-input', { 'selector-input--focused': focusedField === 'location_text' }]"
                   placeholder="例如：万象天地附近"
                   placeholder-style="color:#94a3b8;"
+                  @focus="setFocusedField('location_text')"
+                  @blur="clearFocusedField"
                 />
               </view>
             </view>
@@ -161,8 +146,8 @@
           <view v-if="isTeacher" class="tag-editor-block">
             <view class="switch-row">
               <view class="switch-copy">
-                <text class="tag-editor-title">显示学历认证标签</text>
-                <text class="tag-editor-desc">打开后，已完成学历认证的老师帖子会展示认证标签。</text>
+                <text class="tag-editor-title">显示邮箱认证标签</text>
+                <text class="tag-editor-desc">打开后，已完成学校邮箱认证的老师帖子会展示认证标签。</text>
               </view>
               <switch
                 :checked="form.show_verification_tag"
@@ -170,7 +155,7 @@
                 @change="toggleVerificationTag"
               />
             </view>
-            <text v-if="!isTeacherVerified" class="verification-hint">当前账号还没有学历认证，打开后也不会展示认证标签。</text>
+            <text v-if="!isTeacherVerified" class="verification-hint">当前账号还没有完成学校邮箱认证，打开后也不会展示认证标签。</text>
           </view>
 
           <view v-if="editorPreviewTags.length" class="preview-box">
@@ -189,7 +174,7 @@
         </view>
 
         <view class="field">
-          <text class="label">信息费</text>
+          <text class="label">课时费</text>
           <input
             v-model="form.unlock_fee"
             type="number"
@@ -222,9 +207,12 @@
 import { computed, onMounted, ref } from "vue";
 
 import { createPost, deactivatePost, getPost, updatePost } from "@/api/posts";
+import { SUBSCRIBE_TEMPLATE_KEYS } from "@/config/subscribe-message";
 import { getMyProfile, getMyResume } from "@/api/profiles";
 import { useSessionStore } from "@/store/session";
+import { getEmployerRoleLabel } from "@/utils/employer-identity";
 import { triggerHaptic } from "@/utils/haptics";
+import { requestSceneSubscribeMessage } from "@/utils/subscribe-message";
 import { buildPostTags } from "@/utils/tags";
 import {
   buildRegionText,
@@ -232,7 +220,6 @@ import {
   getCityOptions,
   getDistrictOptions,
   getProvinceOptions,
-  getSubwayOptions,
 } from "@/utils/region-picker";
 
 const session = useSessionStore();
@@ -247,13 +234,24 @@ const canPublishWithoutCompleteProfile = computed(() => (
 ));
 const isPublishBlocked = computed(() => !isProfileComplete.value && !canPublishWithoutCompleteProfile.value);
 const showPublishOverrideNotice = computed(() => !isProfileComplete.value && canPublishWithoutCompleteProfile.value);
-const isTeacherVerified = computed(() => !!session.state.me?.is_chsi_verified);
+const isTeacherVerified = computed(() => {
+  const me = session.state.me || {};
+  const studentVerification = me.student_verification || {};
+  return !!(
+    me.is_student_verified
+    || me.student_verified
+    || studentVerification.is_verified
+    || profileSource.value?.is_student_verified
+    || profileSource.value?.student_verified
+    || profileSource.value?.student_verification?.is_verified
+  );
+});
 const missingFieldsText = computed(() => (session.state.missingProfileFields || []).join("、"));
 const publishTitle = computed(() => (role.value === "teacher" ? "发布老师信息" : "发布找老师信息"));
 const publishSubtitle = computed(() => (
   role.value === "teacher"
     ? "老师身份会发布老师介绍与可合作信息。"
-    : "家长或学生身份会发布找老师需求说明。"
+    : `${getEmployerRoleLabel(session.state.me?.employer_identity, "家长/学生身份")}会发布找老师需求说明。`
 ));
 const submitLabel = computed(() => (
   platformSettings.value.require_post_review ? "确认发布并进入审核" : "确认发布并直接生效"
@@ -265,7 +263,6 @@ const provinceOptions = getProvinceOptions();
 const provinceIndex = ref(0);
 const cityIndex = ref(0);
 const districtIndex = ref(0);
-const subwayIndex = ref(0);
 
 const isEdit = ref(false);
 const postId = ref(null);
@@ -288,38 +285,31 @@ const form = ref(createEmptyForm());
 
 const cityOptions = computed(() => getCityOptions(selectedRegion.value.province));
 const districtOptions = computed(() => getDistrictOptions(selectedRegion.value.province, selectedRegion.value.city));
-const subwayOptions = computed(() => getSubwayOptions(selectedRegion.value.city));
-const subwayOptionLabels = computed(() => {
-  if (!subwayOptions.value.length) return ["当前城市暂无地铁站数据"];
-  return subwayOptions.value.map((item) => item.label);
-});
-const subwayDisplayText = computed(() => {
-  if (!subwayOptions.value.length) return "当前城市暂无地铁站数据";
-  if (!selectedRegion.value.subway_station) return "请选择地铁站";
-  return `${selectedRegion.value.subway_station}${selectedRegion.value.subway_line ? ` / ${selectedRegion.value.subway_line}号线` : ""}`;
-});
 const regionSummaryText = computed(() => buildRegionText(selectedRegion.value));
 
 const autoLocationText = computed(() => {
   const district = selectedRegion.value?.district || "";
-  const station = selectedRegion.value?.subway_station || "";
-  return [district, station, selectedRegion.value?.location_text || ""].filter(Boolean).join(" / ");
+  return [district, selectedRegion.value?.location_text || ""].filter(Boolean).join(" / ");
 });
 
 const autoSubjectTag = computed(() => {
   if (isTeacher.value) {
     return (
-      resumeSource.value?.expected_subject ||
       (Array.isArray(resumeSource.value?.subject_tags) ? resumeSource.value.subject_tags[0] : "") ||
       ""
     ).trim();
   }
 
-  return (
+  const subject = (
     profileSource.value?.employer_target_subject ||
     session.state.me?.employer_target_subject ||
     ""
   ).trim();
+  const stage = getSchoolStage(profileSource.value?.employer_student_grade || session.state.me?.employer_student_grade || "");
+  if (!subject || !stage || subject.startsWith(stage)) {
+    return subject;
+  }
+  return `${stage}${subject}`;
 });
 
 const autoGoalText = computed(() => inferGoalLabel([
@@ -335,9 +325,12 @@ const editorPreviewTags = computed(() => buildPostTags({
   subject_tag: autoSubjectTag.value,
   goal_text: autoGoalText.value,
   show_verification_tag: form.value.show_verification_tag,
-  author_is_chsi_verified: isTeacherVerified.value,
-  author_chsi_verification_status: isTeacherVerified.value ? "verified" : "",
-  author_school: resumeSource.value?.school || "",
+  author_is_student_verified: isTeacherVerified.value,
+  author_school:
+    profileSource.value?.verified_school_name
+    || profileSource.value?.student_verification?.school_name
+    || resumeSource.value?.school
+    || "",
 }, { max: 5 }));
 
 onMounted(async () => {
@@ -383,7 +376,10 @@ async function hydrateTagSources() {
     profileSource.value = profileRows[0] || null;
 
     if (profileSource.value) {
-      selectedRegion.value = normalizeRegionPayload(profileSource.value);
+      selectedRegion.value = {
+        ...normalizeRegionPayload(profileSource.value),
+        location_text: "",
+      };
       saveDefaultLocation.value = true;
     }
 
@@ -424,11 +420,6 @@ function syncPickerIndexes() {
   provinceIndex.value = Math.max(provinceOptions.indexOf(selectedRegion.value.province), 0);
   cityIndex.value = Math.max(cityOptions.value.indexOf(selectedRegion.value.city), 0);
   districtIndex.value = Math.max(districtOptions.value.indexOf(selectedRegion.value.district), 0);
-
-  const matchedSubwayIndex = subwayOptions.value.findIndex((item) => (
-    item.station === selectedRegion.value.subway_station && item.line === selectedRegion.value.subway_line
-  ));
-  subwayIndex.value = matchedSubwayIndex >= 0 ? matchedSubwayIndex : 0;
 }
 
 function normalizeRegionPayload(raw) {
@@ -436,9 +427,9 @@ function normalizeRegionPayload(raw) {
     province: String(raw.location_province || raw?.location?.province || "").trim(),
     city: String(raw.location_city || raw?.location?.city || "").trim(),
     district: String(raw.location_district || raw?.location?.district || "").trim(),
-    street: String(raw.location_street || raw?.location?.street || "").trim(),
-    subway_station: String(raw.location_subway_station || raw?.location?.subway_station || "").trim(),
-    subway_line: String(raw.location_subway_line || raw?.location?.subway_line || "").trim(),
+    street: "",
+    subway_station: "",
+    subway_line: "",
     location_text: String(raw.location_text || raw?.location?.location_text || "").trim(),
   };
 }
@@ -450,6 +441,7 @@ function onProvinceChange(event) {
     province: nextProvince,
     city: "",
     district: "",
+    street: "",
     subway_station: "",
     subway_line: "",
   };
@@ -463,6 +455,7 @@ function onCityChange(event) {
     ...selectedRegion.value,
     city: nextCity,
     district: "",
+    street: "",
     subway_station: "",
     subway_line: "",
   };
@@ -478,17 +471,6 @@ function onDistrictChange(event) {
   syncPickerIndexes();
 }
 
-function onSubwayChange(event) {
-  if (!subwayOptions.value.length) return;
-  const current = subwayOptions.value[event.detail.value];
-  selectedRegion.value = {
-    ...selectedRegion.value,
-    subway_station: current?.station || "",
-    subway_line: current?.line || "",
-  };
-  syncPickerIndexes();
-}
-
 async function submitForm() {
   if (!form.value.subject.trim()) {
     triggerHaptic("error");
@@ -500,7 +482,13 @@ async function submitForm() {
     uni.showToast({ title: "请输入正文", icon: "none" });
     return;
   }
-  if (!form.value.unlock_fee || Number(form.value.unlock_fee) <= 0) {
+  const unlockFee = Number(String(form.value.unlock_fee || "").trim());
+  if (!Number.isFinite(unlockFee)) {
+    triggerHaptic("error");
+    uni.showToast({ title: "请输入数字金额", icon: "none" });
+    return;
+  }
+  if (unlockFee <= 0) {
     triggerHaptic("error");
     uni.showToast({ title: "请输入有效金额", icon: "none" });
     return;
@@ -515,6 +503,11 @@ async function submitForm() {
     uni.showToast({ title: "请填写详细地点描述", icon: "none" });
     return;
   }
+  if (selectedRegion.value.location_text.trim().length > 10) {
+    triggerHaptic("warning");
+    uni.showToast({ title: "详细地点最多10个字", icon: "none" });
+    return;
+  }
 
   triggerHaptic("tap");
   submitting.value = true;
@@ -522,8 +515,14 @@ async function submitForm() {
     const payload = {
       subject: form.value.subject,
       content: form.value.content,
-      unlock_fee: Number(form.value.unlock_fee),
-      selected_location: selectedRegion.value,
+      unlock_fee: unlockFee,
+      selected_location: {
+        ...selectedRegion.value,
+        street: "",
+        subway_station: "",
+        subway_line: "",
+        location_text: selectedRegion.value.location_text.trim(),
+      },
       save_default_location: !!saveDefaultLocation.value,
       subject_tag: autoSubjectTag.value,
       goal_text: autoGoalText.value,
@@ -536,6 +535,10 @@ async function submitForm() {
       uni.showToast({ title: "帖子已更新", icon: "success" });
     } else {
       await createPost(payload);
+      await requestSceneSubscribeMessage({
+        scene: "post_publish",
+        templateKeys: [SUBSCRIBE_TEMPLATE_KEYS.DEMAND_MATCH],
+      });
       triggerHaptic("success");
       uni.showToast({
         title: platformSettings.value.require_post_review ? "帖子已提交审核" : "帖子已发布",
@@ -632,6 +635,13 @@ function inferGoalLabel(texts = []) {
 
   return "";
 }
+
+function getSchoolStage(grade) {
+  if (["一年级", "二年级", "三年级", "四年级", "五年级", "六年级"].includes(grade)) return "小学";
+  if (["初一", "初二", "初三"].includes(grade)) return "初中";
+  if (["高一", "高二", "高三"].includes(grade)) return "高中";
+  return "";
+}
 </script>
 
 <style scoped>
@@ -693,6 +703,13 @@ function inferGoalLabel(texts = []) {
   backdrop-filter: blur(16rpx);
 }
 
+.form-card--editing {
+  border-left: 6rpx solid var(--brand-primary-strong);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(var(--brand-primary-rgb), 0.14),
+    var(--feedback-shadow-rest);
+}
+
 .state-title {
   font-size: 30rpx;
   font-weight: 600;
@@ -745,7 +762,8 @@ function inferGoalLabel(texts = []) {
 }
 
 .input-field--focused,
-.textarea-field--focused {
+.textarea-field--focused,
+.selector-input--focused {
   border-color: var(--brand-primary-strong);
   background: #fdfbff;
   box-shadow: 0 0 0 6rpx rgba(var(--brand-primary-rgb), 0.12);

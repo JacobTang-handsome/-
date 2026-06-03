@@ -9,7 +9,7 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from users.models import PlatformSettings, UserLoginBinding
-from users.auth_services import send_phone_verification_code
+from users.auth_services import issue_phone_verification_code, send_phone_verification_code
 from users.platform import clear_platform_settings_cache
 
 
@@ -113,6 +113,51 @@ class PlatformAuthFlowTests(TestCase):
             ).exists()
         )
 
+    @override_settings(WECHAT_MOCK_LOGIN=True, DEBUG=True)
+    def test_wechat_bind_updates_existing_phone_account_to_selected_teacher_role(self):
+        user = User.objects.create_user(
+            phone="13800000003",
+            nickname="existing-employer",
+            role="employer",
+        )
+
+        login_response = self.client.post(
+            reverse("auth-wechat"),
+            {
+                "code": "mock-bind-role-upgrade",
+                "role": "teacher",
+            },
+            format="json",
+        )
+        self.assertEqual(login_response.status_code, 200)
+
+        code_response = self.client.post(
+            reverse("auth-phone-request-code"),
+            {
+                "phone": "13800000003",
+                "purpose": "bind",
+                "bind_token": login_response.data["bind_token"],
+            },
+            format="json",
+        )
+        self.assertEqual(code_response.status_code, 201)
+
+        bind_response = self.client.post(
+            reverse("auth-wechat-bind"),
+            {
+                "bind_token": login_response.data["bind_token"],
+                "phone": "13800000003",
+                "code": code_response.data["debug_code"],
+            },
+            format="json",
+        )
+
+        self.assertEqual(bind_response.status_code, 200)
+        self.assertEqual(bind_response.data["user"]["id"], user.id)
+        self.assertEqual(bind_response.data["user"]["role"], "teacher")
+        user.refresh_from_db()
+        self.assertEqual(user.role, "teacher")
+
     @override_settings(WECHAT_MOCK_LOGIN=True)
     def test_wechat_phone_login_creates_user_and_binds_wechat(self):
         response = self.client.post(
@@ -173,6 +218,9 @@ class PlatformAuthFlowTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["user"]["id"], user.id)
+        self.assertEqual(response.data["user"]["role"], "teacher")
+        user.refresh_from_db()
+        self.assertEqual(user.role, "teacher")
         self.assertTrue(
             UserLoginBinding.objects.filter(
                 user=user,
@@ -257,6 +305,76 @@ class PhoneVerificationSmsTests(SimpleTestCase):
 
         with self.assertRaises(ValueError):
             send_phone_verification_code("13800000000", "123456", purpose="login")
+
+    @override_settings(
+        SMS_DELIVERY_BACKEND="tencentcloud",
+        TENCENT_SMS_SECRET_ID="secret-id",
+        TENCENT_SMS_SECRET_KEY="secret-key",
+        TENCENT_SMS_SDK_APP_ID="1400006666",
+        TENCENT_SMS_SIGN_NAME="MyTutor",
+        TENCENT_SMS_TEMPLATE_ID="123456",
+        TENCENT_SMS_REGION="ap-guangzhou",
+        TENCENT_SMS_ENDPOINT="sms.tencentcloudapi.com",
+        TENCENT_SMS_API_VERSION="2021-01-11",
+        TENCENT_SMS_IS_INTERNATIONAL=False,
+        TENCENT_SMS_TEMPLATE_PARAMS=["code"],
+        DEBUG=False,
+    )
+    @patch("users.auth_services.requests.post")
+    def test_tencentcloud_sms_backend_maps_daily_limit_error_to_chinese_message(self, post_mock):
+        response_mock = Mock()
+        response_mock.json.return_value = {
+            "Response": {
+                "SendStatusSet": [
+                    {
+                        "PhoneNumber": "+8613800000000",
+                        "Code": "LimitExceeded.PhoneNumberDailyLimit",
+                        "Message": "the number of sms messages sent from a single mobile number every day exceeds the upper limit",
+                    }
+                ],
+                "RequestId": "request-id",
+            }
+        }
+        post_mock.return_value = response_mock
+
+        with self.assertRaisesRegex(ValueError, "该手机号今日接收验证码次数已达上限，请明天再试或更换手机号"):
+            send_phone_verification_code("13800000000", "123456", purpose="login")
+
+
+    @override_settings(
+        SMS_DELIVERY_BACKEND="tencentcloud",
+        TENCENT_SMS_SECRET_ID="secret-id",
+        TENCENT_SMS_SECRET_KEY="secret-key",
+        TENCENT_SMS_SDK_APP_ID="1400006666",
+        TENCENT_SMS_SIGN_NAME="MyTutor",
+        TENCENT_SMS_TEMPLATE_ID="123456",
+        TENCENT_SMS_REGION="ap-guangzhou",
+        TENCENT_SMS_ENDPOINT="sms.tencentcloudapi.com",
+        TENCENT_SMS_API_VERSION="2021-01-11",
+        TENCENT_SMS_IS_INTERNATIONAL=False,
+        TENCENT_SMS_TEMPLATE_PARAMS=["code"],
+        DEBUG=False,
+    )
+    @patch("users.auth_services.requests.post")
+    def test_tencentcloud_sms_daily_limit_can_be_bypassed_for_login(self, post_mock):
+        response_mock = Mock()
+        response_mock.json.return_value = {
+            "Response": {
+                "SendStatusSet": [
+                    {
+                        "PhoneNumber": "+8613800000000",
+                        "Code": "LimitExceeded.PhoneNumberDailyLimit",
+                        "Message": "the number of sms messages sent from a single mobile number every day exceeds the upper limit",
+                    }
+                ],
+                "RequestId": "request-id",
+            }
+        }
+        post_mock.return_value = response_mock
+
+        _, payload = issue_phone_verification_code(phone="13800000000", purpose="login")
+
+        self.assertRegex(payload["debug_code"], r"^\d{6}$")
 
 
 class TokenAndPermissionTests(TestCase):

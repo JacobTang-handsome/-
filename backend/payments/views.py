@@ -19,6 +19,7 @@ class WechatPrepayView(APIView):
                 order_id=serializer.validated_data['order_id'],
                 actor=request.user,
                 pay_type=serializer.validated_data['pay_type'],
+                coupon_id=serializer.validated_data.get('coupon_id'),
             )
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)

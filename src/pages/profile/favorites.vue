@@ -39,7 +39,7 @@
         <text class="post-content">{{ favorite.post_detail?.content || "暂无内容" }}</text>
 
         <view class="meta-list">
-          <text class="meta-item">信息费：¥{{ formatFee(favorite.post_detail?.unlock_fee || favorite.post_unlock_fee) }}</text>
+          <text class="meta-item">课时费：¥{{ formatFee(favorite.post_detail?.unlock_fee || favorite.post_unlock_fee) }}</text>
           <text class="meta-item">收藏时间：{{ formatDate(favorite.created_at || favorite.post_detail?.created_at) }}</text>
         </view>
 

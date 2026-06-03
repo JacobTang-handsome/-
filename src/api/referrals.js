@@ -6,3 +6,14 @@ export async function getMyReferralSummary() {
     method: 'GET',
   });
 }
+
+export async function bindReferral(inviteCode, source = 'mini_program') {
+  return request({
+    url: '/api/referrals/bind/',
+    method: 'POST',
+    data: {
+      invite_code: inviteCode,
+      source,
+    },
+  });
+}

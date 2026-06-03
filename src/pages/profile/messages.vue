@@ -65,6 +65,71 @@ const loading = ref(true);
 const loadError = ref("");
 const markingIds = ref([]);
 
+const legacyMessageTitles = {
+  "Post submitted for review": "帖子已提交审核",
+  "Post status updated": "帖子状态已更新",
+  "Post published": "帖子已发布",
+  "Post resubmitted for review": "帖子已重新提交审核",
+  "Post updated": "帖子已更新",
+  "Post disabled": "帖子已下架",
+  "Resume updated": "简历已更新",
+  "Resume saved": "简历已保存",
+  "Publisher deposit paid": "发布方押金已支付",
+  "Please pay your deposit": "请支付押金",
+  "Contact details unlocked": "联系方式已解锁",
+  "Received a new application": "收到新的申请",
+  "Order confirmation started": "订单确认已开始",
+  "Order completed": "订单已完成",
+  "Please confirm order result": "请确认订单结果",
+  "Counterparty marked order failed": "对方标记订单失败",
+  "Order has been reported": "订单已被举报",
+  "Order feedback submitted": "订单反馈已提交",
+  "Report approved": "举报已通过",
+  "Referral reward pending": "邀请奖励待审核",
+  "Referral reward available": "邀请奖励已到账",
+  "Freeze streak cleared": "冻结记录已清除",
+};
+
+const translateLegacyContent = (content = "") => {
+  if (!content) return content;
+  let text = String(content);
+  text = text.replace(/^Your post "(.+)" has been submitted for moderation\.$/, "你的帖子《$1》已提交审核，请等待平台处理。");
+  text = text.replace(/^Your post "(.+)" is now active\.$/, "你的帖子《$1》现在已上架。");
+  text = text.replace(/^Your post "(.+)" is now inactive\.$/, "你的帖子《$1》现在已下架。");
+  text = text.replace(/^Your post "(.+)" is now live\.$/, "你的帖子《$1》已发布，现在会正常展示。");
+  text = text.replace(/^Your post "(.+)" has been updated and is waiting for review again\.$/, "你的帖子《$1》已更新，并重新进入审核。");
+  text = text.replace(/^Your post "(.+)" has been updated successfully\.$/, "你的帖子《$1》已更新成功。");
+  text = text.replace(/^Your post "(.+)" has been taken offline\.$/, "你的帖子《$1》已下架。");
+  text = text.replace(/^Your post "(.+)" received a new candidate\.$/, "你的帖子《$1》收到了新的候选人申请。");
+  text = text.replace(/^Your application for (.+) was selected\. Please wait for the publisher deposit\.$/, "你申请的《$1》已被选中，请等待发布方支付押金。");
+  text = text.replace(/^Your referral reward of (.+) yuan is pending review\.$/, "你的邀请奖励 $1 元正在等待审核。");
+  text = text.replace(/^Referral reward (.+) yuan is now available\.$/, "邀请奖励 $1 元已到账。");
+
+  const exactMap = {
+    "Your teacher resume has been updated.": "你的老师简历已更新。",
+    "Your teacher resume has been saved.": "你的老师简历已保存。",
+    "Your deposit has been paid through WeChat Pay. Please wait for the candidate deposit.": "你的押金已通过微信支付完成，请等待候选人支付押金。",
+    "The publisher deposit has been paid. Please pay your deposit to unlock contact details.": "发布方已支付押金，请支付你的押金以解锁联系方式。",
+    "Both deposits have been paid. You can now negotiate with the candidate.": "双方押金均已支付，你现在可以和候选人协商。",
+    "Your deposit has been paid and both sides can now see contact details.": "你的押金已支付，双方现在都可以查看联系方式。",
+    "Both sides confirmed success. The publisher deposit has been refunded.": "双方已确认成功，发布方押金已发起退款。",
+    "Both sides confirmed success. Your deposit has been converted to the platform information fee.": "双方已确认成功，你的押金已转为平台信息服务费。",
+    "The counterparty confirmed success. Please confirm the result soon.": "对方已确认订单成功，请尽快确认结果。",
+    "The counterparty marked this order as failed. You can confirm failure or report within 2 days.": "对方已将此订单标记为失败，你可以在 2 天内确认失败或提交举报。",
+    "The counterparty reported this order during the cooling period.": "对方已在冷静期内举报此订单。",
+    "The counterparty submitted feedback for this order.": "对方已提交此订单的反馈。",
+    "The report was approved. Your deposit has been refunded and the bounty has been issued.": "举报已通过，你的押金已发起退款，奖励已发放。",
+    "You completed a real order. The failure streak and freeze state have been cleared.": "你已完成真实订单，失败记录和冻结状态已清除。",
+  };
+  return exactMap[text] || text;
+};
+
+const normalizeMessageDisplay = (message) => ({
+  ...message,
+  title: legacyMessageTitles[message?.title] || message?.title,
+  content: translateLegacyContent(message?.content),
+});
+
 onMounted(async () => {
   await loadMessagesData();
 });
@@ -83,7 +148,8 @@ const loadMessagesData = async () => {
   loadError.value = "";
   try {
     const result = await listMessages({ message_type: activeTab.value });
-    messages.value = Array.isArray(result) ? result : result.results || [];
+    const list = Array.isArray(result) ? result : result.results || [];
+    messages.value = list.map(normalizeMessageDisplay);
   } catch (error) {
     messages.value = [];
     loadError.value = "无法连接后端，请先启动 Django 服务。";

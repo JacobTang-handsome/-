@@ -2,14 +2,12 @@
   <view class="page">
     <view class="hero-card feedback-card">
       <text class="hero-title">合作进度</text>
-      <text class="hero-subtitle">统一处理联系记录、合作流程、评价反馈与异常申诉。</text>
+      <text class="hero-subtitle">在这里查看联系意向、付款进度、联系方式释放、72小时保障和投诉处理。</text>
     </view>
 
     <view v-if="showFreezeBanner" class="freeze-banner feedback-card">
-      <text class="freeze-title">老师账号冻结中</text>
-      <text class="freeze-text">
-        冻结至 {{ freezeUntilText }}。当前不能发起新的联系，但已有合作流程仍可继续处理。
-      </text>
+      <text class="freeze-title">账号处于临时限制中</text>
+      <text class="freeze-text">限制至 {{ freezeUntilText }}。当前不能发起新的联系，但已有合作流程仍可继续处理。</text>
     </view>
 
     <view class="tab-row">
@@ -34,24 +32,34 @@
     </view>
 
     <template v-else>
-      <view v-if="activeTab === 'received'" class="list-wrap">
-        <view v-if="receivedIntents.length === 0" class="state-box feedback-card">
-          <text class="state-title">暂时还没有收到联系</text>
-          <text class="state-subtitle">信息被浏览并提交后，这里会显示联系记录。</text>
+      <view v-if="isIntentTab" class="list-wrap">
+        <view v-if="currentIntents.length === 0" class="state-box feedback-card">
+          <text class="state-title">{{ intentEmptyTitle }}</text>
+          <text class="state-subtitle">{{ intentEmptySubtitle }}</text>
         </view>
 
-        <view v-for="intent in receivedIntents" :key="intent.id" class="card feedback-card">
-          <view class="row-between">
-            <view>
+        <view v-for="intent in currentIntents" :key="`${intent.contactScope}-${intent.id}`" class="card feedback-card intent-card">
+          <view class="row-between intent-head">
+            <view class="title-wrap intent-title-wrap">
               <text class="card-title">{{ intent.post_detail?.subject || "未命名帖子" }}</text>
-              <text class="card-subtitle">联系方：{{ displayUserName(intent.candidate_user_detail) }}</text>
+              <text class="card-subtitle">
+                {{ intent.contactScope === "received" ? "联系方" : "发布方" }}：
+                {{ intent.contactScope === "received" ? displayUserName(intent.candidate_user_detail) : displayUserName(intent.publisher_user_detail) }}
+              </text>
             </view>
             <text class="status-chip">{{ formatIntentStatus(intent.status) }}</text>
           </view>
-          <text class="meta-text">提交时间：{{ formatDateTime(intent.created_at) }}</text>
-          <text class="meta-text">当前方向：{{ intent.post_detail?.post_type_display || "帖子" }}</text>
 
-          <view v-if="intent.status === 'pending'" class="action-row">
+          <view class="meta-group">
+            <text class="meta-text">类型：{{ intent.contactScope === "received" ? "收到的联系" : "发起的联系" }}</text>
+            <text class="meta-text">提交时间：{{ formatDateTime(intent.created_at) }}</text>
+          </view>
+          <view class="progress-block">
+            <text class="progress-label">当前进度：{{ getIntentProgress(intent) }}</text>
+            <text class="hint-text">{{ getIntentHint(intent) }}</text>
+          </view>
+
+          <view v-if="intent.contactScope === 'received' && intent.status === 'pending'" class="action-row">
             <button
               class="primary-btn small feedback-button"
               :class="{ 'is-pending': pendingIntentIds.includes(intent.id), 'is-disabled': pendingIntentIds.includes(intent.id) }"
@@ -70,29 +78,7 @@
             </button>
           </view>
 
-          <view v-else-if="intent.status === 'frozen'" class="inline-note">
-            当前信息已有进行中的合作流程，这位用户正在等待处理。
-          </view>
-        </view>
-      </view>
-
-      <view v-else-if="activeTab === 'sent'" class="list-wrap">
-        <view v-if="sentIntents.length === 0" class="state-box feedback-card">
-          <text class="state-title">你还没有发起联系</text>
-          <text class="state-subtitle">可以从首页或搜索页点击“发起联系”。</text>
-        </view>
-
-        <view v-for="intent in sentIntents" :key="intent.id" class="card feedback-card">
-          <view class="row-between">
-            <view>
-              <text class="card-title">{{ intent.post_detail?.subject || "未命名帖子" }}</text>
-              <text class="card-subtitle">发布者：{{ displayUserName(intent.publisher_user_detail) }}</text>
-            </view>
-            <text class="status-chip">{{ formatIntentStatus(intent.status) }}</text>
-          </view>
-          <text class="meta-text">提交时间：{{ formatDateTime(intent.created_at) }}</text>
-
-          <view v-if="['pending', 'frozen'].includes(intent.status)" class="action-row">
+          <view v-else-if="intent.contactScope === 'sent' && ['pending', 'frozen'].includes(intent.status)" class="action-row">
             <button
               class="ghost-btn small feedback-button"
               :class="{ 'is-pending': pendingIntentIds.includes(intent.id), 'is-disabled': pendingIntentIds.includes(intent.id) }"
@@ -101,6 +87,10 @@
             >
               {{ pendingIntentIds.includes(intent.id) ? "处理中..." : "撤回" }}
             </button>
+          </view>
+
+          <view v-else-if="intent.order_id" class="action-row">
+            <button class="primary-btn small feedback-button" @click="openOrderDetail(intent.order_id)">进入合作流程</button>
           </view>
         </view>
       </view>
@@ -111,69 +101,33 @@
           <text class="state-subtitle">双方确认联系后，系统会自动创建合作流程。</text>
         </view>
 
-        <view v-for="order in orders" :key="order.id" class="card feedback-card">
-          <view class="row-between">
-            <view>
-              <text class="card-title">{{ order.post_detail?.subject || "未命名帖子" }}</text>
-              <text class="card-subtitle">{{ order.viewer_side === "publisher" ? "你是信息发布方" : "你是联系方" }}</text>
+        <view
+          v-for="order in decoratedOrders"
+          :key="order.id"
+          class="card feedback-card intent-card"
+          :class="{ 'intent-card--unread': order.isUnread }"
+        >
+          <view class="row-between intent-head">
+            <view class="title-wrap intent-title-wrap">
+              <text class="card-title">{{ order.title }}</text>
+              <text class="card-subtitle">{{ order.current_user_role === "publisher" ? "你是信息发布方" : "你是浏览联系方" }}</text>
             </view>
-            <text class="status-chip strong">{{ formatOrderStatus(order.status) }}</text>
+            <text class="status-chip strong">{{ order.status_tag }}</text>
           </view>
 
-          <view class="info-grid">
-            <text class="meta-text">对方：{{ counterpartyName(order) }}</text>
-            <text class="meta-text">发布方保证金：¥{{ formatMoney(order.publisher_deposit_amount) }}</text>
-            <text class="meta-text">联系方保证金：¥{{ formatMoney(order.candidate_deposit_amount) }}</text>
-            <text class="meta-text">
-              冷静截止：{{ order.cooling_off_until ? formatDateTime(order.cooling_off_until) : "暂无" }}
-            </text>
+          <view class="meta-group">
+            <text class="meta-text">对方：{{ getCounterpartyName(order) }}</text>
+            <text class="meta-text">提交时间：{{ formatDateTime(order.created_at) }}</text>
+            <text v-if="order.payment_remaining_seconds > 0" class="meta-text">48小时付款期剩余：{{ formatRemainingSeconds(order.payment_remaining_seconds) }}</text>
+            <text v-if="order.protection_remaining_seconds > 0" class="meta-text">72小时联系保障剩余：{{ formatRemainingSeconds(order.protection_remaining_seconds) }}</text>
+          </view>
+          <view class="progress-block">
+            <text class="progress-label">当前进度：{{ order.display_status }}</text>
+            <text class="hint-text">{{ order.next_action_text }}</text>
           </view>
 
-          <view v-if="order.contact_phone_visible" class="contact-box">
-            <text class="contact-label">已解锁联系方式</text>
-            <text class="contact-phone">{{ order.contact_phone_visible }}</text>
-          </view>
-
-          <view class="action-row wrap">
-            <button
-              v-if="canPayPublisherDeposit(order)"
-              class="primary-btn small feedback-button"
-              :class="{ 'is-pending': pendingOrderIds.includes(order.id), 'is-disabled': pendingOrderIds.includes(order.id) }"
-              :disabled="pendingOrderIds.includes(order.id)"
-              @click="handleOrderAction(order, 'payPublisherDeposit')"
-            >
-              {{ pendingOrderIds.includes(order.id) ? "处理中..." : "支付发布方保证金" }}
-            </button>
-            <button
-              v-if="canPayCandidateDeposit(order)"
-              class="primary-btn small feedback-button"
-              :class="{ 'is-pending': pendingOrderIds.includes(order.id), 'is-disabled': pendingOrderIds.includes(order.id) }"
-              :disabled="pendingOrderIds.includes(order.id)"
-              @click="handleOrderAction(order, 'payCandidateDeposit')"
-            >
-              {{ pendingOrderIds.includes(order.id) ? "处理中..." : "支付联系方保证金" }}
-            </button>
-            <button
-              v-if="canConfirmSuccess(order)"
-              class="ghost-btn small feedback-button"
-              :class="{ 'is-pending': pendingOrderIds.includes(order.id), 'is-disabled': pendingOrderIds.includes(order.id) }"
-              :disabled="pendingOrderIds.includes(order.id)"
-              @click="handleOrderAction(order, 'confirmSuccess')"
-            >
-              {{ pendingOrderIds.includes(order.id) ? "处理中..." : "确认成交" }}
-            </button>
-            <button
-              v-if="canConfirmFail(order)"
-              class="warn-btn small feedback-button"
-              :class="{ 'is-pending': pendingOrderIds.includes(order.id), 'is-disabled': pendingOrderIds.includes(order.id) }"
-              :disabled="pendingOrderIds.includes(order.id)"
-              @click="handleOrderAction(order, 'confirmFail')"
-            >
-              {{ pendingOrderIds.includes(order.id) ? "处理中..." : "协商失败" }}
-            </button>
-            <button v-if="canReview(order)" class="ghost-btn small feedback-button" @click="openReviewDialog(order)">写评价</button>
-            <text v-else-if="order.status === 'completed'" class="review-done-text">{{ reviewStatusText(order) }}</text>
-            <button v-if="canReport(order)" class="danger-btn small feedback-button" @click="openReportDialog(order)">跳单举报</button>
+          <view class="action-row">
+            <button class="primary-btn small feedback-button" @click="openOrderDetail(order.id)">进入合作流程</button>
           </view>
         </view>
       </view>
@@ -181,7 +135,7 @@
       <view v-else class="list-wrap">
         <view v-if="walletLedgers.length === 0" class="state-box feedback-card">
           <text class="state-title">你还没有资金流水</text>
-          <text class="state-subtitle">保证金、退款、信息费和反馈奖励都会显示在这里。</text>
+          <text class="state-subtitle">防欺诈保证金、退款、信息服务费和奖励都会显示在这里。</text>
         </view>
 
         <view v-for="ledger in walletLedgers" :key="ledger.id" class="card feedback-card">
@@ -205,25 +159,11 @@
 import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 
-import {
-  confirmOrderFail,
-  confirmOrderSuccess,
-  createReview,
-  listHireIntents,
-  listMatchOrders,
-  listReviews,
-  listWalletLedgers,
-  getPaymentOrder,
-  payCandidateDeposit,
-  payPublisherDeposit,
-  rejectHireIntent,
-  reportMatchOrder,
-  selectHireIntent,
-  withdrawHireIntent,
-} from "@/api/transactions";
+import { listHireIntents, listMatchOrders, listWalletLedgers, rejectHireIntent, selectHireIntent, withdrawHireIntent } from "@/api/transactions";
 import { useSessionStore } from "@/store/session";
 import { triggerHaptic } from "@/utils/haptics";
-import { runPaymentAction, waitForPaymentConfirmation } from "@/utils/payment";
+import { displayUserName, formatDateTime, formatMoney, formatRemainingSeconds, getCounterpartyName, normalizeRows } from "@/utils/match-order";
+import { getOrderNoticeUserKey, isOrderUnread } from "@/utils/order-notice";
 
 const session = useSessionStore();
 const loading = ref(true);
@@ -233,35 +173,78 @@ const switchingTab = ref("");
 const receivedIntents = ref([]);
 const sentIntents = ref([]);
 const orders = ref([]);
-const reviews = ref([]);
 const walletLedgers = ref([]);
 const pendingIntentIds = ref([]);
-const pendingOrderIds = ref([]);
+const orderNoticeUserKey = computed(() => getOrderNoticeUserKey(session.state.me));
 
 const role = computed(() => session.state.role || "teacher");
-const currentUserId = computed(() => session.state.me?.id);
-const showFreezeBanner = computed(
-  () => role.value === "teacher" && session.state.isTemporarilyFrozen
-);
+const showFreezeBanner = computed(() => role.value === "teacher" && session.state.isTemporarilyFrozen);
 const freezeUntilText = computed(() => {
   if (!session.state.freezeUntil) return "未知";
   const date = new Date(session.state.freezeUntil);
-  if (Number.isNaN(date.getTime())) return "未知";
-  return date.toLocaleString("zh-CN");
+  return Number.isNaN(date.getTime()) ? "未知" : date.toLocaleString("zh-CN");
 });
 
 const tabs = [
   { label: "收到的联系", value: "received" },
-  { label: "我发起的联系", value: "sent" },
+  { label: "发起的联系", value: "sent" },
   { label: "合作流程", value: "orders" },
   { label: "资金流水", value: "wallet" },
 ];
+
+const normalizedReceivedIntents = computed(() =>
+  receivedIntents.value
+    .map((intent) => ({ ...intent, contactScope: "received" }))
+    .sort((left, right) => new Date(right.created_at || 0).getTime() - new Date(left.created_at || 0).getTime())
+);
+
+const normalizedSentIntents = computed(() =>
+  sentIntents.value
+    .map((intent) => ({ ...intent, contactScope: "sent" }))
+    .sort((left, right) => new Date(right.created_at || 0).getTime() - new Date(left.created_at || 0).getTime())
+);
+
+const isIntentTab = computed(() => ["received", "sent"].includes(activeTab.value));
+const currentIntents = computed(() => (activeTab.value === "sent" ? normalizedSentIntents.value : normalizedReceivedIntents.value));
+const decoratedOrders = computed(() => (
+  orders.value.map((order) => ({
+    ...order,
+    isUnread: isOrderUnread(order, orderNoticeUserKey.value),
+  }))
+));
+const intentEmptyTitle = computed(() => (activeTab.value === "sent" ? "你还没有发起的联系" : "你还没有收到的联系"));
+const intentEmptySubtitle = computed(() =>
+  activeTab.value === "sent"
+    ? "你主动发起的联系意向会显示在这里。"
+    : "其他人发给你的联系意向会显示在这里。"
+);
 
 onShow(async () => {
   await loadAll();
 });
 
-const switchTab = async (value) => {
+async function loadAll() {
+  loading.value = true;
+  loadError.value = "";
+  try {
+    const [receivedRes, sentRes, orderRes, walletRes] = await Promise.all([
+      listHireIntents({ scope: "received" }),
+      listHireIntents({ scope: "sent" }),
+      listMatchOrders(),
+      listWalletLedgers(),
+    ]);
+    receivedIntents.value = normalizeRows(receivedRes);
+    sentIntents.value = normalizeRows(sentRes);
+    orders.value = normalizeRows(orderRes);
+    walletLedgers.value = normalizeRows(walletRes);
+  } catch (error) {
+    loadError.value = "合作数据加载失败，请确认后端服务和登录状态正常。";
+  } finally {
+    loading.value = false;
+  }
+}
+
+function switchTab(value) {
   if (switchingTab.value || activeTab.value === value) return;
   triggerHaptic("tap");
   switchingTab.value = value;
@@ -269,176 +252,36 @@ const switchTab = async (value) => {
   setTimeout(() => {
     switchingTab.value = "";
   }, 180);
-};
+}
 
-const loadAll = async () => {
-  loading.value = true;
-  loadError.value = "";
-  try {
-    const [receivedRes, sentRes, orderRes, reviewRes, walletRes] = await Promise.all([
-      listHireIntents({ scope: "received" }),
-      listHireIntents({ scope: "sent" }),
-      listMatchOrders(),
-      listReviews(),
-      listWalletLedgers(),
-    ]);
-
-    receivedIntents.value = normalizeRows(receivedRes);
-    sentIntents.value = normalizeRows(sentRes);
-    orders.value = normalizeRows(orderRes);
-    reviews.value = normalizeRows(reviewRes);
-    walletLedgers.value = normalizeRows(walletRes);
-  } catch (error) {
-    loadError.value = "合作数据加载失败，请确认后端服务和登录状态正常。";
-  } finally {
-    loading.value = false;
-  }
-};
-
-const normalizeRows = (payload) => (Array.isArray(payload) ? payload : payload?.results || []);
-
-const formatDateTime = (value) => {
-  if (!value) return "未知";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "未知";
-  return date.toLocaleString("zh-CN");
-};
-
-const formatMoney = (value) => {
-  const amount = Number(value);
-  return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
-};
-
-const formatIntentStatus = (status) => {
-  const map = {
+function formatIntentStatus(status) {
+  return {
     pending: "待处理",
     selected: "已选中",
     rejected: "已拒绝",
     withdrawn: "已撤回",
     frozen: "联系处理中",
-    closed_due_to_other_success: "因他人成交已关闭",
-  };
-  return map[status] || status || "未知";
-};
+    closed_due_to_other_success: "因其他合作成功已关闭",
+  }[status] || status || "未知";
+}
 
-const formatOrderStatus = (status) => {
-  const map = {
-    awaiting_publisher_deposit: "等待发布方保证金",
-    awaiting_candidate_deposit: "等待联系方保证金",
-    negotiating: "协商中",
-    pending_success_confirmation: "待双方确认成交",
-    pending_fail_confirmation: "待确认协商失败",
-    cooling_off: "冷静期中",
-    completed: "已完成",
-    failed_refunded: "失败并已退款",
-    reported: "举报处理中",
-    closed: "已关闭",
-  };
-  return map[status] || status || "未知";
-};
+function getIntentProgress(intent) {
+  if (intent.order_id) return "已进入合作流程";
+  if (intent.contactScope === "received" && intent.status === "pending") return "等待你处理";
+  if (intent.contactScope === "sent" && intent.status === "pending") return "等待发布方处理";
+  if (intent.status === "frozen") return "当前帖子已有合作流程进行中";
+  return formatIntentStatus(intent.status);
+}
 
-const formatLedgerType = (type) => {
-  const map = {
-    publisher_deposit_lock: "发布方保证金冻结",
-    candidate_deposit_lock: "联系方保证金冻结",
-    publisher_deposit_refund: "发布方保证金退回",
-    candidate_deposit_refund: "联系方保证金退回",
-    candidate_deposit_burn: "联系方信息费扣除",
-    platform_info_fee_income: "平台信息费收入",
-    report_bounty_reward: "举报奖励",
-    platform_penalty_income: "平台罚没收入",
-    manual_adjustment: "人工调账",
-  };
-  return map[type] || type || "流水";
-};
+function getIntentHint(intent) {
+  if (intent.order_id) return "已选中并进入合作流程，点击可查看完整付款顺序、联系方式释放和保障状态。";
+  if (intent.contactScope === "received" && intent.status === "pending") return "你处理后，系统才会决定是否进入合作流程。";
+  if (intent.contactScope === "sent" && intent.status === "pending") return "等待发布方决定是否继续，未进入流程前不会要求付款。";
+  if (intent.status === "frozen") return "这条联系当前无法继续推进，请等待已有合作流程结束。";
+  return "当前联系状态已更新。";
+}
 
-const displayUserName = (detail) => detail?.nickname || detail?.phone || "匿名用户";
-
-const counterpartyName = (order) =>
-  order.viewer_side === "publisher"
-    ? displayUserName(order.candidate_user_detail)
-    : displayUserName(order.publisher_user_detail);
-
-const hasReviewedOrder = (order) =>
-  reviews.value.some((item) => item.order === order.id && item.reviewer === currentUserId.value);
-
-const hasReceivedOrderReview = (order) =>
-  reviews.value.some((item) => item.order === order.id && item.reviewee === currentUserId.value);
-
-const reviewStatusText = (order) => {
-  const mine = hasReviewedOrder(order);
-  const received = hasReceivedOrderReview(order);
-  if (mine && received) return "双方评价已收录";
-  if (mine) return "我的评价已收录";
-  if (received) return "对方已评价";
-  return "交易成功后可评价";
-};
-
-const canPayPublisherDeposit = (order) =>
-  order.viewer_side === "publisher" && order.status === "awaiting_publisher_deposit";
-
-const canPayCandidateDeposit = (order) =>
-  order.viewer_side === "candidate" && order.status === "awaiting_candidate_deposit";
-
-const canConfirmSuccess = (order) =>
-  ["negotiating", "pending_success_confirmation"].includes(order.status) &&
-  order.publisher_deposit_paid_at &&
-  order.candidate_deposit_paid_at;
-
-const canConfirmFail = (order) =>
-  [
-    "awaiting_publisher_deposit",
-    "awaiting_candidate_deposit",
-    "negotiating",
-    "pending_success_confirmation",
-    "pending_fail_confirmation",
-    "cooling_off",
-  ].includes(order.status);
-
-const canReview = (order) => order.status === "completed" && !hasReviewedOrder(order);
-
-const canReport = (order) => {
-  if (!order.report_window_open || !order.cooling_off_until) return false;
-  const deadline = new Date(order.cooling_off_until).getTime();
-  return Number.isFinite(deadline) && deadline > Date.now();
-};
-
-const setPendingIntent = (id, active) => {
-  if (active) {
-    if (!pendingIntentIds.value.includes(id)) {
-      pendingIntentIds.value = [...pendingIntentIds.value, id];
-    }
-    return;
-  }
-  pendingIntentIds.value = pendingIntentIds.value.filter((item) => item !== id);
-};
-
-const setPendingOrder = (id, active) => {
-  if (active) {
-    if (!pendingOrderIds.value.includes(id)) {
-      pendingOrderIds.value = [...pendingOrderIds.value, id];
-    }
-    return;
-  }
-  pendingOrderIds.value = pendingOrderIds.value.filter((item) => item !== id);
-};
-
-const SERVICE_FEE_NOTICE =
-  "平台收取的信息服务费，用于提供家教信息撮合、双方联系方式交换、需求匹配与沟通支持服务。用户支付信息服务费并获得相应撮合信息后，视为平台已完成核心信息服务，原则上不支持无理由退款。\n\n如因平台提供的信息明显错误、虚假、重复，或平台未能实际提供约定的信息撮合服务，用户可在规定时间内申请核查，经平台确认后予以退款、换单或补偿。";
-
-const confirmServiceFeeNotice = () =>
-  new Promise((resolve) => {
-    uni.showModal({
-      title: "信息服务费声明",
-      content: SERVICE_FEE_NOTICE,
-      confirmText: "确认成交",
-      cancelText: "再想想",
-      success: (res) => resolve(!!res.confirm),
-      fail: () => resolve(false),
-    });
-  });
-
-const handleIntent = async (intent, action) => {
+async function handleIntent(intent, action) {
   if (pendingIntentIds.value.includes(intent.id)) return;
   const actionMap = {
     select: { fn: selectHireIntent, success: "已进入合作流程" },
@@ -449,7 +292,7 @@ const handleIntent = async (intent, action) => {
   if (!current) return;
 
   triggerHaptic("tap");
-  setPendingIntent(intent.id, true);
+  pendingIntentIds.value = [...pendingIntentIds.value, intent.id];
   try {
     await current.fn(intent.id);
     triggerHaptic("success");
@@ -459,109 +302,40 @@ const handleIntent = async (intent, action) => {
     triggerHaptic("error");
     uni.showToast({ title: error.message || "操作失败", icon: "none" });
   } finally {
-    setPendingIntent(intent.id, false);
+    pendingIntentIds.value = pendingIntentIds.value.filter((item) => item !== intent.id);
   }
-};
+}
 
-const handleOrderAction = async (order, action) => {
-  if (pendingOrderIds.value.includes(order.id)) return;
-  const actionMap = {
-    payPublisherDeposit: { fn: payPublisherDeposit, success: "已支付发布方保证金" },
-    payCandidateDeposit: { fn: payCandidateDeposit, success: "已支付联系方保证金" },
-    confirmSuccess: { fn: confirmOrderSuccess, success: "已确认成交" },
-    confirmFail: { fn: confirmOrderFail, success: "已提交协商失败" },
-  };
-  const current = actionMap[action];
-  if (!current) return;
-
+function openOrderDetail(orderId) {
   triggerHaptic("tap");
-  if (action === "confirmSuccess") {
-    const accepted = await confirmServiceFeeNotice();
-    if (!accepted) return;
-  }
-
-  setPendingOrder(order.id, true);
-  try {
-    const paymentPayload = await runPaymentAction(() => current.fn(order.id));
-    triggerHaptic("success");
-    uni.showToast({ title: action.startsWith("pay") ? "支付处理中" : current.success, icon: "success" });
-    if (action.startsWith("pay")) {
-      await waitForPaymentConfirmation(paymentPayload?.payment_order_id, getPaymentOrder);
-    }
-    await loadAll();
-    await session.refreshMe(true);
-  } catch (error) {
-    triggerHaptic("error");
-    uni.showToast({ title: error.message || "操作失败", icon: "none" });
-  } finally {
-    setPendingOrder(order.id, false);
-  }
-};
-
-const openReviewDialog = (order) => {
-  triggerHaptic("tap");
-  uni.showActionSheet({
-    itemList: ["五星好评", "四星评价", "三星评价"],
-    success: async (res) => {
-      const scoreMap = [5, 4, 3];
-      const score = scoreMap[res.tapIndex] || 5;
-      const reviewee =
-        order.viewer_side === "publisher" ? order.candidate_user : order.publisher_user;
-      try {
-        await createReview({
-          order: order.id,
-          reviewee,
-          score,
-          tags: score >= 4 ? ["沟通顺畅", "配合及时"] : ["待改进"],
-          content:
-            score >= 4
-              ? "本次合作沟通顺畅，平台订单流程清晰。"
-              : "本次合作整体一般，后续还可以继续磨合。",
-        });
-        triggerHaptic("success");
-        uni.showToast({ title: "评价已提交", icon: "success" });
-        await loadAll();
-        await session.refreshMe(true);
-      } catch (error) {
-        triggerHaptic("error");
-        uni.showToast({ title: error.message || "评价失败", icon: "none" });
-      }
-    },
+  uni.navigateTo({
+    url: `/packageProfile/match-order-detail?orderId=${orderId}`,
   });
-};
+}
 
-const openReportDialog = (order) => {
-  triggerHaptic("tap");
-  const reportedUser =
-    order.viewer_side === "publisher" ? order.candidate_user : order.publisher_user;
-  uni.showActionSheet({
-    itemList: ["私下跳单", "恶意违约", "沟通欺诈"],
-    success: async (res) => {
-      const reasons = ["bypass_trade", "malicious_breach", "communication_fraud"];
-      try {
-        await reportMatchOrder(order.id, {
-          reported_user: reportedUser,
-          reason_type: reasons[res.tapIndex] || "bypass_trade",
-          evidence_urls: [],
-        });
-        triggerHaptic("success");
-        uni.showToast({ title: "举报已提交", icon: "success" });
-        await loadAll();
-      } catch (error) {
-        triggerHaptic("error");
-        uni.showToast({ title: error.message || "举报失败", icon: "none" });
-      }
-    },
-  });
-};
+function formatLedgerType(type) {
+  return {
+    publisher_deposit_lock: "发布方防欺诈保证金冻结",
+    candidate_deposit_lock: "联系方防欺诈保证金冻结",
+    publisher_deposit_refund: "发布方防欺诈保证金退回",
+    candidate_deposit_refund: "联系方防欺诈保证金退回",
+    candidate_deposit_burn: "信息服务费扣除",
+    platform_info_fee_income: "平台信息服务费收入",
+    report_bounty_reward: "举报奖励",
+    platform_penalty_income: "平台违规扣款收入",
+    manual_adjustment: "人工调账",
+  }[type] || type || "流水";
+}
 </script>
 
 <style scoped>
 .page {
   min-height: 100vh;
-  padding: 24rpx;
+  padding: 20rpx;
   box-sizing: border-box;
-  background: linear-gradient(180deg, var(--brand-surface-soft) 0%, #ffffff 42%, var(--brand-page-end-soft) 100%);
+  background:
+    radial-gradient(circle at top, rgba(var(--brand-primary-rgb), 0.12), transparent 34%),
+    linear-gradient(180deg, var(--brand-surface) 0%, #ffffff 42%);
 }
 
 .hero-card,
@@ -569,193 +343,249 @@ const openReportDialog = (order) => {
 .state-box,
 .error-box {
   padding: 28rpx;
-  border-radius: 24rpx;
+  border-radius: 28rpx;
   background: #ffffff;
-}
-
-.freeze-banner {
-  margin: 18rpx 0 20rpx;
-  padding: 24rpx 28rpx;
-  border-radius: 24rpx;
-  background: #fff7ed;
+  border: 1rpx solid #efe7ff;
+  box-shadow: 0 12rpx 30rpx rgba(126, 105, 171, 0.08);
 }
 
 .hero-title,
-.state-title,
-.card-title {
+.card-title,
+.state-title {
   display: block;
-  font-size: 30rpx;
-  font-weight: 700;
   color: #2e1065;
+  font-size: 32rpx;
+  font-weight: 700;
 }
 
 .hero-subtitle,
-.state-subtitle,
 .card-subtitle,
+.state-subtitle,
+.freeze-text,
 .meta-text,
-.inline-note,
-.error-text,
-.contact-label {
+.hint-text,
+.error-text {
   display: block;
-  margin-top: 10rpx;
+  color: #7c6f98;
   font-size: 24rpx;
   line-height: 1.7;
-  color: #6b7280;
+}
+
+.freeze-banner {
+  margin: 16rpx 0 18rpx;
+  padding: 24rpx 28rpx;
+  border-radius: 28rpx;
+  background: #fff7ed;
+  border: 1rpx solid #ffedd5;
+  box-shadow: 0 12rpx 28rpx rgba(240, 171, 0, 0.08);
 }
 
 .freeze-title {
   display: block;
+  margin-bottom: 8rpx;
+  color: #9a3412;
   font-size: 28rpx;
   font-weight: 700;
-  color: #9a3412;
-}
-
-.freeze-text {
-  display: block;
-  margin-top: 10rpx;
-  font-size: 24rpx;
-  line-height: 1.7;
-  color: #c2410c;
 }
 
 .tab-row {
   display: flex;
   gap: 12rpx;
-  margin-top: 20rpx;
-  margin-bottom: 20rpx;
+  margin: 20rpx 0;
+  align-items: center;
 }
 
 .tab-btn {
   flex: 1;
-  padding: 18rpx 16rpx;
-  border-radius: 18rpx;
-  background: var(--brand-surface);
-  color: var(--brand-primary-strong);
-  font-size: 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 82rpx;
+  border-radius: 24rpx;
+  background: #f4edff;
+  color: #9b72e8;
+  border: 1rpx solid #eadfff;
+  font-size: 26rpx;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: none;
 }
 
 .tab-btn.active {
-  background: var(--brand-primary-strong);
+  background: #9f76f0;
   color: #ffffff;
+  border: 1rpx solid #9f76f0;
+  box-shadow: 0 8rpx 18rpx rgba(159, 118, 240, 0.18);
 }
 
 .list-wrap {
   display: flex;
   flex-direction: column;
-  gap: 18rpx;
+  gap: 16rpx;
+}
+
+.state-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 160rpx;
+  text-align: center;
+}
+
+.state-title,
+.state-subtitle {
+  text-align: center;
 }
 
 .row-between {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 18rpx;
+  gap: 16rpx;
+}
+
+.intent-card {
+  padding: 30rpx 30rpx 28rpx;
+}
+
+.intent-card--unread {
+  background: #fff4f4;
+  border-color: #ffd9d9;
+  box-shadow: 0 12rpx 30rpx rgba(239, 68, 68, 0.08);
+}
+
+.intent-head {
+  margin-bottom: 14rpx;
+}
+
+.title-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.intent-title-wrap .card-subtitle {
+  margin-top: 10rpx;
 }
 
 .status-chip {
+  flex-shrink: 0;
   padding: 10rpx 18rpx;
-  border-radius: 9999rpx;
-  background: rgba(var(--brand-primary-rgb), 0.12);
-  color: var(--brand-primary-deep);
+  border-radius: 999rpx;
+  background: #f4edff;
+  color: #9f76f0;
+  border: 1rpx solid #eadfff;
   font-size: 22rpx;
+  font-weight: 600;
 }
 
 .status-chip.strong {
-  font-weight: 600;
+  background: #f3ecff;
 }
 
-.info-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 8rpx;
-  margin-top: 16rpx;
-}
-
-.contact-box {
-  margin-top: 18rpx;
-  padding: 20rpx;
-  border-radius: 18rpx;
-  background: var(--brand-surface-soft);
-}
-
-.contact-phone {
+.progress-label {
   display: block;
-  margin-top: 8rpx;
+  color: #2e1065;
   font-size: 28rpx;
-  font-weight: 600;
-  color: var(--brand-primary-deep);
+  font-weight: 700;
+}
+
+.meta-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.progress-block {
+  margin-top: 18rpx;
+  padding-top: 18rpx;
+  border-top: 1rpx solid #f1eaff;
+}
+
+.progress-block .hint-text {
+  margin-top: 10rpx;
+  color: #7c6f98;
+}
+
+.hint-text {
+  margin-top: 8rpx;
+  color: #7c6f98;
+}
+
+.meta-text + .meta-text {
+  margin-top: 6rpx;
 }
 
 .action-row {
   display: flex;
-  gap: 12rpx;
+  gap: 16rpx;
   margin-top: 20rpx;
-}
-
-.action-row.wrap {
-  flex-wrap: wrap;
-}
-
-.primary-btn,
-.ghost-btn,
-.warn-btn,
-.danger-btn {
-  display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 18rpx 22rpx;
-  border-radius: 16rpx;
-  font-size: 24rpx;
 }
 
 .small {
-  min-width: 220rpx;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 34rpx;
+  height: 74rpx;
+  border-radius: 999rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1;
 }
 
 .primary-btn {
-  background: var(--brand-primary-strong);
+  background: #9f76f0;
   color: #ffffff;
+  border: 1rpx solid #9f76f0;
+  box-shadow: 0 12rpx 26rpx rgba(159, 118, 240, 0.2);
 }
 
 .ghost-btn {
-  background: var(--brand-surface);
-  color: var(--brand-primary-strong);
+  background: #f4edff;
+  color: #9f76f0;
+  border: 1rpx solid #eadfff;
+  box-shadow: 0 10rpx 22rpx rgba(167, 139, 250, 0.08);
 }
 
-.warn-btn {
-  background: #fff7ed;
-  color: #c2410c;
+.feedback-skeleton {
+  min-height: 220rpx;
 }
 
-.danger-btn {
-  background: #fff1f2;
-  color: #be123c;
+.feedback-skeleton-block {
+  border-radius: 999rpx;
+  background: linear-gradient(90deg, #f3f0ff 0%, #ebe4ff 50%, #f3f0ff 100%);
 }
 
-.review-done-text {
-  display: flex;
-  align-items: center;
-  min-height: 68rpx;
-  padding: 0 18rpx;
-  border-radius: 16rpx;
-  background: rgba(var(--brand-primary-rgb), 0.08);
-  color: var(--brand-primary-deep);
-  font-size: 24rpx;
+.skeleton-line {
+  height: 28rpx;
+  margin-top: 18rpx;
+}
+
+.title-line {
+  width: 48%;
+  height: 34rpx;
+  margin-top: 0;
+}
+
+.subtitle-line {
+  width: 66%;
+}
+
+.content-line {
+  width: 100%;
+}
+
+.content-line.short {
+  width: 72%;
 }
 
 .amount-text {
+  color: #7f43f5;
   font-size: 30rpx;
   font-weight: 700;
-  color: var(--brand-primary-deep);
 }
-
-.error-box {
-  margin-top: 20rpx;
-}
-
-.skeleton-line { border-radius: 18rpx; }
-.title-line { width: 48%; height: 40rpx; }
-.subtitle-line { width: 30%; height: 28rpx; margin-top: 16rpx; }
-.content-line { margin-top: 18rpx; height: 30rpx; }
-.content-line.short { width: 72%; }
 </style>

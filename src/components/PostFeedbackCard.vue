@@ -36,7 +36,7 @@
         <text :id="nodeIds.title" class="post-title">{{ displayTitle }}</text>
       </view>
       <view class="price-wrap title-price-wrap">
-        <text class="price-label">课时费 / 信息费</text>
+        <text class="price-label">课时费</text>
         <text class="price-value">￥{{ displayPrice }}</text>
       </view>
     </view>
@@ -89,6 +89,7 @@
 <script setup>
 import { computed, getCurrentInstance } from "vue";
 
+import { getEmployerDisplayLabel } from "@/utils/employer-identity";
 import { debugImageUrl, normalizeImageUrl } from "@/utils/image-url";
 import { measureNodes } from "@/utils/shared-transition";
 import { buildPostTags } from "@/utils/tags";
@@ -167,7 +168,9 @@ const displayAuthorMeta = computed(() => {
     return `${props.post.author_role_text} · ${props.post.score_label} ${formatScore(props.post.score)}`;
   }
 
-  const roleLabel = props.post.author_role === "teacher" ? "老师" : "家长/学生";
+  const roleLabel = props.post.author_role === "teacher"
+    ? "老师"
+    : getEmployerDisplayLabel(props.post.author_employer_identity);
   const scoreValue = props.post.author_role === "teacher"
     ? props.post.author_total_score
     : props.post.author_exposure_score;
@@ -466,7 +469,7 @@ function getTagToneClass(tag) {
 }
 
 .card-btn.primary {
-  background: var(--brand-gradient);
+  background: var(--brand-primary-strong);
   color: #ffffff;
   box-shadow: 0 10rpx 22rpx rgba(126, 105, 171, 0.14);
 }

@@ -155,11 +155,6 @@
           <text class="copy-text">{{ resume.experience }}</text>
         </view>
 
-        <view v-if="resume?.teaching_cases" class="detail-block">
-          <text class="detail-block-title">教学案例</text>
-          <text class="copy-text">{{ resume.teaching_cases }}</text>
-        </view>
-
         <view v-if="resumeStyleText" class="detail-block">
           <text class="detail-block-title">风格与补充</text>
           <text class="copy-text">{{ resumeStyleText }}</text>
@@ -219,6 +214,7 @@ import PostFeedbackCard from "@/components/PostFeedbackCard.vue";
 import { getPublicProfile } from "@/api/profiles";
 import { getExamplePublicProfileByPostId } from "@/constants/post-examples";
 import { useSessionStore } from "@/store/session";
+import { getEmployerRoleLabel } from "@/utils/employer-identity";
 import { debugImageUrl, normalizeImageUrl } from "@/utils/image-url";
 import {
   buildEmployerProfileTags,
@@ -270,7 +266,9 @@ const displayAvatarText = computed(() => (userSummary.value?.nickname || "匿").
 const displayAvatarUrl = computed(() => normalizeImageUrl(userSummary.value?.avatar_url, {
   label: "public-profile.avatar_url",
 }));
-const roleLabel = computed(() => (isTeacher.value ? "老师身份" : "家长/学生"));
+const roleLabel = computed(() => (
+  isTeacher.value ? "老师身份" : getEmployerRoleLabel(profile.value?.employer_identity, "家长/学生")
+));
 const displayScore = computed(() => {
   if (!userSummary.value) return "0.00";
   const score = isTeacher.value ? userSummary.value.total_score : userSummary.value.exposure_score;
@@ -286,8 +284,8 @@ const headlineText = computed(() => {
 const verificationBadge = computed(() => (
   isTeacher.value
     ? createVerificationTag({
-        school: resume.value?.school,
-        verificationStatus: resume.value?.chsi_verification_status,
+        school: profile.value?.verified_school_name || resume.value?.school,
+        isVerified: profile.value?.is_student_verified,
       })
     : null
 ));
@@ -298,19 +296,17 @@ const displayActivePosts = computed(() => {
 
   return activePosts.value.map((item) => ({
     ...item,
-    author_school: resume.value?.school || "",
-    author_chsi_verification_status: resume.value?.chsi_verification_status || "",
-    author_is_chsi_verified: resume.value?.chsi_verification_status === "verified",
+    author_school: profile.value?.verified_school_name || resume.value?.school || "",
+    author_is_student_verified: profile.value?.is_student_verified,
   }));
 });
 const summaryItems = computed(() => {
   if (isTeacher.value) {
     return [
-      { label: "主打科目", value: resume.value?.expected_subject || "未填写" },
       { label: "学历", value: resume.value?.education_display || resume.value?.education || "未填写" },
       { label: "学校", value: resume.value?.school || "未填写" },
       { label: "教龄", value: formatYears(resume.value?.teaching_years) },
-      { label: "认证状态", value: formatVerifyStatus(resume.value) || "未填写" },
+      { label: "认证状态", value: formatVerifyStatus() || "未填写" },
     ].filter((item) => item.value && item.value !== "未填写");
   }
 
@@ -318,12 +314,15 @@ const summaryItems = computed(() => {
     { label: "地区", value: profile.value?.location_text || "未填写" },
     { label: "学生年级", value: profile.value?.employer_student_grade || "未填写" },
     { label: "目标科目", value: profile.value?.employer_target_subject || "未填写" },
-    { label: "预算说明", value: profile.value?.employer_budget_note || "未填写" },
   ].filter((item) => item.value && item.value !== "未填写");
 });
 const summaryTags = computed(() => {
   if (isTeacher.value) {
-    return buildTeacherProfileTags(resume.value, { max: 4 });
+    return buildTeacherProfileTags(resume.value, {
+      max: 4,
+      school: profile.value?.verified_school_name || resume.value?.school,
+      isVerified: profile.value?.is_student_verified,
+    });
   }
 
   return buildEmployerProfileTags(profile.value, { max: 4 });
@@ -341,15 +340,18 @@ const resumeCardItems = computed(() => {
     { label: "学历", value: resume.value.education },
     { label: "学校", value: resume.value.school },
     { label: "专业", value: resume.value.major },
-    { label: "毕业年份", value: resume.value.graduation_year ? String(resume.value.graduation_year) : "" },
+    { label: "就读年级", value: resume.value.current_grade },
     { label: "教龄", value: formatYears(resume.value.teaching_years, false) },
-    { label: "主打科目", value: resume.value.expected_subject },
-    { label: "认证状态", value: formatVerifyStatus(resume.value) },
+    { label: "认证状态", value: formatVerifyStatus() },
   ].filter((item) => item.value);
 });
 const resumeTagList = computed(() => {
   if (!resume.value) return [];
-  return buildTeacherProfileTags(resume.value, { max: 4 });
+  return buildTeacherProfileTags(resume.value, {
+    max: 4,
+    school: profile.value?.verified_school_name || resume.value?.school,
+    isVerified: profile.value?.is_student_verified,
+  });
 });
 const resumeStyleText = computed(() => {
   if (!resume.value) return "";
@@ -560,17 +562,8 @@ function formatYears(value, withUnit = true) {
   return withUnit ? `${amount} 年` : `${amount} 年`;
 }
 
-function formatVerifyStatus(resumeValue) {
-  if (!resumeValue) return "";
-  if (resumeValue.chsi_verification_note) return resumeValue.chsi_verification_note;
-
-  const statusMap = {
-    verified: "已认证",
-    pending: "认证中",
-    rejected: "未通过",
-    not_submitted: "未提交",
-  };
-  return statusMap[resumeValue.chsi_verification_status] || "";
+function formatVerifyStatus() {
+  return profile.value?.is_student_verified ? "已认证" : "";
 }
 
 function getTagToneClass(tag) {
